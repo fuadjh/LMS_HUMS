@@ -136,9 +136,9 @@ internal static class AcademicLearningSchemaV4
             b.Property<Guid>("Id").ValueGeneratedNever().HasColumnType("uniqueidentifier");
             b.Property<string>("Title").HasColumnType("nvarchar(180)").HasMaxLength(180).IsRequired();
             b.HasKey("Id");
+            b.Property<Guid?>("MajorId").HasColumnType("uniqueidentifier");
             b.HasIndex("FacultyId", "Code").IsUnique().HasFilter("[MajorId] IS NULL");
             b.HasIndex("MajorId", "Code").IsUnique().HasFilter("[MajorId] IS NOT NULL");
-            b.Property<Guid?>("MajorId").HasColumnType("uniqueidentifier");
             b.HasIndex("FacultyId", "MajorId");
             b.ToTable("CatalogCourse", "lms");
         });
