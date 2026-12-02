@@ -50,7 +50,7 @@
             <LmsChoice Label="رشته" Options="@(Option("majors"))" @bind-Value="_parent" Disabled="@_id.HasValue" />
             <LmsChoice Label="مقطع" Options="@(Option("degrees"))" @bind-Value="_related" Disabled="@_id.HasValue" />
         }
-        @if (_kind == "cohorts") { <LmsChoice Label="برنامهٔ رشته/مقطع" Options="@(Option("programs"))" @bind-Value="_parent" Disabled="@_id.HasValue" /> }
+        @if (_kind == "cohorts") { <LmsChoice Label="رشته/مقطع" Options="@(Option("programs"))" @bind-Value="_parent" Disabled="@_id.HasValue" /> }
         @if (_kind is "terms" or "cohorts")
         {
             <label>سال شمسی<input type="number" min="1300" max="1600" @bind="_year" disabled="@_id.HasValue" /></label>
@@ -71,7 +71,7 @@
 </LmsDialog>
 
 @code {
-    private static readonly Dictionary<string,string> Kinds = new() { ["faculties"] = "دانشکده‌ها", ["majors"] = "رشته‌ها", ["degrees"] = "مقاطع", ["programs"] = "برنامه‌های آموزشی", ["cohorts"] = "ورودی‌ها", ["terms"] = "نیم‌سال‌ها", ["courses"] = "درس‌ها" };
+    private static readonly Dictionary<string,string> Kinds = new() { ["faculties"] = "دانشکده‌ها", ["majors"] = "رشته‌ها", ["degrees"] = "مقاطع", ["programs"] = "رشته/مقطع", ["cohorts"] = "ورودی‌ها", ["terms"] = "نیم‌سال‌ها", ["courses"] = "درس‌ها" };
     private static readonly string[] DateLabels = ["شروع نیم‌سال", "پایان نیم‌سال", "شروع اخذ", "پایان اخذ", "شروع حذف‌واضافه", "پایان حذف‌واضافه"];
     private readonly Dictionary<string,CatalogRow[]> _rows = [];
     private string _kind = "faculties", _search = "", _code = "", _title = "";

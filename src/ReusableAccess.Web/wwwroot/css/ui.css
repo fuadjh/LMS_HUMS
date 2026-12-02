@@ -43,6 +43,35 @@
     box-shadow: var(--shadow);
 }
 
+.ra-draggable-dialog {
+    --ra-dialog-translate: none;
+    translate: var(--ra-dialog-translate);
+}
+
+.ra-dialog-drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.ra-dialog-drag-handle::after {
+    content: "";
+    flex: 0 0 10px;
+    height: 15px;
+    background-image: radial-gradient(circle, currentColor 1px, transparent 1.4px);
+    background-size: 5px 5px;
+    opacity: .6;
+}
+
+.ra-dialog-drag-handle.ra-dialog-dragging {
+    cursor: grabbing;
+}
+
 .ra-account-popover.mud-popover {
     width: 360px;
     max-width: calc(100vw - 24px);

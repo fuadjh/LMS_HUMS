@@ -1,5 +1,10 @@
-<MudDialog Visible="@Visible" VisibleChanged="Notify" Options="@Options" Class="@CssClass" AriaLabel="@Title">
-    <TitleContent><MudText Typo="Typo.h6">@Title</MudText></TitleContent>
+<MudDialog Visible="@Visible" VisibleChanged="Notify" Options="@Options" Class="@($"ra-draggable-dialog {CssClass}")" AriaLabel="@Title">
+    <TitleContent>
+        <div class="ra-dialog-drag-handle" data-ra-dialog-handle
+             title="برای جابه‌جایی پنجره، عنوان را بکشید.">
+            <MudText Typo="Typo.h6">@Title</MudText>
+        </div>
+    </TitleContent>
     <DialogContent>
         @if (!string.IsNullOrWhiteSpace(Lead)) { <p class="lms-muted">@Lead</p> }
         @ChildContent

@@ -1,7 +1,35 @@
-﻿@page "/"
+@page "/"
+@attribute [AllowAnonymous]
+@layout PublicLayout
 
-<PageTitle>Home</PageTitle>
+<PageTitle>سامانهٔ یادگیری | دانشگاه علوم پزشکی هرمزگان</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="lms-landing">
+    <header class="landing-intro">
+        <p class="landing-university">دانشگاه علوم پزشکی هرمزگان</p>
+        <h1>سامانهٔ مدیریت یادگیری</h1>
+        <p class="landing-lead">
+            این سامانه محیط آموزشی دانشگاه برای دسترسی به درس‌ها، محتوای آموزشی و تکلیف‌هاست.
+            استادان می‌توانند محتوای درس را ارائه کنند و دانشجویان می‌توانند برنامهٔ یادگیری خود را دنبال کنند.
+        </p>
+        <AuthorizeView>
+            <Authorized>
+                <a class="landing-login" href="/lms">رفتن به میز کار</a>
+            </Authorized>
+            <NotAuthorized>
+                <a class="landing-login" href="/account/login" data-enhance-nav="false">ورود به سامانه</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </header>
 
-Welcome to your new app.
+    <div class="landing-guides">
+        <section class="landing-guide" aria-labelledby="teacher-guide-title">
+            <h2 id="teacher-guide-title">راهنمای استاد</h2>
+            <p>در پنل استاد، از «دروس تحت تدریس» درس واگذارشده را باز کنید تا محتوای درس، تکلیف‌ها و پاسخ‌های دانشجویان را مدیریت کنید.</p>
+        </section>
+        <section class="landing-guide" aria-labelledby="student-guide-title">
+            <h2 id="student-guide-title">راهنمای دانشجو</h2>
+            <p>در پنل دانشجو، درس‌ها را از «دروس ارائه‌شده» دنبال کنید. در صفحهٔ هر درس می‌توانید محتوای منتشرشده را ببینید و تکلیف خود را بفرستید.</p>
+        </section>
+    </div>
+</div>

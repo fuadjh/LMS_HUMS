@@ -22,9 +22,12 @@
 
 #components-reconnect-modal {
     background-color: white;
+    color: #203044;
     width: 20rem;
-    margin: 20vh auto;
-    padding: 2rem;
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+    margin: auto;
+    padding: 1.25rem;
     border: 0;
     border-radius: 0.5rem;
     box-shadow: 0 3px 6px 2px rgba(0, 0, 0, 0.3);
@@ -81,6 +84,13 @@
     flex-direction: column;
     align-items: center;
     gap: 1rem;
+}
+
+.components-reconnect-title {
+    width: 100%;
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
 }
 
 #components-reconnect-modal p {
