@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using ReusableAccess.Application.Academics;
 using ReusableAccess.Contracts;
 using ReusableAccess.Domain.Academics;
@@ -138,7 +139,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
         await access.Load(ct);
         await access.AsTeaching(i, access.HasTeacher(LmsPermissions.Grade) ? LmsPermissions.Grade : LmsPermissions.Release, ct);
     }
-    private static GradeRow Row(AssessmentGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc);
+    internal static GradeRow Row(AssessmentGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc);
     private static GradeRow Row(FinalGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc);
 
     public async Task<Guid> GradeAsync(Guid submissionId, GradeEdit input, CancellationToken ct)
@@ -148,12 +149,22 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
         var i = await Find(s.AssessmentId, ct);
         var e = await data.Read<Enrollment>().SingleAsync(x => x.Id == s.EnrollmentId, ct);
         if (e.OfferingId != i.Assessment.OfferingId) throw LmsError.Missing();
-        var feedback = await GuardGrade(input, i.Offering, e, s.ScoreLimit ?? i.Assessment.MaxScore, ct);
-        var rev = (await data.Read<AssessmentGrade>().Where(x => x.SubmissionId == submissionId).MaxAsync(x => (int?)x.Revision, ct) ?? 0) + 1;
-        var row = new AssessmentGrade { SubmissionId = submissionId, GraderId = access.ActorId, Revision = rev,
+        return await RecordAttemptGrade(tx, s, i.Offering, e, input, s.ScoreLimit ?? i.Assessment.MaxScore, ct);
+    }
+
+    // Both views use the existing grade versions, access checks and student-visible publication path.
+    internal async Task<Guid> RecordAttemptGrade(IDbContextTransaction tx, Submission submission, OfferingInfo info,
+        Enrollment enrollment, GradeEdit input, decimal limit, CancellationToken ct, int? expectedRevision = null)
+    {
+        var feedback = await GuardGrade(input, info, enrollment, limit, ct);
+        var id = submission.Id;
+        var latest = await data.Read<AssessmentGrade>().Where(x => x.SubmissionId == id).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
+        if (expectedRevision is { } expected && expected != latest)
+            throw LmsError.Conflict("نسخهٔ نمره تغییر کرده است؛ پاسخ را ببندید و دوباره باز کنید.");
+        var row = new AssessmentGrade { SubmissionId = id, GraderId = access.ActorId, Revision = latest + 1,
             Score = input.Score, Feedback = feedback, Published = input.Publish, CreatedUtc = data.Now };
         data.Db.Add(row);
-        return await data.Finish(tx, row.Id, submissionId, ct);
+        return await data.Finish(tx, row.Id, id, ct);
     }
     public async Task<Guid> FinalAsync(Guid enrollmentId, GradeEdit input, CancellationToken ct)
     {

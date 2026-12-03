@@ -1,0 +1,252 @@
+@inherits LmsPage
+@implements IDisposable
+@using ReusableAccess.Domain.Identity
+
+<section class="lms-card" aria-label="صف بررسی تکالیف همین ارائه">
+    <div class="ra-lms-section-head">
+        <div>
+            <h2>صف بررسی تکالیف</h2>
+            <p class="lms-muted">پاسخ‌های همین ارائه، از قدیمی‌ترین ارسال. پیش‌نویس تا انتشار برای دانشجو قابل مشاهده نیست.</p>
+        </div>
+        <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="Refresh">به‌روزرسانی</MudButton>
+    </div>
+    @if (InitiallyReadOnly) { <p class="lms-muted">این ارائه فقط‌خواندنی است؛ سوابق پاسخ‌ها در دسترس‌اند.</p> }
+    <form class="ra-academic-tools" role="search" aria-label="فیلتر پاسخ‌ها" @onsubmit="ApplyFilter" @onsubmit:preventDefault>
+        <label>نمایش
+            <select @bind="_filter" disabled="@Busy">
+                <option value="pending">در انتظار انتشار نمره</option>
+                <option value="all">همهٔ پاسخ‌ها و سوابق</option>
+            </select>
+        </label>
+        <label>جستجو
+            <input type="search" @bind="_search" @bind:event="oninput" maxlength="80" disabled="@Busy"
+                   placeholder="نام یا شمارهٔ دانشجو، عنوان تکلیف" />
+        </label>
+        <MudButton ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy">اعمال فیلتر</MudButton>
+    </form>
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    @if (Error is not null && !_dialogOpen) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (_table is { } table)
+    {
+        <p class="lms-muted" role="status">@Fa(table.Total) پاسخ در این فهرست</p>
+        <AppDataTable TRow="AssignmentReviewRow" Items="@table.Rows" RowKey="@(x => x.Id)" Loading="@Busy"
+                      Caption="پاسخ‌های تکالیف این ارائه" Total="@table.Total" ServerPage="@table.Page" ServerSize="@table.Size" PageChanged="ChangePage"
+                      EmptyText="@(_pending ? "پاسخی در انتظار انتشار نمره یافت نشد." : "پاسخی مطابق فیلتر یافت نشد.")">
+            <Columns>
+                <th scope="col">تکلیف</th><th scope="col">دانشجو</th><th scope="col">ارسال</th>
+                <th scope="col">وضعیت نمره</th><th scope="col">اقدام</th>
+            </Columns>
+            <RowCells Context="row">
+                <td><strong class="ra-review-wrap">@row.Assignment</strong></td>
+                <td>
+                    <span class="ra-review-wrap">@row.Student</span><br /><small class="lms-muted"><bdi>@Fa(row.StudentNumber)</bdi></small>
+                    @if (row.EnrollmentStatus != EnrollmentStatus.Active) { <br /><small>@State(row.EnrollmentStatus)</small> }
+                </td>
+                <td>
+                    تلاش @Fa(row.Attempt) · <bdi>@DateText(row.SentUtc)</bdi>
+                    @if (row.Late) { <br /><small>در مهلت تمدید</small> }
+                </td>
+                <td><span class="@StatusClass(row)">@Status(row)</span></td>
+                <td><MudButton Disabled="@Busy" OnClick="() => OpenDetail(row.Id)"
+                               aria-label="@($"بررسی پاسخ {row.Student}، {row.Assignment}، تلاش {Fa(row.Attempt)}")">بررسی پاسخ</MudButton></td>
+            </RowCells>
+        </AppDataTable>
+    }
+</section>
+
+<LmsDialog Visible="@_dialogOpen" VisibleChanged="DialogChanged" Title="بررسی پاسخ تکلیف" Error="@Error" Busy="@Busy">
+    @if (_dialogOpen && _detail is { } detail)
+    {
+        var attempt = detail.Attempt;
+        <div class="ra-review-detail">
+            <h3 class="ra-review-wrap">@detail.Assignment</h3>
+            <p><strong>@attempt.Student</strong> · <bdi>@Fa(detail.StudentNumber)</bdi> · تلاش @Fa(attempt.Attempt) · <bdi>@DateText(attempt.SentUtc)</bdi></p>
+            @if (detail.EnrollmentStatus != EnrollmentStatus.Active) { <p class="lms-muted">وضعیت ثبت‌نام: @State(detail.EnrollmentStatus)</p> }
+            @if (attempt.Late) { <p class="lms-muted">ارسال در مهلت تمدید</p> }
+            <p class="lms-muted">سقف اصلی این تلاش: @ScoreText(detail.AttemptLimit) از @ScoreText(detail.AssignmentLimit)</p>
+            @if (!string.IsNullOrWhiteSpace(detail.Prompt) || !string.IsNullOrWhiteSpace(detail.Rubric))
+            {
+                <details>
+                    <summary>صورت تکلیف و معیار تصحیح</summary>
+                    <p class="lms-plain">@detail.Prompt</p>
+                    @if (!string.IsNullOrWhiteSpace(detail.Rubric)) { <p class="lms-plain">@detail.Rubric</p> }
+                </details>
+            }
+            <section class="ra-review-box" aria-label="پاسخ دانشجو">
+                <h4>پاسخ دانشجو</h4>
+                <p class="lms-plain">@(string.IsNullOrWhiteSpace(attempt.Text) ? "پاسخ متنی ثبت نشده است." : attempt.Text)</p>
+                @foreach (var file in attempt.Files)
+                {
+                    <p @key="file.Id"><a class="ra-review-file lms-file" href="@($"/bff/lms/files/{file.Id:D}")" target="_blank" rel="noopener noreferrer">
+                        <bdi>@file.Name</bdi> · @Size(file.Bytes)
+                    </a></p>
+                }
+            </section>
+            @if (detail.CanGrade || detail.CanRelease)
+            {
+                <section class="ra-review-box ra-review-editor" aria-label="ثبت نمره و بازخورد">
+                    <p class="lms-muted" id="ra-review-grade-limit">
+                        سقف ثبت این پاسخ در صف: @ScoreText(detail.ReviewLimit) از ۲۰.
+                        @if (detail.AssignmentLimit > 20) { <span>نمره در مقیاس اصلی تکلیف ذخیره می‌شود و تبدیل نمی‌شود. برای ثبت بالاتر از ۲۰، در صورت مجاز بودن، از جزئیات تکلیف استفاده کنید.</span> }
+                    </p>
+                    <label>نمره از ۲۰
+                        <input type="text" inputmode="decimal" dir="ltr" aria-describedby="ra-review-grade-limit" autocomplete="off"
+                               @bind="_score" @bind:event="oninput" placeholder="مثلاً ۱۷٫۵" maxlength="9" disabled="@(Busy || _confirmPublish)" />
+                    </label>
+                    <label>بازخورد خصوصی
+                        <textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirmPublish)"></textarea>
+                    </label>
+                    @if (_confirmPublish)
+                    {
+                        <div role="group" aria-label="تأیید انتشار نمره">
+                            <p>نمرهٔ <strong>@ScoreText(_publishScore)</strong> و بازخورد فقط برای <strong>@attempt.Student</strong> منتشر می‌شود.</p>
+                            <div class="lms-row">
+                                <MudButton Disabled="@Busy" OnClick="CancelPublish">بازگشت به ویرایش</MudButton>
+                                <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="Publish">تأیید انتشار</MudButton>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="lms-row">
+                            @if (detail.CanGrade) { <MudButton Disabled="@Busy" Variant="Variant.Outlined" OnClick="SaveDraft">ذخیرهٔ پیش‌نویس</MudButton> }
+                            @if (detail.CanRelease) { <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="ConfirmPublish">انتشار نمره و بازخورد</MudButton> }
+                        </div>
+                    }
+                </section>
+            }
+            else
+            {
+                <p class="lms-muted">این پاسخ فقط‌خواندنی است. ثبت نمره برای تکلیف منتشرشدهٔ فعال و ثبت‌نام فعال در ارائه و نیم‌سال باز امکان‌پذیر است.</p>
+            }
+            <details class="ra-review-history">
+                <summary>سابقهٔ نمره و بازخورد (@Fa(attempt.Grades.Length))</summary>
+                @if (attempt.Grades.Length == 0) { <p>هنوز نمره‌ای ثبت نشده است.</p> }
+                @foreach (var grade in attempt.Grades)
+                {
+                    <article class="ra-review-box" @key="grade.Revision">
+                        <p><strong>@ScoreText(grade.Score)</strong> · نسخهٔ @Fa(grade.Revision) · @(grade.Published ? "منتشرشده" : "پیش‌نویس") · <bdi>@DateText(grade.CreatedUtc)</bdi></p>
+                        @if (!string.IsNullOrWhiteSpace(grade.Feedback)) { <p class="lms-plain">@grade.Feedback</p> }
+                    </article>
+                }
+                @if (detail.HasOlderGrades) { <p class="lms-muted">نسخه‌های قدیمی‌تر در جزئیات همان تکلیف باقی مانده‌اند.</p> }
+            </details>
+            <a class="lms-file" href="@($"/lms/offer/{OfferingId:D}/teacher?tab=assignments&assessment={detail.AssignmentId:D}")">باز کردن جزئیات تکلیف</a>
+        </div>
+    }
+</LmsDialog>
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter] public bool InitiallyReadOnly { get; set; }
+    private string Root => $"offerings/{OfferingId:D}/assignment-review";
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _disposed;
+    private LmsTableSlice<AssignmentReviewRow>? _table;
+    private LmsTablePage _page = new();
+    private string _filter = "pending", _search = "", _appliedSearch = "";
+    private bool _pending = true, _dialogOpen, _confirmPublish;
+    private AssignmentReviewDetail? _detail;
+    private string _score = "", _feedback = "";
+    private decimal _publishScore;
+
+    protected override Task OnInitializedAsync()
+    {
+        if (InitiallyReadOnly) { _pending = false; _filter = "all"; }
+        return Refresh();
+    }
+
+    private Task Operate(Func<CancellationToken, Task> action) => _disposed ? Task.CompletedTask : Run(async () =>
+    {
+        var ct = _lifetime.Token;
+        try { await action(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (ConsoleApiException) when (ct.IsCancellationRequested) { }
+        catch (ConsoleApiException e) when (e.StatusCode is 401 or 403 or 404)
+        {
+            CloseDetail(); _table = null;
+            throw;
+        }
+    }, inlineErrors: true);
+
+    private Task ChangePage(LmsTablePage page) => Operate(ct => Load(page, _pending, _appliedSearch, ct));
+    private Task Refresh() => ChangePage(_page);
+    private Task ApplyFilter() => Operate(ct => Load(new(1, _page.Size), _filter == "pending", _search.Trim(), ct));
+
+    private async Task Load(LmsTablePage page, bool pending, string search, CancellationToken ct)
+    {
+        var result = await Get<LmsTableSlice<AssignmentReviewRow>>(
+            $"{Root}?pending={(pending ? "true" : "false")}&page={page.Page}&size={page.Size}&search={Q(search)}", ct);
+        ct.ThrowIfCancellationRequested();
+        _table = result; _page = new(result.Page, result.Size); _pending = pending; _appliedSearch = search;
+    }
+
+    private Task OpenDetail(Guid id) => Operate(async ct =>
+    {
+        var detail = await Get<AssignmentReviewDetail>($"{Root}/{id:D}", ct);
+        ct.ThrowIfCancellationRequested();
+        _detail = detail;
+        var latest = detail.Attempt.Grades.FirstOrDefault();
+        _score = latest is not null && latest.Score >= 0 && latest.Score <= detail.ReviewLimit ? ScoreText(latest.Score) : "";
+        _feedback = latest?.Feedback ?? "";
+        _confirmPublish = false;
+        _dialogOpen = true;
+    });
+
+    private void CloseDetail()
+    {
+        _dialogOpen = _confirmPublish = false;
+        _detail = null; _score = _feedback = "";
+    }
+    private void DialogChanged(bool visible)
+    {
+        if (!visible && _dialogOpen) { CloseDetail(); ClearError(); }
+    }
+
+    private static string Status(AssignmentReviewRow row) => row.Published ? "منتشرشده" : row.HasGrade ? "پیش‌نویس" : "در انتظار بررسی";
+    private static string StatusClass(AssignmentReviewRow row) => row.Published ? "lms-pill lms-ok" : row.HasGrade ? "lms-pill" : "lms-pill lms-warn";
+    private static string ScoreText(decimal value) => Fa(value.ToString("0.##", CultureInfo.InvariantCulture).Replace('.', '٫'));
+
+    private decimal ReadScore(AssignmentReviewDetail detail)
+    {
+        var text = IdentityRules.NormalizeDigits(_score).Replace('٫', '.');
+        if (!decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var score) ||
+            score < 0 || score > detail.ReviewLimit || decimal.Round(score, 2) != score)
+            throw new ArgumentException($"نمره را از ۰ تا {ScoreText(detail.ReviewLimit)} با حداکثر دو رقم اعشار وارد کنید.");
+        return score;
+    }
+    private Task ConfirmPublish() => Operate(_ =>
+    {
+        if (_dialogOpen && _detail is { CanRelease: true } detail)
+        {
+            _publishScore = ReadScore(detail);
+            _confirmPublish = true;
+        }
+        return Task.CompletedTask;
+    });
+    private void CancelPublish() { _confirmPublish = false; ClearError(); }
+    private Task SaveDraft() => Save(false);
+    private Task Publish() => Save(true);
+
+    private Task Save(bool publish) => Operate(async ct =>
+    {
+        if (!_dialogOpen || _detail is not { } detail ||
+            (publish ? !detail.CanRelease || !_confirmPublish : !detail.CanGrade || _confirmPublish)) return;
+        var attempt = detail.Attempt;
+        var score = publish ? _publishScore : ReadScore(detail);
+        var revision = attempt.Grades.FirstOrDefault()?.Revision ?? 0;
+        _ = await Post<Guid>($"{Root}/{attempt.Id:D}/grade", new AssignmentReviewGradeInput(score, _feedback, publish, revision));
+        ct.ThrowIfCancellationRequested();
+        CloseDetail();
+        Snack.Add(publish ? "نمره و بازخورد برای دانشجو منتشر شد." : "پیش‌نویس نمره و بازخورد ذخیره شد.", Severity.Success);
+        _table = null;
+        await Load(_page, _pending, _appliedSearch, ct);
+    });
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

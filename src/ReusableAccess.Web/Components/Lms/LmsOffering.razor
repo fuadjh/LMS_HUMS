@@ -48,6 +48,7 @@
         <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
             @foreach (var tab in Sections)
             {
+                if (tab.Key == "review" && (View != "teacher" || !dd.CanReviewAssignments)) continue;
                 <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
                    href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
             }
@@ -73,6 +74,13 @@
         {
             <LmsAssignmentWorkspace @key="Id" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
                                     CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@(View == "teacher" && dd.Lead && Can(LmsPermissions.Template))" />
+        }
+        else if (SelectedTab == "review" && View == "teacher")
+        {
+            @if (dd.CanReviewAssignments)
+            { <LmsAssignmentReview @key="Id" OfferingId="@Id" InitiallyReadOnly="@dd.ReadOnly" /> }
+            else
+            { <section class="lms-card"><p>برای مشاهدهٔ صف بررسی این ارائه، مجوز تصحیح یا انتشار نتیجه لازم است.</p></section> }
         }
         else if (SelectedTab == "discussion")
         {
@@ -189,8 +197,14 @@
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
     [SupplyParameterFromQuery(Name = "assessment")] public Guid? AssignmentId { get; set; }
     private static readonly (string Key, string Label)[] Sections =
-        [("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"), ("discussion", "گفتگوی درسی")];
-    private string SelectedTab => Tab is "online" or "assignments" or "discussion" ? Tab : "content";
+        [("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"),
+         ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
+    private string SelectedTab => Tab switch
+    {
+        "online" or "assignments" or "discussion" => Tab,
+        "review" when View == "teacher" => "review",
+        _ => "content"
+    };
     [SupplyParameterFromQuery(Name = "step")] public string? LearningStep { get; set; }
     [SupplyParameterFromQuery(Name = "lesson")] public Guid? SelectedLesson { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public bool? DraftPreview { get; set; }

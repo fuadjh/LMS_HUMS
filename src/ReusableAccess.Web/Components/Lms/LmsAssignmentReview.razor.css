@@ -1,0 +1,11 @@
+.ra-review-wrap,.ra-review-detail h3,.ra-review-detail p { overflow-wrap:anywhere; }
+.ra-review-detail { display:grid; gap:.65rem; }
+.ra-review-detail h3,.ra-review-detail h4,.ra-review-detail p { margin:0; }
+.ra-review-detail summary { font-weight:700; cursor:pointer; }
+.ra-review-box {
+    display:grid; gap:.55rem; min-inline-size:0;
+    border:1px solid #dfd7ef; border-radius:14px; padding:.85rem;
+}
+.ra-review-editor { background:#f4effb; }
+.ra-review-detail p + p,.ra-review-history article { margin-block-start:.5rem; }
+.ra-review-file { overflow-wrap:anywhere; }

@@ -52,6 +52,7 @@ public sealed record OfferingDetails(OfferingRow Offering, ChapterRow[] Chapters
     public bool CanAddToRoster { get; init; }
     public bool CanImportRoster { get; init; }
     public bool RosterEnrollmentOpen { get; init; }
+    public bool CanReviewAssignments { get; init; }
 }
 public sealed record TemplateSave(Guid? TemplateId, string Title);
 public sealed record TemplateApply(Guid VersionId);

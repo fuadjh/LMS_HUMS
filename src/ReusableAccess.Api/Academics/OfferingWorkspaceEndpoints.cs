@@ -22,6 +22,20 @@ internal static class OfferingWorkspaceEndpoints
             Send(s, new ExtendOfferingAssignmentCommand(id, assessment, body), ct)).WithName("lms.assignment.extend");
         r.MapGet("/teaching/assignment-queue", (ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentQueueQuery(), ct)).WithName("lms.assignment.queue");
+        var review = r.MapGroup("/offerings/{id:guid}/assignment-review");
+        review.AddEndpointFilter(async (context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            return await next(context);
+        });
+        review.MapGet("", (Guid id, bool? pending, string? search, int? page, int? size, ISender s, CancellationToken ct) =>
+            Send(s, new GetOfferingAssignmentReviewQuery(id, pending ?? true, search,
+                new(page ?? 1, size ?? LmsTablePage.DefaultSize)), ct)).WithName("lms.assignment.review.list");
+        review.MapGet("/{submission:guid}", (Guid id, Guid submission, ISender s, CancellationToken ct) =>
+            Send(s, new GetOfferingAssignmentReviewDetailQuery(id, submission), ct)).WithName("lms.assignment.review.detail");
+        review.MapPost("/{submission:guid}/grade", (Guid id, Guid submission, AssignmentReviewGradeInput input, ISender s, CancellationToken ct) =>
+            Send(s, new SaveOfferingAssignmentReviewGradeCommand(id, submission, input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(64_000)).WithName("lms.assignment.review.grade");
         r.MapGet("/offerings/{id:guid}/assignments/{assessment:guid}/template-source", (Guid id, Guid assessment, ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentTemplateSourceQuery(id, assessment), ct)).WithName("lms.assignment.template.source");
         r.MapGet("/assignment-templates", (string? search, int? page, ISender s, CancellationToken ct) =>

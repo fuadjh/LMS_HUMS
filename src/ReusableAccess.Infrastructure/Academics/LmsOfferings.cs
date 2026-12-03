@@ -113,18 +113,21 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
                                                    where x.OfferingId == offeringId orderby u.DisplayName
                                                    select new CoTeacherRow(x.InstructorId, u.DisplayName, x.CanGrade, x.CanPublish, x.Active)).ToArrayAsync(ct) : [];
         var writable = !closed && info.Offering.Active;
+        var canCheckWork = teacher && (isLead || co?.CanGrade == true);
+        var canDraftGrade = canCheckWork && access.HasTeacher(LmsPermissions.Grade);
+        var canReleaseGrade = canCheckWork && access.HasTeacher(LmsPermissions.Release);
         var hasChapters = teacher && await data.Read<Chapter>().AnyAsync(c => c.OfferingId == offeringId, ct);
         var hasEnrollments = admin && await data.Read<Enrollment>().AnyAsync(e => e.OfferingId == offeringId, ct);
         return new(Row(info, lead, targets, study, own, now, hasEnrollments), chapters, coTeachers,
             teacher && writable && isLead && access.HasTeacher(LmsPermissions.Content),
             teacher && writable && (isLead || co?.CanPublish == true) && access.HasTeacher(LmsPermissions.Publish),
-            teacher && writable && (isLead || co?.CanGrade == true) && access.HasTeacher(LmsPermissions.Grade),
-            teacher && writable && (isLead || co?.CanGrade == true) && access.HasTeacher(LmsPermissions.Release),
+            writable && canDraftGrade, writable && canReleaseGrade,
             isLead, preview || !writable || (view == "student" && !LmsAccess.IsCurrentEnrollment(own, study)), hasChapters)
         {
             CanAddToRoster = access.CanAddToRoster(info, view),
             CanImportRoster = access.CanAddToRoster(info, view, workbook: true),
-            RosterEnrollmentOpen = (teacher || admin) && LmsAccess.RosterEnrollmentOpen(info, now)
+            RosterEnrollmentOpen = (teacher || admin) && LmsAccess.RosterEnrollmentOpen(info, now),
+            CanReviewAssignments = canDraftGrade || canReleaseGrade
         };
     }
 
