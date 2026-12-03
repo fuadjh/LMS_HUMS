@@ -12,12 +12,21 @@ public static class LmsEndpoints
     private static async Task<IResult> Send<T>(ISender sender, IRequest<T> request, CancellationToken ct)
         => Results.Ok(new { data = await sender.Send(request, ct) });
 
+    private static async Task<IResult> SaveCatalog(string kind, CatalogEdit input, ISender sender, CancellationToken ct)
+    {
+        var result = await sender.Send(new SaveCatalogCommand(kind, input), ct);
+        if (result.Id is { } id) return Results.Ok(new { data = id });
+
+        return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "درخواست انجام نشد",
+            detail: CatalogSaveResult.DuplicateCourseCodeMessage);
+    }
+
     public static IEndpointRouteBuilder MapUniversityLms(this IEndpointRouteBuilder app)
     {
         var r = app.MapGroup("/api/lms").RequireAuthorization("AccessApi");
         r.MapGet("/me", (ISender s, CancellationToken ct) => Send(s, new GetLmsHomeQuery(), ct)).WithName("lms.me");
         r.MapGet("/catalog/{kind}", (string kind, ISender s, CancellationToken ct) => Send(s, new GetCatalogQuery(kind), ct)).WithName("lms.catalog.read");
-        r.MapPost("/catalog/{kind}", (string kind, CatalogEdit input, ISender s, CancellationToken ct) => Send(s, new SaveCatalogCommand(kind, input), ct)).WithName("lms.catalog.write");
+        r.MapPost("/catalog/{kind}", SaveCatalog).WithName("lms.catalog.write");
         r.MapGet("/grants", (ISender s, CancellationToken ct) => Send(s, new GetAcademicGrantsQuery(), ct)).RequireAuthorization("PlatformAdmin").WithName("lms.grants.read");
         r.MapPost("/grants", (ScopeGrantEdit input, ISender s, CancellationToken ct) => Send(s, new SetAcademicGrantCommand(input), ct)).RequireAuthorization("PlatformAdmin").WithName("lms.grants.write");
 
@@ -43,8 +52,6 @@ public static class LmsEndpoints
             Send(s, new GetOfferingQuery(id, view, includeContent ?? true), ct)).WithName("lms.offering.read");
         r.MapPost("/offerings", (OfferingEdit input, ISender s, CancellationToken ct) => Send(s, new SaveOfferingCommand(input), ct)).WithName("lms.offering.assign");
         r.MapPost("/offerings/{id:guid}/co-teachers", (Guid id, CoTeacherEdit input, ISender s, CancellationToken ct) => Send(s, new SetCoTeacherCommand(id, input), ct)).WithName("lms.offering.co-teacher");
-        r.MapPost("/offerings/{id:guid}/schedule", (Guid id, ScheduleEdit input, ISender s, CancellationToken ct) => Send(s, new ScheduleOfferingCommand(id, input), ct)).WithName("lms.offering.schedule");
-        r.MapPost("/offerings/{id:guid}/publish", (Guid id, ISender s, CancellationToken ct) => Send(s, new PublishOfferingCommand(id), ct)).WithName("lms.offering.publish");
         r.MapPost("/offerings/{id:guid}/content/{kind}", (Guid id, string kind, SectionEdit input, ISender s, CancellationToken ct) => Send(s, new SaveSectionCommand(id, kind, input), ct)).WithName("lms.content.write");
         r.MapPost("/offerings/{id:guid}/chapters/{chapter:guid}/publish", (Guid id, Guid chapter, ISender s, CancellationToken ct) => Send(s, new PublishChapterCommand(id, chapter), ct)).WithName("lms.chapter.publish");
         r.MapGet("/templates", (ISender s, CancellationToken ct) => Send(s, new GetTemplatesQuery(), ct)).WithName("lms.template.read");
@@ -55,6 +62,12 @@ public static class LmsEndpoints
         r.MapPost("/enrollments/{id:guid}/withdraw", (Guid id, ISender s, CancellationToken ct) => Send(s, new WithdrawMyEnrollmentCommand(id), ct)).WithName("lms.enrollment.withdraw");
         r.MapPost("/enrollments/{id:guid}/remove", (Guid id, RemoveEnrollmentInput input, ISender s, CancellationToken ct) => Send(s, new RemoveEnrollmentAsAdminCommand(id, input), ct)).WithName("lms.enrollment.remove");
         r.MapGet("/offerings/{id:guid}/roster", (Guid id, string view, ISender s, CancellationToken ct) => Send(s, new GetOfferingRosterQuery(id, view), ct)).WithName("lms.enrollment.roster");
+        r.MapPost("/offerings/{id:guid}/roster/preview", (Guid id, string view, RosterEnrollmentInput input, ISender s, CancellationToken ct) =>
+            Send(s, new PreviewOfferingRosterEnrollmentQuery(id, view, input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(8192), new LmsReadOnlyPost()).WithName("lms.enrollment.roster.preview").RequireRateLimiting("lms-sensitive");
+        r.MapPost("/offerings/{id:guid}/roster/apply", (Guid id, string view, RosterEnrollmentInput input, ISender s, CancellationToken ct) =>
+            Send(s, new ApplyOfferingRosterEnrollmentCommand(id, view, input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(8192)).WithName("lms.enrollment.roster.apply").RequireRateLimiting("lms-sensitive");
         r.MapPost("/lessons/{id:guid}/done", (Guid id, ISender s, CancellationToken ct) => Send(s, new MarkLessonDoneCommand(id), ct)).WithName("lms.lesson.done");
         r.MapGet("/enrollments/{id:guid}/history", (Guid id, string view, ISender s, CancellationToken ct) => Send(s, new GetEnrollmentHistoryQuery(id, view), ct)).WithName("lms.enrollment.history");
         r.MapGet("/transcript", (ISender s, CancellationToken ct) => Send(s, new GetTranscriptQuery(), ct)).WithName("lms.transcript.read");

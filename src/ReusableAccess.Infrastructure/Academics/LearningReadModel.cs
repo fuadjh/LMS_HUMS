@@ -104,23 +104,22 @@ internal sealed class LearningAccess(LmsData data, LmsAccess access)
     {
         await access.Load(ct);
         var info = await access.Offering(id, ct);
-        var o = info.Offering;
-        var published = o.Active && AcademicRules.CanSee(data.Now, o.PublishedUtc, o.VisibleUtc);
+        var now = data.Now;
+        var activitiesAvailable = AcademicRules.CanReadOfferingActivities(now, info.Offering, info.Term);
         if (view is "preview" or "draft")
         {
             await access.AsTeaching(info, LmsPermissions.Teach, ct);
             if (view == "draft" && !await CanSeeDraft(info, ct)) throw LmsError.Denied();
-            return new(info, null, view == "draft" || published, view == "draft", false);
+            return new(info, null, view == "draft" || activitiesAvailable, view == "draft", false);
         }
         if (view != "student") throw LmsError.Missing();
         await access.AsStudent(LmsPermissions.Learn, ct);
         var own = await access.OwnEnrollment(id, ct);
         var current = await access.ActiveStudy(ct);
-        var closed = AcademicRules.IsClosed(info.Term, data.Now);
-        if (own is null && (!published || closed || !await access.Eligible(info, current, ct))) throw LmsError.Missing();
-        var readable = published && own?.Status == EnrollmentStatus.Active && (closed || current?.Record.Id == own.StudyRecordId);
+        if (own is null && !await access.CanDiscover(info, current, now, ct)) throw LmsError.Missing();
+        var readable = LmsAccess.CanReadActivities(info, own, current, now);
         return new(info, readable ? own : null, readable, false,
-            readable && !closed && current?.Cohort.Active == true && access.HasStudent(LmsPermissions.Progress));
+            readable && !AcademicRules.IsClosed(info.Term, now) && LmsAccess.IsCurrentEnrollment(own, current) && access.HasStudent(LmsPermissions.Progress));
     }
 
     internal async Task<bool> CanSeeDraft(OfferingInfo info, CancellationToken ct) =>

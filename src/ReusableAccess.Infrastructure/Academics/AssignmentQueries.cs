@@ -14,7 +14,7 @@ internal sealed class AssignmentQueries(LmsData data, LmsAccess access) : IAssig
     {
         var info = await access.Offering(offeringId, ct);
         var offer = info.Offering;
-        var visible = offer.Active && AcademicRules.CanSee(now, offer.PublishedUtc, offer.VisibleUtc);
+        var visible = AcademicRules.CanReadOfferingActivities(now, offer, info.Term);
         var closed = AcademicRules.IsClosed(info.Term, now);
         if (view is "teacher" or "preview")
         {
@@ -27,9 +27,9 @@ internal sealed class AssignmentQueries(LmsData data, LmsAccess access) : IAssig
         await access.AsStudent(LmsPermissions.Learn, ct);
         var own = await access.OwnEnrollment(offeringId, ct);
         var study = await access.ActiveStudy(ct);
-        if (own is null && (!visible || closed || !await access.Eligible(info, study, ct))) throw LmsError.Missing();
-        var current = own is { Status: EnrollmentStatus.Active } && study is not null && study.Record.Id == own.StudyRecordId && study.Cohort.Active;
-        var canRead = visible && own?.Status == EnrollmentStatus.Active && (closed || current);
+        if (own is null && !await access.CanDiscover(info, study, now, ct)) throw LmsError.Missing();
+        var current = LmsAccess.IsCurrentEnrollment(own, study);
+        var canRead = LmsAccess.CanReadActivities(info, own, study, now);
         return new(info, false, canRead, false, null, own,
             canRead && current && !closed && access.HasStudent(LmsPermissions.Submit), false);
     }

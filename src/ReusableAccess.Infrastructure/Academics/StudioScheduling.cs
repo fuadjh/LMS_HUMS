@@ -43,8 +43,8 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         var enrollmentRows = data.Read<Enrollment>();
         var enrolled = await enrollmentRows.Where(e => ids.Contains(e.OfferingId) && e.Status == EnrollmentStatus.Active)
             .GroupBy(e => e.OfferingId).Select(g => new { Id = g.Key, Total = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Total, ct);
-        var occupied = (await data.Read<Chapter>().Where(c => ids.Contains(c.OfferingId)).Select(c => c.OfferingId)
-            .Union(enrollmentRows.Where(e => ids.Contains(e.OfferingId)).Select(e => e.OfferingId)).ToArrayAsync(ct)).ToHashSet();
+        var occupied = (await data.Read<Chapter>().Where(c => ids.Contains(c.OfferingId))
+            .Select(c => c.OfferingId).Distinct().ToArrayAsync(ct)).ToHashSet();
         var drafts = await data.Read<OfferingScheduleDraft>().Where(d => ids.Contains(d.OfferingId) && d.UpdatedBy == user)
             .ToDictionaryAsync(d => d.OfferingId, d => d.State, ct);
         var canPublish = access.HasTeacher(LmsPermissions.Publish);
@@ -52,11 +52,12 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         return entries.Select(x =>
         {
             var o = x.Offering; var term = x.Term;
-            var canPrepare = flags.ScheduleEnabled && o.Active && x.Course.Active && o.PublishedUtc == null &&
-                             !AcademicRules.IsClosed(term, now) && !occupied.Contains(o.Id);
+            var canPrepare = flags.ScheduleEnabled && o.Active && x.Course.Active &&
+                             !AcademicRules.IsClosed(term, now) && !occupied.Contains(o.Id) &&
+                             drafts.GetValueOrDefault(o.Id) != ScheduleDraftState.Applied;
             return new StudioTarget(o.Id, term.Id, term.Year, term.Season, x.Course.Title, o.GroupCode, o.Audience,
                 cohorts[o.Id].ToArray(), eligible.GetValueOrDefault(o.Id), enrolled.GetValueOrDefault(o.Id), o.Revision,
-                drafts.TryGetValue(o.Id, out var state) ? state : null, canPrepare, canPrepare && canPublish && now < term.EnrollClosesUtc,
+                drafts.TryGetValue(o.Id, out var state) ? state : null, canPrepare, canPrepare && canPublish,
                 o.VisibleUtc, o.PublishedUtc, DateOnly.FromDateTime(JalaliTime.InTehran(term.StartsUtc)));
         }).ToArray();
     }
@@ -85,13 +86,6 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         _ = await Target(offeringId, ct);
         var row = await data.Read<OfferingScheduleDraft>().SingleOrDefaultAsync(d => d.OfferingId == offeringId, ct);
         return new(row is null ? null : View(row, row.UpdatedBy == access.ActorId && row.State != ScheduleDraftState.Discarded ? Deserialize(row) : null));
-    }
-
-    public async Task<StudioReadSchedule> Read(Guid offeringId, CancellationToken ct)
-    {
-        var info = await access.Offering(offeringId, ct);
-        await access.AsTeaching(info, LmsPermissions.Teach, ct); // shared read-only history for authorized co-teachers
-        return await Actual(info, false, ct);
     }
 
     public async Task<StudioDraftView> Save(Guid offeringId, StudioStoreDraft input, CancellationToken ct)
@@ -171,8 +165,6 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
             throw LmsError.Conflict("زمان‌بندی مبدأ یا تقویم رسمی تغییر کرده است؛ دوباره پیش‌نمایش و ذخیره کنید.");
         if (computed.View.Issues.Length > 0) throw LmsError.Conflict("پیش از اعمال برنامه همهٔ خطاهای تقویم را اصلاح کنید.");
         var now = data.Now;
-        if (publish && now >= target.Term.EnrollClosesUtc)
-            throw LmsError.Conflict("بعد از مهلت اخذ، انتشار اولیه ممکن نیست.");
         if (publish) await offerings.ValidateInstructor(target.Offering.LeadId, target.Course.FacultyId, target.Offering.OwnerMajorId, true, ct);
         var (header, _) = await templates.Version(receipt.TemplateVersionId, target.Course.Id, ct);
         await templates.VerifyMedia(header, computed.Content, ct);
@@ -180,8 +172,8 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         var times = computed.View.Rows.ToDictionary(x => x.Item.Key, x => x.Times);
         DateTimeOffset? publishedUtc = publish ? now : null;
         writer.Add(offeringId, computed.Content, times, publishedUtc);
-        offering.VisibleUtc = times[Guid.Empty].Start;
-        offering.PublishedUtc = publishedUtc;
+        // Applying the plan changes the curriculum only; offering availability is governed by the term.
+        if (publish) offering.CurriculumVersion++;
         offering.Revision = Guid.NewGuid();
         receipt.AppliedOfferingRevision = offering.Revision;
         receipt.AppliedUtc = now;
@@ -205,10 +197,8 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         var id = info.Offering.Id;
         LmsData.Open(info.Term, data.Now);
         if (!info.Course.Active || !await data.Read<Faculty>().AnyAsync(f => f.Id == info.Course.FacultyId && f.Active, ct) ||
-            !info.Offering.Active || info.Offering.PublishedUtc is not null ||
-            await data.Read<Chapter>().AnyAsync(c => c.OfferingId == id, ct) ||
-            await data.Read<Enrollment>().AnyAsync(e => e.OfferingId == id, ct))
-            throw LmsError.Conflict("کارگاه فقط روی ارائهٔ واگذارشده، فعال، خالی و منتشرنشده قابل اعمال است.");
+            !info.Offering.Active || await data.Read<Chapter>().AnyAsync(c => c.OfferingId == id, ct))
+            throw LmsError.Conflict("کارگاه فقط روی ارائهٔ فعالِ بدون فصل در نیم‌سال باز قابل اعمال است.");
     }
 
     private sealed record OriginRow(StudioSource Source, Guid OfferingRevision);
@@ -222,7 +212,7 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
                join t in data.Read<Term>() on o.TermId equals t.Id
                where v.TemplateId == templateId && (sourceId == null || o.Id == sourceId) &&
                      o.LeadId == actor && d.UpdatedBy == actor && o.CourseId == courseId &&
-                     t.StartsUtc < before && d.State == ScheduleDraftState.Applied && o.PublishedUtc != null &&
+                     t.StartsUtc < before && d.State == ScheduleDraftState.Applied &&
                      publishedChapters.Any(c => c.OfferingId == o.Id)
                orderby t.StartsUtc descending, o.GroupCode, o.Id
                select new OriginRow(new StudioSource(o.Id, t.Year, t.Season, o.GroupCode, d.ClassesStartDate, v.Id), o.Revision);
@@ -230,7 +220,7 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
 
     private async Task<Computed> Calculate(OfferingInfo target, StudioPlan input, CancellationToken ct)
     {
-        if (input is null || input.Overrides is null || input.Overrides.Any(x => x is null) || input.Overrides.Length > AcademicSchedule.MaxItems * 3 + 1 ||
+        if (input is null || input.Overrides is null || input.Overrides.Any(x => x is null) || input.Overrides.Length > AcademicSchedule.MaxItems * 3 ||
             !Enum.IsDefined(input.Mode) || (input.Mode == ScheduleMode.Shift) != input.OriginOfferingId.HasValue ||
             input.ClassesStartDate.Year is < 1900 or > 2250)
             throw LmsError.Invalid("روش برنامه، مبدأ، روز شروع یا اصلاح‌های دستی معتبر نیست.");
@@ -246,43 +236,42 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         {
             var row = await Origins(target, template.Id, sourceId).SingleOrDefaultAsync(ct)
                       ?? throw LmsError.Missing();
-            var actual = await Actual(await access.Offering(sourceId, ct), true, ct);
-            origin = new(row.Source.ClassesStartDate, actual.Rows.ToDictionary(x => x.Key, x => new ScheduleOriginRow(x.Kind, x.Times)));
-            originVersion = Stamp(new { row.OfferingRevision, row.Source.ClassesStartDate, Rows = actual.Rows.OrderBy(x => x.Key).Select(x => new { x.Key, x.Kind, x.Times }) });
+            var source = await access.Offering(sourceId, ct);
+            var dates = await ReadOriginDates(source.Offering.Id, ct);
+            origin = new(row.Source.ClassesStartDate, dates.ToDictionary(x => x.Key, x => new ScheduleOriginRow(x.Kind, x.Times)));
+            originVersion = Stamp(new { row.OfferingRevision, row.Source.ClassesStartDate, Rows = dates.OrderBy(x => x.Key).Select(x => new { x.Key, x.Kind, x.Times }) });
             if (origin.Rows.Count == 0) throw LmsError.Conflict("مبدأ اقلام قابل انتقال ندارد.");
         }
         ScheduleCalculation calc;
-        try { calc = AcademicSchedule.Calculate(target.Term, input.ClassesStartDate, items, input.Overrides, origin, target.Offering.VisibleUtc); }
+        try { calc = AcademicSchedule.Calculate(target.Term, input.ClassesStartDate, items, input.Overrides, origin); }
         catch (ArgumentException ex) { throw LmsError.Invalid(ex.Message); }
         var term = target.Term;
         var termVersion = Stamp(new { term.Id, term.Active, term.StartsUtc, term.EndsUtc, term.EnrollOpensUtc, term.EnrollClosesUtc,
             term.DropOpensUtc, term.DropClosesUtc, term.ClosedUtc });
-        var stamp = Stamp(new { target.Offering.Id, target.Offering.Revision, Term = termVersion, Origin = originVersion, WorkspaceFormat = 3, Plan = Normalize(input) });
+        var stamp = Stamp(new { target.Offering.Id, target.Offering.Revision, Term = termVersion, Origin = originVersion, WorkspaceFormat = 4, Plan = Normalize(input) });
         return new(content, new(target.Offering.Revision, stamp, calc.Rows, calc.Issues), termVersion, originVersion);
     }
 
-    private async Task<StudioReadSchedule> Actual(OfferingInfo info, bool mappedOnly, CancellationToken ct)
-    {
-        var id = info.Offering.Id;
-        var start = await data.Read<OfferingScheduleDraft>().Where(x => x.OfferingId == id && x.State == ScheduleDraftState.Applied)
-            .Select(x => (DateOnly?)x.ClassesStartDate).SingleOrDefaultAsync(ct);
-        var chapters = await data.Read<Chapter>().Where(c => c.OfferingId == id && c.Active && !c.Retired && c.PendingBaseId == null && (!mappedOnly || c.PublishedUtc != null)).OrderBy(c => c.Position).ToArrayAsync(ct);
-        var ids = chapters.Select(x => x.Id).ToArray();
-        var lessons = (await data.Read<Lesson>().Where(l => ids.Contains(l.ChapterId) && l.Active && (!mappedOnly || !l.NeedsAvailabilityReview))
-            .OrderBy(l => l.Position).ToArrayAsync(ct)).ToLookup(l => l.ChapterId);
-        var rows = new List<StudioActualRow>();
-        foreach (var c in chapters)
-        {
-            Add(c.TemplateItemKey, c.Id, ScheduleKind.Chapter, c.Title, new(c.VisibleFromUtc, c.VisibleUntilUtc, null));
-            foreach (var l in lessons[c.Id])
-                Add(l.TemplateItemKey, l.Id, ScheduleKind.Lesson, l.Title, new(l.VisibleFromUtc, l.VisibleUntilUtc, null));
-        }
-        return new(id, info.Course.Title, start, info.Offering.VisibleUtc, info.Offering.PublishedUtc, rows.ToArray());
+    private sealed record OriginDate(Guid Key, ScheduleKind Kind, ScheduleTimes Times);
 
-        void Add(Guid? stable, Guid actual, ScheduleKind kind, string title, ScheduleTimes times)
+    // Historical dates are still used internally by the schedule-transfer calculation.
+    private async Task<OriginDate[]> ReadOriginDates(Guid offeringId, CancellationToken ct)
+    {
+        var chapters = await data.Read<Chapter>().Where(c => c.OfferingId == offeringId && c.Active &&
+            !c.Retired && c.PendingBaseId == null && c.PublishedUtc != null).OrderBy(c => c.Position).ToArrayAsync(ct);
+        var ids = chapters.Select(x => x.Id).ToArray();
+        var lessons = (await data.Read<Lesson>().Where(l => ids.Contains(l.ChapterId) && l.Active && !l.NeedsAvailabilityReview)
+            .OrderBy(l => l.Position).ToArrayAsync(ct)).ToLookup(l => l.ChapterId);
+        var rows = new List<OriginDate>();
+        foreach (var chapter in chapters)
         {
-            if (stable.HasValue || !mappedOnly) rows.Add(new(stable ?? actual, kind, title, times));
+            if (chapter.TemplateItemKey is { } chapterKey)
+                rows.Add(new(chapterKey, ScheduleKind.Chapter, new(chapter.VisibleFromUtc, chapter.VisibleUntilUtc, null)));
+            foreach (var lesson in lessons[chapter.Id])
+                if (lesson.TemplateItemKey is { } lessonKey)
+                    rows.Add(new(lessonKey, ScheduleKind.Lesson, new(lesson.VisibleFromUtc, lesson.VisibleUntilUtc, null)));
         }
+        return rows.ToArray();
     }
 
     private static StudioPlan Normalize(StudioPlan plan) => plan with { Overrides = plan.Overrides.OrderBy(x => x.Key).ThenBy(x => x.Field)
@@ -297,8 +286,22 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
         try
         {
             var value = JsonSerializer.Deserialize<DraftPayload>(row.Payload);
-            if (value is { Format: 1 } && value.Plan.TemplateVersionId == row.TemplateVersionId && value.Plan.ClassesStartDate == row.ClassesStartDate &&
-                value.Plan.OriginOfferingId == row.OriginOfferingId && value.Plan.Mode == row.Mode) return value;
+            if (value is { Format: 1, Plan.Overrides: not null, Preview.Rows: not null, Preview.Issues: not null } &&
+                value.Plan.TemplateVersionId == row.TemplateVersionId && value.Plan.ClassesStartDate == row.ClassesStartDate &&
+                value.Plan.OriginOfferingId == row.OriginOfferingId && value.Plan.Mode == row.Mode)
+            {
+                // Drop only the old offering-visibility row/override from the in-memory view.
+                // The original stamp is kept: older saved previews require a new preview and save before applying.
+                return value with
+                {
+                    Plan = value.Plan with { Overrides = value.Plan.Overrides.Where(e => e.Key != Guid.Empty).ToArray() },
+                    Preview = value.Preview with
+                    {
+                        Rows = value.Preview.Rows.Where(r => r.Item.Kind != ScheduleKind.Visibility).ToArray(),
+                        Issues = value.Preview.Issues.Where(i => i.Key != Guid.Empty).ToArray()
+                    }
+                };
+            }
         }
         catch (JsonException) { }
         throw LmsError.Conflict("پیش‌نویس ذخیره‌شده قابل خواندن نیست.");

@@ -213,13 +213,49 @@ internal sealed class LmsAccess(LmsData data, IHttpContextAccessor accessor)
                       where e.OfferingId == offeringId && r.StudentId == user
                       orderby (r.EndedUtc == null) descending, e.CreatedUtc descending select e).FirstOrDefaultAsync(ct);
     }
-    internal async Task<bool> Eligible(OfferingInfo i, StudyInfo? student, CancellationToken ct)
+    internal async Task<bool> CanDiscover(OfferingInfo info, StudyInfo? student, DateTimeOffset now, CancellationToken ct)
     {
-        if (student is null || !student.Cohort.Active || !i.Course.Active || !i.Offering.Active) return false;
-        var targets = await data.Read<OfferingCohort>().Where(x => x.OfferingId == i.Offering.Id).Select(x => x.CohortId).ToArrayAsync(ct);
-        return AcademicRules.Eligible(i.Offering.Audience, i.Course.FacultyId, i.Offering.OwnerMajorId,
-            student.Cohort.FacultyId, student.Cohort.MajorId, targets.Length == 0 || targets.Contains(student.Cohort.Id));
+        if (!AcademicRules.CanDiscoverOffering(now, info.Offering, info.Term) || !info.Course.Active || student is not { Cohort.Active: true })
+            return false;
+        var targets = await data.Read<OfferingCohort>().Where(x => x.OfferingId == info.Offering.Id).Select(x => x.CohortId).ToArrayAsync(ct);
+        return IsDiscoverable(info, student, targets, now);
     }
+
+    internal static bool IsDiscoverable(OfferingInfo info, StudyInfo? student, Guid[] targets, DateTimeOffset now)
+        => AcademicRules.CanDiscoverOffering(now, info.Offering, info.Term) && info.Course.Active && student is { Cohort.Active: true } &&
+           AcademicRules.Eligible(info.Offering.Audience, info.Course.FacultyId, info.Offering.OwnerMajorId,
+               student.Cohort.FacultyId, student.Cohort.MajorId, targets.Length == 0 || targets.Contains(student.Cohort.Id));
+
+    internal bool CanAddToRoster(OfferingInfo info, string view, bool workbook = false) => view switch
+    {
+        "teacher" => info.Offering.LeadId == ActorId && HasTeacher(LmsPermissions.Teach) && HasTeacher(LmsPermissions.RosterAdd) &&
+            (!workbook || HasTeacher(LmsPermissions.RosterImport)),
+        "admin" => CanAdminOffering(LmsPermissions.Assign, info) && CanAdminOffering(LmsPermissions.RosterAdd, info) &&
+            (!workbook || CanAdminOffering(LmsPermissions.RosterImport, info)),
+        _ => false
+    };
+
+    internal bool CanAddRosterStudent(CohortInfo cohort, bool workbook)
+        => AdminIn(LmsPermissions.Assign, cohort.FacultyId, cohort.MajorId) && AdminIn(LmsPermissions.RosterAdd, cohort.FacultyId, cohort.MajorId) &&
+           (!workbook || AdminIn(LmsPermissions.RosterImport, cohort.FacultyId, cohort.MajorId));
+
+    internal static bool RosterEnrollmentOpen(OfferingInfo info, DateTimeOffset now)
+        => info.Course.Active && AcademicRules.CanDiscoverOffering(now, info.Offering, info.Term) &&
+           AcademicRules.InWindow(now, info.Term.EnrollOpensUtc, info.Term.EnrollClosesUtc);
+
+    internal static void DemandRosterEnrollmentWindow(OfferingInfo info, DateTimeOffset now)
+    {
+        if (!RosterEnrollmentOpen(info, now))
+            throw LmsError.Conflict("افزودن دانشجو فقط برای درس و ارائهٔ فعال، در بازهٔ رسمی اخذ و نیم‌سال باز ممکن است.");
+    }
+
+    internal static bool IsCurrentEnrollment(Enrollment? own, StudyInfo? study)
+        => own is { Status: EnrollmentStatus.Active } && study is { Cohort.Active: true } && study.Record.Id == own.StudyRecordId;
+
+    internal static bool CanReadActivities(OfferingInfo info, Enrollment? own, StudyInfo? study, DateTimeOffset now)
+        => AcademicRules.CanReadOfferingActivities(now, info.Offering, info.Term) &&
+            own is { Status: EnrollmentStatus.Active } && (AcademicRules.IsClosed(info.Term, now) || IsCurrentEnrollment(own, study));
+
     internal async Task<CoTeacher?> CoAssignment(Guid offeringId, CancellationToken ct)
         => await data.Read<CoTeacher>().SingleOrDefaultAsync(x => x.OfferingId == offeringId && x.InstructorId == ActorId && x.Active, ct);
     internal async Task AsTeaching(OfferingInfo info, string key, CancellationToken ct)
@@ -241,7 +277,7 @@ internal sealed class LmsAccess(LmsData data, IHttpContextAccessor accessor)
     {
         var e = await OwnEnrollment(offeringId, ct) ?? throw LmsError.Missing();
         var current = await ActiveStudy(ct);
-        if (e.Status != EnrollmentStatus.Active || current?.Record.Id != e.StudyRecordId || current.Cohort.Active != true)
+        if (!IsCurrentEnrollment(e, current))
             throw LmsError.Denied();
         return e;
     }

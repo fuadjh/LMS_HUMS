@@ -36,6 +36,3 @@ public sealed record StudioDraftView(Guid Revision, ScheduleDraftState State, St
 public sealed record StudioDraftResult(StudioDraftView? Draft);
 public sealed record StudioApplyDraft(Guid ExpectedDraftRevision, Guid ExpectedOfferingRevision);
 public sealed record StudioReceipt(Guid OfferingId, Guid DraftRevision, Guid OfferingRevision, DateTimeOffset AppliedUtc, DateTimeOffset? PublishedUtc);
-public sealed record StudioReadSchedule(Guid OfferingId, string Course, DateOnly? ClassesStartDate,
-    DateTimeOffset? VisibleUtc, DateTimeOffset? PublishedUtc, StudioActualRow[] Rows);
-public sealed record StudioActualRow(Guid Key, ScheduleKind Kind, string Title, ScheduleTimes Times);

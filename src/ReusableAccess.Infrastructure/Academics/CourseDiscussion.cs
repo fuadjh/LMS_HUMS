@@ -23,11 +23,8 @@ internal sealed class CourseDiscussionAccess(LmsData data, LmsAccess access)
         await access.AsStudent(LmsPermissions.Chat, ct);
         var own = await access.OwnEnrollment(offeringId, ct);
         var activeStudy = await access.ActiveStudy(ct);
-        if (own is not { Status: EnrollmentStatus.Active } || !info.Offering.Active ||
-            !AcademicRules.CanSee(now, info.Offering.PublishedUtc, info.Offering.VisibleUtc)) throw LmsError.Missing();
-        var current = activeStudy is not null && activeStudy.Record.Id == own.StudyRecordId && activeStudy.Cohort.Active;
-        if (!current && !closed) throw LmsError.Missing();
-        return current && !closed && access.HasStudent(LmsPermissions.Send);
+        if (!LmsAccess.CanReadActivities(info, own, activeStudy, now)) throw LmsError.Missing();
+        return !closed && LmsAccess.IsCurrentEnrollment(own, activeStudy) && access.HasStudent(LmsPermissions.Send);
     }
 }
 

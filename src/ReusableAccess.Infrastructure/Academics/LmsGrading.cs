@@ -21,7 +21,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
     private static void CheckWindow(AssessmentInfo i, DateTimeOffset now)
     {
         LmsData.Open(i.Offering.Term, now);
-        if (!i.Offering.Offering.Active || !AcademicRules.CanSee(now, i.Offering.Offering.PublishedUtc, i.Offering.Offering.VisibleUtc) ||
+        if (!AcademicRules.CanReadOfferingActivities(now, i.Offering.Offering, i.Offering.Term) ||
             !i.Assessment.Active || i.Assessment.PublishedUtc is null) throw LmsError.Missing();
         if (!AssignmentPolicies.CanSubmit(now, i.Assessment, i.Offering.Term))
             throw LmsError.Conflict("بازهٔ مجاز تحویل آغاز نشده یا مهلت پایان یافته است.");

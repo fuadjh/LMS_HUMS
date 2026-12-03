@@ -5,7 +5,7 @@
 
 <PageTitle>@(_details?.Offering.Course ?? "ارائهٔ درس")</PageTitle>
 <div class="@Panel">
-    @if (!LearningTab || _details is null)
+    @if (!LearningTab || _details is null || AwaitingTerm)
     {
     <header class="lms-head">
         <h1>@(_details?.Offering.Course ?? "ارائهٔ درس")</h1>
@@ -14,7 +14,7 @@
     </header>
     }
     @if (Busy || _loading) { <MudProgressLinear Indeterminate="true" /> }
-    @if ((_routeError ?? Error) is { } error && !_editor && !_confirm && !_gradeOpen && !_rosterOpen && !_templates && !_teachers)
+    @if ((_routeError ?? Error) is { } error && !_confirm && !_gradeOpen && !_rosterOpen && !_templates && !_teachers)
     { <MudAlert Severity="Severity.Error">@error</MudAlert> }
     @if (_details is { } dd)
     {
@@ -26,24 +26,18 @@
                 @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
             </div>
             @if (View == "preview") { <p>@(IsDraft ? "پیش‌نمایش پیش‌نویس فقط برای مدرس مجاز؛ پیشرفت ثبت نمی‌شود." : "پیش‌نمایش: زمان‌بندی و وضعیت انتشار رعایت می‌شود و هیچ فعالیت آموزشی ثبت نمی‌شود.")</p> }
-            @if (View is "teacher" or "admin") { <p class="lms-muted">نمایش از: <bdi>@DateText(o.VisibleUtc)</bdi> · @Publication(o)</p> }
+            <p class="lms-muted">شروع نیم‌سال: <bdi>@DateText(o.TermStartsUtc)</bdi> · اخذ درس از <bdi>@DateText(o.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(o.EnrollmentClosesUtc)</bdi></p>
             @if (View == "student") { <p class="lms-muted">پایان حذف‌واضافه: <bdi>@DateText(o.DropClosesUtc)</bdi></p> }
             <div class="lms-row">
                 @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
                 @if (o.CanWithdraw) { <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="AskExit">خروج در حذف‌واضافه</MudButton> }
                 @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">فهرست ثبت‌نام‌ها</MudButton> }
                 @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
-                @if (dd.TeacherEditor)
-                {
-                    <MudButton OnClick="EditSchedule">زمان نمایش</MudButton>
-                }
-                @if (dd.CanPublish && o.PublishedUtc is null) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskPublish">انتشار ارائه</MudButton> }
                 @if (View == "teacher")
                 {
                     <MudButton Href="@($"/lms/offer/{Id:D}/preview")">پیش‌نمایش دانشجو</MudButton>
-                    <MudButton Href="@($"/lms/offer/{Id:D}/schedule-view")">تقویم واقعی و سابقه</MudButton>
                     @if (dd.TeacherEditor && _home?.ScheduleStudioEnabled == true && Can(LmsPermissions.Template) &&
-                         SelectedTab == "content" && !dd.HasChapters && o.PublishedUtc == null)
+                         SelectedTab == "content" && !dd.HasChapters)
                     {
                         <MudButton Variant="Variant.Outlined" Href="@($"/lms/templates?course={o.CourseId:D}&target={Id:D}")">تنظیم تقویم از بانک الگو</MudButton>
                     }
@@ -58,7 +52,14 @@
                    href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
             }
         </nav>
-        @if (SelectedTab == "online")
+        @if (AwaitingTerm)
+        {
+            <section class="lms-card" role="status">
+                <h2>نیم‌سال هنوز شروع نشده است</h2>
+                <p>محتوای منتشرشده، تکلیف‌ها و گفتگوی درسی پس از آغاز نیم‌سال و با رعایت زمان‌بندی و مجوزهای هر بخش در دسترس خواهند بود.</p>
+            </section>
+        }
+        else if (SelectedTab == "online")
         {
             <section class="lms-card"><span class="lms-pill">صرفاً نمایشی</span><h2>جلسات کلاس آنلاین</h2>
                 <p>در این نسخه کلاس آنلاین به دادهٔ واقعی یا سرویس برگزاری وصل نیست. محتوای آموزشی و تکلیف به این بخش وابسته نیستند.</p>
@@ -94,10 +95,16 @@
 <LmsDialog @bind-Visible="_confirm" Title="@_confirmTitle" Lead="@_confirmImpact" Busy="@Busy" Error="@Error" OnSave="Confirm" SaveText="تأیید عملیات">
     @if (_reasonNeeded) { <label>دلیل حذف مدیریتی<textarea @bind="_reason" maxlength="500"></textarea></label> }
 </LmsDialog>
-<LmsDialog @bind-Visible="_editor" Title="زمان نمایش ارائه" Busy="@Busy" Error="@Error" OnSave="SaveSchedule" Lead="ساعت‌ها به وقت تهران‌اند.">
-    <PersianDateField Label="زمان دیده‌شدن ارائه" @bind-Value="_time" PreferredTime="@(new TimeOnly(8, 0))" Disabled="@Busy" />
-</LmsDialog>
 <LmsDialog @bind-Visible="_rosterOpen" Title="فهرست ثبت‌نام‌ها" Busy="@Busy" Error="@Error" Lead="خروج از درس صرفاً وضعیت ثبت‌نام را تغییر می‌دهد.">
+    @if (_rosterOpen && _details is { CanAddToRoster: true } rosterDetails)
+    {
+        @if (rosterDetails.RosterEnrollmentOpen)
+        {
+            <LmsRosterEnrollmentPanel @key="(Id, View)" OfferingId="@Id" View="@View"
+                                      CanImport="@rosterDetails.CanImportRoster" Added="RefreshRosterAfterAdd" />
+        }
+        else { <p class="lms-muted">افزودن دانشجو فقط برای ارائهٔ فعال در بازهٔ رسمی اخذ امکان‌پذیر است.</p> }
+    }
     <label>جستجو در فهرست<input @bind="_rosterSearch" @bind:event="oninput" /></label>
     <AppDataTable TRow="RosterRow" Items="@(_roster.Where(x => $"{x.Name} {x.Number}".Contains(_rosterSearch, StringComparison.OrdinalIgnoreCase)).ToArray())"
                   RowKey="@(r => r.EnrollmentId)" Caption="ثبت‌نام‌های ارائه" FilterKey="@_rosterSearch" Loading="@Busy">
@@ -125,11 +132,11 @@
         <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveCo" Disabled="@Busy">ثبت تخصیص</MudButton>
     }
 </LmsDialog>
-<LmsDialog @bind-Visible="_templates" Title="قالب خصوصی و نسخه‌ها" Error="@Error" Busy="@Busy" Lead="فقط ساختار و محتوای همین ارائه ذخیره می‌شود؛ تکلیف و سابقهٔ دانشجو جدا هستند.">
+<LmsDialog @bind-Visible="_templates" Title="قالب خصوصی و نسخه‌ها" Error="@Error" Busy="@Busy" Lead="فقط ساختار و محتوا ذخیره می‌شود. تکلیف و سابقهٔ دانشجو در ذخیره و بازنشانی الگوی محتوا نادیده گرفته می‌شوند.">
     <LmsChoice Label="قالب موجود یا قالب جدید" Options="@TemplateOptions" @bind-Value="_template" EmptyText="قالب جدید" />
     <label>نام قالب تازه<input @bind="_templateName" disabled="@_template.HasValue" /></label>
     <MudButton OnClick="SaveTemplate" Disabled="@Busy">ذخیرهٔ نسخهٔ تازه</MudButton>
-    @if (_details is { } ts && !ts.ReadOnly && !ts.HasChapters && ts.Offering.PublishedUtc is null)
+    @if (_details is { } ts && !ts.ReadOnly && !ts.HasChapters)
     {
         <LmsChoice Label="نسخه برای این پیش‌نویس خالی" Options="@VersionOptions" @bind-Value="_version" />
         <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="AskApply" Disabled="@Busy">استفاده از نسخه</MudButton>
@@ -166,13 +173,12 @@
     private CatalogRow[] _teacherOptions = [];
     private CatalogRow[] TemplateOptions => _versions.GroupBy(x => x.Id).Select(x => new CatalogRow(x.Key, x.First().Title)).ToArray();
     private CatalogRow[] VersionOptions => _versions.Select(x => new CatalogRow(x.VersionId, $"{x.Title} · نسخه {Fa(x.Version)}")).ToArray();
-    private bool _confirm, _editor, _rosterOpen, _gradeOpen, _templates, _teachers;
+    private bool _confirm, _rosterOpen, _gradeOpen, _templates, _teachers;
     private bool _reasonNeeded, _coGrade, _coPublish, _coActive;
     private Guid? _template, _version, _coId;
     private Guid _gradedId;
     private decimal _score;
     private string _confirmTitle = "", _confirmImpact = "", _reason = "", _feedback = "", _gradedName = "", _rosterSearch = "", _templateName = "";
-    private string? _time;
     private GradeRow[] _gradeHistory = [];
     private Func<Task>? _saveConfirmed;
     private bool Can(string permission) => _home?.Permissions.Contains(permission) == true;
@@ -186,6 +192,8 @@
     [SupplyParameterFromQuery(Name = "draft")] public bool? DraftPreview { get; set; }
     private bool IsDraft => View == "preview" && DraftPreview == true && SelectedTab == "content";
     private bool LearningTab => SelectedTab == "content" && View is ("student" or "teacher" or "preview");
+    private bool AwaitingTerm => View is ("student" or "preview") && !IsDraft &&
+        _details?.Offering.TermStartsUtc is { } start && DateTimeOffset.UtcNow < start;
     private (Guid Id, string View, string Tab)? _route;
     private CancellationTokenSource? _read;
     private bool _loading;
@@ -197,7 +205,7 @@
         _route = route;
         _read?.Cancel(); _read?.Dispose(); _read = new();
         var ct = _read.Token;
-        _details = null; _confirm = _editor = _rosterOpen = _gradeOpen = _templates = _teachers = _history = false;
+        _details = null; _confirm = _rosterOpen = _gradeOpen = _templates = _teachers = _history = false;
         _loading = true; _routeError = null; ClearError();
         try
         {
@@ -219,8 +227,6 @@
         if (!ct.IsCancellationRequested && id == Id && view == View && tab == SelectedTab) _details = result;
     }
     public void Dispose() { _read?.Cancel(); _read?.Dispose(); }
-    private static string Publication(OfferingRow o) => !o.Active ? "بایگانی" : o.Closed ? "پایان‌یافته" :
-        o.PublishedUtc is null ? "منتشر نشده" : o.VisibleUtc is null || o.VisibleUtc > DateTimeOffset.UtcNow ? "منتشرشده؛ در انتظار نمایش" : "قابل مشاهده";
     private void Ask(string title, string impact, Func<Task> action, bool reason = false)
     { _confirmTitle = title; _confirmImpact = impact; _reasonNeeded = reason; _reason = ""; _saveConfirmed = action; _confirm = true; }
     private Task Confirm() => Run(async () => { if (_saveConfirmed is not null) await _saveConfirmed(); _confirm = false; });
@@ -238,19 +244,33 @@
         Ask($"حذف مدیریتی: {r.Name}", "ثبت‌نام به «حذف توسط مدیر» تغییر می‌کند. سابقه، نمره و تکلیف باقی می‌مانند.", async () =>
         { var c = await Post<EnrollmentChange>($"enrollments/{r.EnrollmentId:D}/remove", new RemoveEnrollmentInput(_reason)); Snack.Add(c.Changed ? "حذف مدیریتی ثبت شد." : "حذف قبلاً ثبت شده بود.", Severity.Success); await LoadRoster(); _rosterOpen = true; }, true);
     }
-    private void AskPublish() => Ask("انتشار ارائه", "در تاریخ نمایش، اطلاعات ارائه برای واجدان شرایط دیده می‌شود. زمان شروع مطالعه و تکلیف مستقل است.", async () =>
-    { _ = await Post<bool>($"{Root}/publish"); Snack.Add("ارائه منتشر شد.", Severity.Success); await Load(); });
-    private void EditSchedule() { ClearError(); _time = DateInput(_details?.Offering.VisibleUtc); _editor = true; }
-    private Task SaveSchedule() => Run(async () =>
+    private Task Roster() => Run(async () =>
     {
-        var start = AvailabilityDate(_time) ?? throw new ArgumentException("زمان نمایش لازم است.");
-        _ = await Post<bool>($"{Root}/schedule", new ScheduleEdit(start));
-        _editor = false; Snack.Add("زمان نمایش ثبت شد.", Severity.Success); await Load();
+        await Load(); // Refresh the offering's roster permissions and enrollment-window status.
+        await LoadRoster();
+        _rosterSearch = "";
+        _rosterOpen = true;
     });
-    private Task Roster() => Run(async () => { await LoadRoster(); _rosterSearch = ""; _rosterOpen = true; });
     private Task History(RosterRow row) => Run(async () =>
     { _enrollmentHistory = await Get<EnrollmentHistoryRow[]>($"enrollments/{row.EnrollmentId:D}/history?view=admin"); _rosterOpen = false; _history = true; });
     private async Task LoadRoster() => _roster = await Get<RosterRow[]>($"{Root}/roster?view={View}");
+    private async Task RefreshRosterAfterAdd(Guid offeringId)
+    {
+        if (offeringId != Id || !_rosterOpen) return;
+        var view = View;
+        var ct = _read?.Token ?? default;
+        await Run(async () =>
+        {
+            try
+            {
+                var rows = await Get<RosterRow[]>($"offerings/{offeringId:D}/roster?view={view}", ct);
+                if (!ct.IsCancellationRequested && _rosterOpen && Id == offeringId && View == view) _roster = rows;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (ConsoleApiException) when (!ct.IsCancellationRequested)
+            { ShowInlineError("ثبت انجام شد، اما فهرست تازه نشد. پنجره را دوباره باز کنید."); }
+        }, inlineErrors: true);
+    }
     private Task Teachers() => Run(async () =>
     {
         _teacherOptions = _details?.ReadOnly == false ? (await Get<PeopleRow[]>("people/teacher")).Where(t => t.UserId != _details?.Offering.LeadId && t.ProfileActive && t.AccountActive)
@@ -275,7 +295,7 @@
     {
         if (_version is not { } v) { Snack.Add("نسخه را انتخاب کنید.", Severity.Warning); return; }
         _templates = false;
-        Ask("استفاده از قالب", "فقط محتوای پیش‌نویس کپی می‌شود؛ بازه‌های نمایش را مستقل تنظیم کنید.", async () =>
+        Ask("استفاده از قالب", "فقط محتوای پیش‌نویس کپی می‌شود. تکلیف‌های مقصد دست‌نخورده می‌مانند و هیچ تکلیفی از الگو منتقل نمی‌شود.", async () =>
         { _ = await Post<bool>($"{Root}/templates/apply", new TemplateApply(v)); Snack.Add("نسخه در ارائهٔ خالی استفاده شد.", Severity.Success); await Load(); });
     }
     private Task OpenFinal(RosterRow r) => Run(async () =>

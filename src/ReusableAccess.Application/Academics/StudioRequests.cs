@@ -26,7 +26,6 @@ public interface IStudioScheduleQueries
     Task<StudioSource[]> Sources(Guid offeringId, Guid versionId, CancellationToken ct);
     Task<StudioSchedulePreview> Preview(Guid offeringId, StudioPlan input, CancellationToken ct);
     Task<StudioDraftResult> Draft(Guid offeringId, CancellationToken ct);
-    Task<StudioReadSchedule> Read(Guid offeringId, CancellationToken ct);
 }
 
 public interface IStudioScheduleCommands
@@ -48,7 +47,6 @@ public sealed record GetTeachingScheduleTargetsQuery(Guid CourseId, Guid? TermId
 public sealed record GetScheduleOriginsQuery(Guid OfferingId, Guid VersionId) : IRequest<StudioSource[]>;
 public sealed record PreviewOfferingScheduleQuery(Guid OfferingId, StudioPlan Input) : IRequest<StudioSchedulePreview>;
 public sealed record GetOfferingScheduleDraftQuery(Guid OfferingId) : IRequest<StudioDraftResult>;
-public sealed record GetOfferingScheduleReadModelQuery(Guid OfferingId) : IRequest<StudioReadSchedule>;
 public sealed record SaveOfferingScheduleDraftCommand(Guid OfferingId, StudioStoreDraft Input) : IRequest<StudioDraftView>, IConcurrencyConflictRequest;
 public sealed record DiscardOfferingScheduleDraftCommand(Guid OfferingId, StudioRevision Input) : IRequest<bool>, IConcurrencyConflictRequest;
 public sealed record ApplyOfferingScheduleCommand(Guid OfferingId, StudioApplyDraft Input) : IRequest<StudioReceipt>, IConcurrencyConflictRequest;
@@ -75,14 +73,12 @@ internal sealed class StudioTemplateCommandHandlers(IStudioTemplateCommands writ
 
 internal sealed class StudioScheduleQueryHandlers(IStudioScheduleQueries reads) :
     IRequestHandler<GetTeachingScheduleTargetsQuery, StudioTarget[]>, IRequestHandler<GetScheduleOriginsQuery, StudioSource[]>,
-    IRequestHandler<PreviewOfferingScheduleQuery, StudioSchedulePreview>, IRequestHandler<GetOfferingScheduleDraftQuery, StudioDraftResult>,
-    IRequestHandler<GetOfferingScheduleReadModelQuery, StudioReadSchedule>
+    IRequestHandler<PreviewOfferingScheduleQuery, StudioSchedulePreview>, IRequestHandler<GetOfferingScheduleDraftQuery, StudioDraftResult>
 {
     public Task<StudioTarget[]> Handle(GetTeachingScheduleTargetsQuery q, CancellationToken ct) => reads.Targets(q.CourseId, q.TermId, ct);
     public Task<StudioSource[]> Handle(GetScheduleOriginsQuery q, CancellationToken ct) => reads.Sources(q.OfferingId, q.VersionId, ct);
     public Task<StudioSchedulePreview> Handle(PreviewOfferingScheduleQuery q, CancellationToken ct) => reads.Preview(q.OfferingId, q.Input, ct);
     public Task<StudioDraftResult> Handle(GetOfferingScheduleDraftQuery q, CancellationToken ct) => reads.Draft(q.OfferingId, ct);
-    public Task<StudioReadSchedule> Handle(GetOfferingScheduleReadModelQuery q, CancellationToken ct) => reads.Read(q.OfferingId, ct);
 }
 
 internal sealed class StudioScheduleCommandHandlers(IStudioScheduleCommands writes) :

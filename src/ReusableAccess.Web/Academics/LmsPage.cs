@@ -12,9 +12,10 @@ public abstract class LmsPage : ComponentBase
     protected bool Busy { get; private set; }
     protected string? Error { get; private set; }
     protected void ClearError() => Error = null;
+    protected void ShowInlineError(string message) => Error = message;
     protected Task<T> Get<T>(string endpoint, CancellationToken cancellationToken = default) => Api.GetAsync<T>("api/lms/" + endpoint, cancellationToken: cancellationToken);
     protected Task<T> Post<T>(string endpoint, object? body = null) => Api.PostAsync<T>("api/lms/" + endpoint, body ?? new { });
-    protected async Task Run(Func<Task> action, string? success = null)
+    protected async Task Run(Func<Task> action, string? success = null, bool inlineErrors = false)
     {
         if (Busy) return;
         Busy = true; Error = null;
@@ -24,7 +25,10 @@ public abstract class LmsPage : ComponentBase
             if (success is not null) Snack.Add(success, Severity.Success);
         }
         catch (Exception e) when (e is ConsoleApiException or ArgumentException)
-        { Error = e.Message; Snack.Add(e.Message, Severity.Error); }
+        {
+            ShowInlineError(e.Message);
+            if (!inlineErrors) Snack.Add(e.Message, Severity.Error);
+        }
         finally { Busy = false; }
     }
     protected static DateTimeOffset InputDate(string? value) => JalaliTime.TryParse(value, out var utc) ? utc

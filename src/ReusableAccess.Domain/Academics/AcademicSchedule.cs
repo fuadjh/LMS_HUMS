@@ -1,5 +1,6 @@
 namespace ReusableAccess.Domain.Academics;
 
+// Keep the numeric value of Visibility so older stored previews can still be read.
 public enum ScheduleKind { Visibility, Chapter, Lesson, Assessment }
 public enum ScheduleField { Start, End, Due }
 public enum ScheduleDateSource { Missing, Policy, Relative, Previous, Manual, Existing }
@@ -30,18 +31,17 @@ public static class AcademicSchedule
         => value.Year is >= 1900 and <= 2250 && value.Ticks % TimeSpan.TicksPerMinute == 0;
 
     public static ScheduleCalculation Calculate(Term term, DateOnly start, IReadOnlyList<ScheduleItem> items,
-        IReadOnlyList<ScheduleOverride> edits, ScheduleOrigin? origin, DateTimeOffset? existingVisibility = null)
+        IReadOnlyList<ScheduleOverride> edits, ScheduleOrigin? origin)
     {
         var issues = new List<ScheduleIssue>();
-        if (items.Count > MaxItems || items.Any(i => i.Key == Guid.Empty) || items.Select(i => i.Key).Distinct().Count() != items.Count)
+        if (items.Count > MaxItems || items.Any(i => i.Key == Guid.Empty || i.Kind is not (ScheduleKind.Chapter or ScheduleKind.Lesson or ScheduleKind.Assessment)) || items.Select(i => i.Key).Distinct().Count() != items.Count)
             throw new ArgumentException("شناسه یا تعداد اقلام برنامه معتبر نیست.", nameof(items));
         var openingDay = DateOnly.FromDateTime(JalaliTime.InTehran(term.StartsUtc));
         var lastDay = DateOnly.FromDateTime(JalaliTime.InTehran(term.EndsUtc.AddTicks(-1)));
         if (start < openingDay || start > lastDay)
             issues.Add(new(null, null, "ClassesStartOutsideTerm", "روز آغاز کلاس باید در نیم‌سال مقصد باشد."));
 
-        ScheduleItem[] all = [new(Guid.Empty, ScheduleKind.Visibility, "نمایش ارائه برای دانشجو"), .. items];
-        var known = all.ToDictionary(x => x.Key);
+        var known = items.ToDictionary(x => x.Key);
         var overrides = new Dictionary<(Guid, ScheduleField), ScheduleOverride>();
         foreach (var edit in edits)
         {
@@ -58,12 +58,7 @@ public static class AcademicSchedule
             var source = ScheduleDateSource.Missing;
             try
             {
-                if (item.Kind == ScheduleKind.Visibility)
-                {
-                    guess = existingVisibility ?? term.EnrollOpensUtc;
-                    source = existingVisibility.HasValue ? ScheduleDateSource.Existing : ScheduleDateSource.Policy;
-                }
-                else if (origin is not null && origin.Rows.TryGetValue(item.Key, out var previous) && previous.Kind == item.Kind &&
+                if (origin is not null && origin.Rows.TryGetValue(item.Key, out var previous) && previous.Kind == item.Kind &&
                          (Read(previous.Times, field) is not null || field == ScheduleField.End))
                 {
                     var shift = start.DayNumber - origin.ClassesStart.DayNumber;
@@ -90,8 +85,8 @@ public static class AcademicSchedule
                 : new(guess, guess, source);
         }
 
-        var rows = all.Select(item => new ScheduleRow(item, Pick(item, ScheduleField.Start, item.StartDay),
-            item.Kind == ScheduleKind.Visibility ? null : Pick(item, ScheduleField.End, item.EndDay),
+        var rows = items.Select(item => new ScheduleRow(item, Pick(item, ScheduleField.Start, item.StartDay),
+            Pick(item, ScheduleField.End, item.EndDay),
             item.Kind == ScheduleKind.Assessment ? Pick(item, ScheduleField.Due, item.DueDay) : null)).ToArray();
         var map = rows.ToDictionary(x => x.Item.Key, x => x.Times);
         foreach (var row in rows)
@@ -100,12 +95,6 @@ public static class AcademicSchedule
             var (open, end, due) = row.Times;
             void Add(ScheduleField field, string code, string message) => issues.Add(new(item.Key, field, code, message));
             if (open is null) Add(ScheduleField.Start, "RequiredStart", "تاریخ شروع را وارد کنید.");
-            if (item.Kind == ScheduleKind.Visibility)
-            {
-                if (open >= term.EnrollClosesUtc) Add(ScheduleField.Start, "VisibilityAfterEnrollment", "شروع نمایش باید قبل از پایان اخذ درس باشد.");
-                continue; // Visibility is not the start of teaching; it may precede the term.
-            }
-
             if (open < term.StartsUtc || open >= term.EndsUtc) Add(ScheduleField.Start, "OutsideTerm", "شروع باید داخل نیم‌سال باشد.");
             if (end > term.EndsUtc || end <= term.StartsUtc) Add(ScheduleField.End, "OutsideTerm", "مرز پایان باید حداکثر پایان نیم‌سال باشد.");
             if (end <= open) Add(ScheduleField.End, "BeforeStart", "پایان باید بعد از شروع باشد.");
@@ -131,8 +120,7 @@ public static class AcademicSchedule
 
     private static bool HasField(ScheduleKind kind, ScheduleField field) => field switch
     {
-        ScheduleField.Start => true,
-        ScheduleField.End => kind != ScheduleKind.Visibility,
+        ScheduleField.Start or ScheduleField.End => true,
         ScheduleField.Due => kind == ScheduleKind.Assessment,
         _ => false
     };

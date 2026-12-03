@@ -3,7 +3,7 @@
 @inject ISnackbar Snackbar
 
 <div class="lms-card my-3">
-    <label>انتخاب فایل <input @ref="_file" type="file" accept="@Accept" @onchange="ReadInfo" disabled="@_busy" /></label>
+    <label>انتخاب فایل <input @ref="_file" type="file" accept="@Accept" @onchange="ReadInfo" disabled="@(_busy || Disabled)" /></label>
     <p class="lms-muted">سقف هر فایل: @LmsPage.Size(Limit) · @Accept</p>
     @if (_info is not null) { <p class="lms-muted">@_info.Name · @LmsPage.Size(_info.Size)</p> }
     <div class="lms-row">
@@ -14,7 +14,7 @@
     @if (_tracking.HasValue)
     {
         <div class="lms-row"><span class="lms-pill">کد پیگیری <bdi>@_tracking</bdi></span>
-            <MudButton Disabled="@_busy" OnClick="Status">استعلام وضعیت</MudButton></div>
+            <MudButton Disabled="@(_busy || Disabled)" OnClick="Status">استعلام وضعیت</MudButton></div>
     }
     @if (_note is not null) { <p role="status">@_note</p> }
 </div>
@@ -26,6 +26,7 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback<FileRow> Uploaded { get; set; }
     [Parameter] public EventCallback<bool> TransferChanged { get; set; }
+    [Parameter] public EventCallback SelectionChanged { get; set; }
     private sealed record Info(string Name, long Size);
     private sealed record Transfer(int Status);
     private ElementReference _file, _progress;
@@ -36,7 +37,7 @@
     private Guid? _reported;
     private long Limit => Purpose switch
     {
-        MediaPurpose.RosterExcel => UploadLimits.RosterBytes,
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => UploadLimits.RosterBytes,
         MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
         MediaPurpose.CurriculumCover => UploadLimits.CurriculumCoverBytes,
         MediaPurpose.CurriculumFile => UploadLimits.CurriculumFileBytes,
@@ -44,7 +45,7 @@
     };
     private string Accept => AcceptOverride ?? (Purpose switch
     {
-        MediaPurpose.RosterExcel => ".xlsx",
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ".xlsx",
         MediaPurpose.StudentAvatar or MediaPurpose.InstructorAvatar or MediaPurpose.TemplateCover => ".jpg,.jpeg,.png",
         MediaPurpose.CurriculumCover => ".png,.jpg,.jpeg,.webp",
         MediaPurpose.CurriculumFile => ".mp4,.webm,.pdf,.mp3,.wav,.ogg,.png,.jpg,.jpeg,.webp,.gif",
@@ -52,8 +53,9 @@
     });
     private async Task ReadInfo(ChangeEventArgs _)
     {
+        _note = null; _tracking = null; _info = null;
+        await SelectionChanged.InvokeAsync();
         _info = await JS.InvokeAsync<Info?>("raLmsTransfer.info", _file);
-        _note = null; _tracking = null;
     }
     private async Task Send()
     {
@@ -114,7 +116,7 @@
     }
     private async Task Status()
     {
-        if (_tracking is not { } id) return;
+        if (_busy || Disabled || _tracking is not { } id) return;
         _busy = true;
         try { await Show(await Console.GetAsync<UploadStatusRow>($"api/lms/uploads/{id:D}"), null); }
         catch (ConsoleApiException e) { Snackbar.Add(e.Message, Severity.Error); }

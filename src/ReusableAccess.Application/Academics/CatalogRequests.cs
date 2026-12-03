@@ -8,14 +8,21 @@ public interface ILmsCatalog
 {
     Task<LmsHome> HomeAsync(CancellationToken ct);
     Task<CatalogRow[]> ListAsync(string kind, CancellationToken ct);
-    Task<Guid> SaveAsync(string kind, CatalogEdit input, CancellationToken ct);
+    Task<CatalogSaveResult> SaveAsync(string kind, CatalogEdit input, CancellationToken ct);
     Task<ScopeGrantRow[]> GrantsAsync(CancellationToken ct);
     Task<Guid> GrantAsync(ScopeGrantEdit input, CancellationToken ct);
 }
 
+// A duplicate course code is an expected result, not a failing transaction.
+public readonly record struct CatalogSaveResult(Guid? Id)
+{
+    public const string DuplicateCourseCodeMessage = "کد درس در همین رشته تکراری است.";
+    public static CatalogSaveResult DuplicateCourseCode => new(null);
+}
+
 public sealed record GetLmsHomeQuery() : IRequest<LmsHome>;
 public sealed record GetCatalogQuery(string Kind) : IRequest<CatalogRow[]>;
-public sealed record SaveCatalogCommand(string Kind, CatalogEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
+public sealed record SaveCatalogCommand(string Kind, CatalogEdit Input) : IRequest<CatalogSaveResult>, IConcurrencyConflictRequest;
 public sealed record GetAcademicGrantsQuery() : IRequest<ScopeGrantRow[]>;
 public sealed record SetAcademicGrantCommand(ScopeGrantEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
 
@@ -31,9 +38,9 @@ public sealed class GetCatalogQueryHandler(ILmsCatalog feature) : IRequestHandle
         => feature.ListAsync(request.Kind, ct);
 }
 
-public sealed class SaveCatalogCommandHandler(ILmsCatalog feature) : IRequestHandler<SaveCatalogCommand, Guid>
+public sealed class SaveCatalogCommandHandler(ILmsCatalog feature) : IRequestHandler<SaveCatalogCommand, CatalogSaveResult>
 {
-    public Task<Guid> Handle(SaveCatalogCommand request, CancellationToken ct)
+    public Task<CatalogSaveResult> Handle(SaveCatalogCommand request, CancellationToken ct)
         => feature.SaveAsync(request.Kind, request.Input, ct);
 }
 

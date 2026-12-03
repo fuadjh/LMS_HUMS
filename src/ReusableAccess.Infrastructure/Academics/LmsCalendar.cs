@@ -22,11 +22,14 @@ internal sealed class LmsCalendar(LmsData data, LmsAccess access) : ILmsCalendar
         else if (view == "student")
         {
             await access.AsStudent(LmsPermissions.Calendar, ct);
+            var current = await access.ActiveStudy(ct);
+            Guid? studyId = current is { Cohort.Active: true } ? current.Record.Id : null;
+            // Keep this SQL predicate aligned with LmsAccess.CanReadActivities.
             offers = await (from e in data.Read<Enrollment>() join study in data.Read<StudyRecord>() on e.StudyRecordId equals study.Id
                             join o in data.Read<Offering>() on e.OfferingId equals o.Id
                             join t in data.Read<Term>() on o.TermId equals t.Id
-                            where study.StudentId == id && e.Status == EnrollmentStatus.Active && o.Active && o.PublishedUtc != null && o.VisibleUtc <= now &&
-                                  (study.EndedUtc == null || t.ClosedUtc != null || t.EndsUtc <= now)
+                            where study.StudentId == id && e.Status == EnrollmentStatus.Active && o.Active && t.StartsUtc <= now &&
+                                  (study.Id == studyId || !t.Active || t.ClosedUtc != null || t.EndsUtc <= now)
                             select o.Id).Distinct().ToArrayAsync(ct);
         }
         else throw LmsError.Missing();

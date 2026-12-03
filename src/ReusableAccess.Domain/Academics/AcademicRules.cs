@@ -37,8 +37,15 @@ public static class AcademicRules
         _ => false
     });
 
-    public static bool CanSee(DateTimeOffset now, DateTimeOffset? published, DateTimeOffset? visible)
-        => published is not null && visible is not null && visible.Value <= now;
+    // Catalog visibility begins with the official enrollment window and persists during the term.
+    // Actual enrollment remains bounded by both ends of that window.
+    public static bool CanDiscoverOffering(DateTimeOffset now, Offering offering, Term term)
+        => offering.Active && !IsClosed(term, now) && now >= term.EnrollOpensUtc;
+
+    // This is the term-level gate only. Callers still check enrollment, role, and per-item publication/windows.
+    // Existing authorized history is still readable after a term closes.
+    public static bool CanReadOfferingActivities(DateTimeOffset now, Offering offering, Term term)
+        => offering.Active && now >= term.StartsUtc;
 
     public static DateTimeOffset? Later(DateTimeOffset? first, DateTimeOffset? second)
         => first is null ? second : second is null || first.Value >= second.Value ? first : second;

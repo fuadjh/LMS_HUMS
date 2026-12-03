@@ -1,0 +1,123 @@
+@inherits LmsPage
+
+<section class="lms-card my-3" aria-label="افزودن دانشجو به ارائه">
+    <h3>افزودن دانشجو به این ارائه</h3>
+    <p class="lms-muted">فقط دانشجوی موجود با پروندهٔ فعال و واجد شرایط در بازهٔ رسمی اخذ ثبت‌نام می‌شود. حساب تازه ساخته نمی‌شود و ثبت‌نامِ حذف‌شده یا انصرافی باز نمی‌گردد.</p>
+    @if (CanImport)
+    {
+        <div class="lms-row" role="group" aria-label="روش افزودن">
+            <MudButton ButtonType="ButtonType.Button" Variant="@(!_excel ? Variant.Filled : Variant.Outlined)"
+                       aria-pressed="@(!_excel ? "true" : "false")" Disabled="@(Busy || _transferring)" OnClick="() => ChangeMode(false)">افزودن تکی</MudButton>
+            <MudButton ButtonType="ButtonType.Button" Variant="@(_excel ? Variant.Filled : Variant.Outlined)"
+                       aria-pressed="@(_excel ? "true" : "false")" Disabled="@(Busy || _transferring)" OnClick="() => ChangeMode(true)">ورود از اکسل</MudButton>
+        </div>
+    }
+    @if (_excel && CanImport)
+    {
+        <p><a class="lms-file" href="/lms-templates/offering-roster.xlsx" download>دریافت قالب Excel</a></p>
+        <p class="lms-muted">کد ملی‌ها را در تنها ستون <bdi dir="ltr">national_id</bdi> و به‌صورت متن وارد کنید تا صفر آغازین حفظ شود. حداکثر ۵۰۰ ردیف، بدون فرمول.</p>
+        <LmsUpload TargetId="@OfferingId" Purpose="MediaPurpose.OfferingRosterExcel" Disabled="@Busy"
+                   Uploaded="FileReady" SelectionChanged="SelectionChanged" TransferChanged="TransferChanged" />
+    }
+    else
+    {
+        <label>کد ملی دانشجو
+            <input type="text" inputmode="numeric" maxlength="10" autocomplete="off" spellcheck="false" dir="ltr"
+                   @bind="_nationalId" @bind:event="oninput" @bind:after="ResetPreview" disabled="@Busy" />
+        </label>
+    }
+
+    <div class="lms-row">
+        <MudButton ButtonType="ButtonType.Button" Variant="Variant.Outlined" OnClick="Preview" Disabled="@(!CanPreview)">پیش‌نمایش</MudButton>
+        @if (_result?.Confirmation is not null)
+        {
+            <MudButton ButtonType="ButtonType.Button" Color="Color.Primary" Variant="Variant.Filled"
+                       OnClick="Apply" Disabled="@(!CanPreview)">ثبت @Fa(ReadyCount) ردیف آماده</MudButton>
+        }
+    </div>
+    @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (_result is { } result)
+    {
+        @if (result.ValidUntilUtc is { } until)
+        {
+            <p class="lms-muted">پیش‌نمایش چیزی ثبت نمی‌کند. تأیید تا <bdi>@DateText(until)</bdi> معتبر است و هنگام ثبت دوباره بررسی می‌شود.</p>
+        }
+        <p role="status">آماده: @Fa(ReadyCount) · ثبت‌شده در این عملیات: @Fa(result.Rows.Count(r => r.State == RosterEnrollmentState.Added)) · از قبل ثبت‌شده: @Fa(result.Rows.Count(r => r.State == RosterEnrollmentState.AlreadyEnrolled)) · غیرقابل ثبت: @Fa(result.Rows.Count(r => r.State is RosterEnrollmentState.PriorEnrollment or RosterEnrollmentState.Rejected))</p>
+        <AppDataTable TRow="RosterEnrollmentRow" Caption="نتیجهٔ بررسی ثبت‌نام" Items="@result.Rows" RowKey="@(r => r.Line)" Loading="@Busy">
+            <Columns><th scope="col">ردیف</th><th scope="col">کد ملی پوشیده</th><th scope="col">نام دانشجو</th><th scope="col">وضعیت</th></Columns>
+            <RowCells Context="row">
+                <td>@Fa(row.Line)</td><td><bdi dir="ltr">@Fa(row.MaskedNationalId)</bdi></td><td>@(row.StudentName ?? "—")</td>
+                <td><strong>@StateLabel(row.State)</strong>@if (row.Detail is not null) { <div class="lms-muted">@row.Detail</div> }</td>
+            </RowCells>
+        </AppDataTable>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter, EditorRequired] public string View { get; set; } = "";
+    [Parameter] public bool CanImport { get; set; }
+    [Parameter] public EventCallback<Guid> Added { get; set; }
+
+    private string _nationalId = "";
+    private Guid? _workbook;
+    private bool _excel, _transferring;
+    private RosterEnrollmentResult? _result;
+    private string Root => $"offerings/{OfferingId:D}/roster";
+    private int ReadyCount => _result?.Rows.Count(r => r.State == RosterEnrollmentState.Ready) ?? 0;
+    private bool CanPreview => !Busy && !_transferring &&
+        (_excel ? CanImport && _workbook.HasValue : _nationalId is { Length: 10 });
+
+    private void ChangeMode(bool excel)
+    {
+        if (Busy || _transferring || _excel == excel || (excel && !CanImport)) return;
+        _excel = excel;
+        _nationalId = "";
+        SelectionChanged();
+    }
+
+    private void ResetPreview() { _result = null; ClearError(); }
+    private void SelectionChanged() { _workbook = null; ResetPreview(); }
+    private void FileReady(FileRow file) { _workbook = file.Id; ResetPreview(); }
+    private void TransferChanged(bool value) { _transferring = value; if (value) SelectionChanged(); }
+
+    private RosterEnrollmentInput Input(string? confirmation = null) => _excel
+        ? new(WorkbookId: _workbook, Confirmation: confirmation)
+        : new(NationalId: _nationalId, Confirmation: confirmation);
+
+    private Task Preview()
+    {
+        if (!CanPreview) return Task.CompletedTask;
+        var input = Input();
+        return Run(async () =>
+        {
+            _result = null;
+            _result = await Post<RosterEnrollmentResult>($"{Root}/preview?view={View}", input);
+        }, inlineErrors: true);
+    }
+
+    private Task Apply()
+    {
+        if (!CanPreview || _result?.Confirmation is not { } confirmation) return Task.CompletedTask;
+        var input = Input(confirmation);
+        var id = OfferingId;
+        return Run(async () =>
+        {
+            _result = null; // Require another preview if the request is rejected or its result is unknown.
+            var response = await Post<RosterEnrollmentResult>($"{Root}/apply?view={View}", input);
+            _result = response;
+            _nationalId = "";
+            if (response.Rows.Any(r => r.State == RosterEnrollmentState.Added))
+                await Added.InvokeAsync(id);
+        }, inlineErrors: true);
+    }
+
+    private static string StateLabel(RosterEnrollmentState state) => state switch
+    {
+        RosterEnrollmentState.Ready => "آمادهٔ ثبت",
+        RosterEnrollmentState.Added => "ثبت شد",
+        RosterEnrollmentState.AlreadyEnrolled => "از قبل ثبت شده",
+        RosterEnrollmentState.PriorEnrollment => "دارای سابقه؛ ثبت نشد",
+        _ => "رد شد"
+    };
+}

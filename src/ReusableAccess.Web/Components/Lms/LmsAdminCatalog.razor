@@ -39,7 +39,7 @@
     </section>
 </div>
 @if (Courses) { <LmsAcademicImport @key="_importKey" Kind="courses" Majors="@MajorOptions" @bind-Visible="_import" Imported="Refresh" /> }
-<LmsDialog @bind-Visible="_open" Title="@(Kinds[_kind])" Busy="@Busy" Error="@Error" Lead="بایگانی از گردش فعال خارج می‌کند، اما هیچ سابقه‌ای پاک نمی‌شود." OnSave="Save">
+<LmsDialog Visible="@_open" VisibleChanged="SetEditorVisible" Title="@(Kinds[_kind])" Busy="@Busy" Error="@Error" Lead="بایگانی از گردش فعال خارج می‌کند، اما هیچ سابقه‌ای پاک نمی‌شود." OnSave="Save">
     <div class="lms-grid">
         @if (_kind is "faculties" or "majors" or "degrees" or "courses")
         { <label>کد<input @bind="_code" maxlength="50" /></label><label>نام<input @bind="_title" maxlength="180" /></label> }
@@ -110,8 +110,14 @@
     private Task Refresh() => Run(Reload);
     private async Task Reload() { foreach (var key in Kinds.Keys) _rows[key] = await Get<CatalogRow[]>("catalog/" + key); }
     private Task Switch(string key) { _kind = key; _search = ""; return Task.CompletedTask; }
+    private void SetEditorVisible(bool open)
+    {
+        _open = open;
+        if (!open) ClearError();
+    }
     private void Edit(CatalogRow? row)
     {
+        ClearError();
         _fixedMajor = row?.ParentId.HasValue == true;
         _legacyFaculty = row?.ParentId is null ? row?.RelatedId : null;
         _id = row?.Id; _parent = row?.ParentId; _related = row?.RelatedId;
@@ -123,7 +129,13 @@
     private Task Save() => Run(async () =>
     {
         CalendarWindow? cal = _kind == "terms" ? new(InputDate(_dates[0]), InputDate(_dates[1]), InputDate(_dates[2]), InputDate(_dates[3]), InputDate(_dates[4]), InputDate(_dates[5])) : null;
-        _ = await Post<Guid>("catalog/" + _kind, new CatalogEdit(_id, _parent, _related, _code, _title, _year, _season, cal, _active, _close));
+        var result = await Api.PostExpectingConflictAsync<Guid>("api/lms/catalog/" + _kind,
+            new CatalogEdit(_id, _parent, _related, _code, _title, _year, _season, cal, _active, _close));
+        if (result.Conflict is { } message)
+        {
+            ShowInlineError(message);
+            return;
+        }
         _open = false; Snack.Add("ساختار آموزشی ثبت شد.", Severity.Success); await Reload();
-    });
+    }, inlineErrors: true);
 }

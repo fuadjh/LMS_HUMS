@@ -60,7 +60,7 @@
 
     internal static string Kind(ScheduleKind kind) => kind switch
     {
-        ScheduleKind.Visibility => "نمایش ارائه", ScheduleKind.Chapter => "فصل", ScheduleKind.Lesson => "درسک", _ => "ارزیابی"
+        ScheduleKind.Chapter => "فصل", ScheduleKind.Lesson => "درسک", ScheduleKind.Assessment => "ارزیابی", _ => "زمان‌بندی"
     };
     internal static string Field(ScheduleKind kind, ScheduleField field) => field switch
     {
@@ -70,7 +70,6 @@
     private static string Source(ScheduleDateSource source) => source switch
     {
         ScheduleDateSource.Relative => "پیشنهاد نسبی", ScheduleDateSource.Previous => "منتقل‌شده از مبدأ",
-        ScheduleDateSource.Manual => "دستی", ScheduleDateSource.Policy => "از تقویم رسمی",
-        ScheduleDateSource.Existing => "زمان فعلی ارائه", _ => "بدون پیشنهاد"
+        ScheduleDateSource.Manual => "دستی", _ => "بدون پیشنهاد"
     };
 }

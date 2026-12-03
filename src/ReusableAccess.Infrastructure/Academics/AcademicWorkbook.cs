@@ -45,9 +45,13 @@ internal sealed class AcademicWorkbook(LmsData data, LmsAccess access, LmsFiles 
                 if (course)
                 {
                     var payload = new CatalogEdit(null, major.Id, null, code, LmsError.Text(v[1], 180));
-                    if (!seen.Add((code, "")) || await data.Read<CatalogCourse>().AnyAsync(x => x.MajorId == major.Id && x.Code == code, ct))
-                        throw LmsError.Conflict("کد درس در این رشته تکراری است.");
-                    if (apply) _ = await catalog.SaveAsync("courses", payload, ct);
+                    if (!seen.Add((code, "")) ||
+                        await data.Read<CatalogCourse>().AnyAsync(x => x.MajorId == major.Id && x.Code == code, ct) ||
+                        apply && (await catalog.SaveAsync("courses", payload, ct)).Id is null)
+                    {
+                        result.Add(new(row.Line, label, "رد شد", CatalogSaveResult.DuplicateCourseCodeMessage));
+                        continue;
+                    }
                 }
                 else
                 {

@@ -22,7 +22,7 @@ public static class AssignmentPolicies
         if (assignment.PublishedUtc is null || !Configured(assignment, term)) return AssignmentStatus.Draft;
         if (AcademicRules.IsClosed(term, now) || Deadline(assignment) is { } end && now >= end)
             return AssignmentStatus.Expired;
-        if (assignment.OpensUtc is { } start && now < start) return AssignmentStatus.Upcoming;
+        if (now < term.StartsUtc || (assignment.OpensUtc is { } start && now < start)) return AssignmentStatus.Upcoming;
         return Deadline(assignment) > assignment.DueUtc ? AssignmentStatus.Extended : AssignmentStatus.Open;
     }
 

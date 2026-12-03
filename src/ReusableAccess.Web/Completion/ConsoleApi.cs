@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using ReusableAccess.Web.Infrastructure;
 using ReusableAccess.Web.Ui;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
@@ -47,7 +48,8 @@ public sealed class ConsoleApi(
         string uri,
         object? body,
         bool withProfile,
-        ClaimsPrincipal? principal = null, CancellationToken cancellationToken = default)
+        ClaimsPrincipal? principal = null, CancellationToken cancellationToken = default,
+        bool returnConflict = false)
     {
         principal ??= (await auth.GetAuthenticationStateAsync()).User;
 
@@ -112,7 +114,7 @@ public sealed class ConsoleApi(
             throw new ConsoleApiException(504, "مهلت پاسخ API پایان یافت.");
         }
 
-        if (response.IsSuccessStatusCode)
+        if (response.IsSuccessStatusCode || (returnConflict && response.StatusCode == HttpStatusCode.Conflict))
             return response;
 
         var text = await response.Content.ReadAsStringAsync();
@@ -152,9 +154,23 @@ public sealed class ConsoleApi(
 
     public async Task<T> PostAsync<T>(string uri, object body)
     {
-        using var response = await Send(
-            HttpMethod.Post, uri, body, false);
+        using var response = await Send(HttpMethod.Post, uri, body, false);
+        return await ReadPostDataAsync<T>(response);
+    }
 
+    public async Task<(T? Data, string? Conflict)> PostExpectingConflictAsync<T>(string uri, object body)
+        where T : struct
+    {
+        using var response = await Send(HttpMethod.Post, uri, body, false, returnConflict: true);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            return (null, ApiProblemText.Read(await response.Content.ReadAsStringAsync(),
+                "تعارض در ثبت؛ داده‌ها را بررسی و دوباره تلاش کنید."));
+
+        return (await ReadPostDataAsync<T>(response), null);
+    }
+
+    private static async Task<T> ReadPostDataAsync<T>(HttpResponseMessage response)
+    {
         using var json = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync());
 

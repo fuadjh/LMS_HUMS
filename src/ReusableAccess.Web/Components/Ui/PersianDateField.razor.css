@@ -1,5 +1,88 @@
-.ra-date-field { min-inline-size: 0; }
-.date-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
-.date-actions input { max-inline-size: 16em; flex: 1 1 9em; }
-.ra-date-panel { overflow-x: auto; padding: .25rem; }
-.ra-date-panel ::deep .picker-pack { float: none; margin: 0; }
+.ra-date-field,
+.ra-date-picker {
+    --date-ink: var(--mud-palette-text-primary, #292047);
+    --date-muted: var(--mud-palette-text-secondary, #595471);
+    --date-surface: var(--mud-palette-surface, #faf9fe);
+    --date-line: var(--mud-palette-lines-inputs, #9b8fb5);
+    --date-hover: var(--mud-palette-action-default-hover, #ede7f8);
+    --date-accent: var(--mud-palette-primary, #6840b1);
+    color: var(--date-ink);
+    min-inline-size: 0;
+}
+
+.ra-date-field { display: grid; gap: .3rem; }
+.ra-date-label { font-size: .88rem; font-weight: 600; }
+
+.ra-date-trigger,
+.ra-date-picker :is(button, input:not([type="checkbox"]), select) {
+    box-sizing: border-box;
+    font: inherit;
+    color: inherit;
+    min-inline-size: 0;
+    border: 1px solid var(--date-line);
+    border-radius: .65rem;
+    background: var(--date-surface);
+}
+
+.ra-date-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem;
+    width: 100%;
+    min-block-size: 2.75rem;
+    padding: .4rem .7rem;
+    text-align: start;
+    cursor: pointer;
+}
+
+.ra-date-trigger-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ra-date-trigger ::deep .mud-icon-root { flex: 0 0 auto; color: var(--date-accent); }
+.ra-date-trigger:not(:disabled):hover,
+.ra-date-trigger[aria-expanded="true"],
+.ra-date-picker button:not(:disabled, [aria-pressed="true"]):hover { background: var(--date-hover); }
+.ra-date-trigger:focus-visible,
+.ra-date-picker :focus-visible { outline: 2px solid var(--date-accent); outline-offset: 2px; }
+.ra-date-trigger:disabled,
+.ra-date-picker button:disabled { opacity: .48; cursor: not-allowed; }
+
+.ra-date-picker { display: grid; gap: .65rem; }
+.ra-date-navigation {
+    display: grid;
+    grid-template-columns: 2.1rem minmax(0, 1fr) minmax(0, .85fr) 2.1rem;
+    gap: .25rem;
+}
+.ra-date-navigation :is(button, select) { min-block-size: 2.35rem; }
+.ra-date-navigation select { padding-inline: .18rem; width: 100%; }
+.ra-date-picker button { cursor: pointer; padding: 0; }
+.ra-date-picker .ra-date-arrow { font-size: 1.25rem; line-height: 1; }
+
+.ra-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .2rem; }
+.ra-date-weekday { text-align: center; color: var(--date-muted); font-size: .78rem; }
+.ra-date-picker .ra-date-day { min-block-size: 2.2rem; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.ra-date-picker .ra-date-day[aria-current="date"] { border-color: var(--date-accent); font-weight: 700; }
+.ra-date-picker .ra-date-day[aria-pressed="true"] {
+    border-color: var(--date-accent);
+    background: var(--date-hover);
+    background: color-mix(in srgb, var(--date-accent) 20%, var(--date-surface));
+    color: var(--date-ink);
+    box-shadow: inset 0 0 0 1px var(--date-accent);
+    font-weight: 700;
+}
+
+.ra-date-status { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; justify-content: space-between; }
+.ra-date-status span { font-size: .85rem; color: var(--date-muted); }
+.ra-date-picker .ra-date-today { padding: .2rem .65rem; font-size: .85rem; min-block-size: 2rem; }
+.ra-date-clock { min-inline-size: 0; border: 1px solid var(--date-line); border-radius: .65rem; padding: .45rem .65rem .6rem; margin: 0; }
+.ra-date-clock legend { padding-inline: .25rem; font-size: .84rem; }
+.ra-date-check { display: flex; align-items: center; gap: .45rem; font-size: .84rem; }
+.ra-date-check input { accent-color: var(--date-accent); }
+.ra-date-clock-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-block-start: .4rem; }
+.ra-date-clock-parts label { display: grid; gap: .15rem; font-size: .84rem; }
+.ra-date-clock-parts input { inline-size: 100%; min-block-size: 2.25rem; text-align: center; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 380px) {
+    .ra-date-navigation { grid-template-columns: 1.65rem minmax(0, 1.08fr) minmax(0, .82fr) 1.65rem; }
+    .ra-date-navigation select { font-size: .78rem; }
+    .ra-date-grid { gap: .125rem; }
+}

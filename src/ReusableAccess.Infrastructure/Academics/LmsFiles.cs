@@ -46,7 +46,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
     }
     internal static long Limit(MediaPurpose purpose) => purpose switch
     {
-        MediaPurpose.RosterExcel => UploadLimits.RosterBytes,
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => UploadLimits.RosterBytes,
         MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
         MediaPurpose.CurriculumFile => UploadLimits.CurriculumFileBytes,
         MediaPurpose.CurriculumCover => UploadLimits.CurriculumCoverBytes,
@@ -59,7 +59,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         MediaPurpose.Submission => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
         MediaPurpose.CurriculumCover => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
-        MediaPurpose.RosterExcel => ext == ".xlsx", _ => false
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ext == ".xlsx", _ => false
     };
     internal async Task<UploadTicket> Start(UploadStart input, CancellationToken ct)
     {
@@ -141,6 +141,12 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == MediaPurpose.Submission && x.CreatedUtc >= cutoff &&
                         !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id), ct) >= 8)
                     throw LmsError.Conflict("حداکثر ۸ فایل انتخاب‌شده و ثبت‌نشده؛ ابتدا تلاش را ثبت کنید.");
+                break;
+            case MediaPurpose.OfferingRosterExcel:
+                var offering = await access.Offering(targetId, ct);
+                if (!access.CanAddToRoster(offering, "teacher", workbook: true) && !access.CanAddToRoster(offering, "admin", workbook: true))
+                    throw LmsError.Missing();
+                LmsAccess.DemandRosterEnrollmentWindow(offering, data.Now);
                 break;
             case MediaPurpose.RosterExcel:
                 await access.AsEducation(LmsPermissions.Import, ct);
@@ -281,6 +287,8 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         {
             case MediaPurpose.StudentAvatar when m.OwnerId == user: await access.AsStudent(LmsPermissions.OwnAvatar, ct); break;
             case MediaPurpose.InstructorAvatar when m.OwnerId == user: await access.AsTeacher(LmsPermissions.OwnAvatar, ct); break;
+            case MediaPurpose.OfferingRosterExcel:
+                throw LmsError.Missing(); // Staged personal identifiers are never served by the download route.
             case MediaPurpose.Submission:
             {
                 var links = await (from sf in data.Read<SubmissionFile>() join a in data.Read<Submission>() on sf.SubmissionId equals a.Id
@@ -324,8 +332,8 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                     { allowed = true; break; }
                     if (!access.HasStudent(LmsPermissions.Learn) || !LmsEnrollments.PublishedLesson(lesson, now)) continue;
                     var own = await access.OwnEnrollment(lesson.Chapter.OfferingId, ct);
-                    if (own?.Status == EnrollmentStatus.Active && (AcademicRules.IsClosed(lesson.Info.Term, now) ||
-                        (await access.ActiveStudy(ct))?.Record.Id == own.StudyRecordId)) { allowed = true; break; }
+                    if (LmsAccess.CanReadActivities(lesson.Info, own, await access.ActiveStudy(ct), now))
+                    { allowed = true; break; }
                 }
                 if (!allowed) throw LmsError.Missing();
                 break;

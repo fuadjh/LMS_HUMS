@@ -6,7 +6,7 @@
 <div class="lms lms-teacher">
     <header class="lms-head">
         <h1>کارگاه زمان‌بندی ارائه</h1>
-        <p>فقط برای ارائهٔ فعال و خالی که آموزش قبلاً به شما واگذار کرده است.</p>
+        <p>فقط برای ارائهٔ فعال و بدون فصل که آموزش قبلاً به شما واگذار کرده است. اخذ دانشجو مانع آماده‌سازی محتوا نیست.</p>
         <a href="@($"/lms/templates/{TemplateId:D}")" style="color:white">بازگشت به الگو</a>
     </header>
     @if (Error is not null && !_adjust) { <div role="alert"><MudAlert Severity="Severity.Error">@Error</MudAlert></div> }
@@ -59,7 +59,7 @@
                     {
                         <p class="lms-muted">ارائهٔ پیشینِ همین الگو با شناسه و روز مبنای معتبر وجود ندارد. دادهٔ قدیمی با عنوان تطبیق داده نمی‌شود.</p>
                     }
-                    <p class="lms-muted">شروعِ روز ۰۸:۰۰ تهران؛ «تا پایان روز» یعنی ساعت ۰۰:۰۰ روز بعد. شروع نمایش و مهلت اخذ، مستقل از آغاز کلاس‌اند.</p>
+                    <p class="lms-muted">شروعِ روز ۰۸:۰۰ تهران؛ «تا پایان روز» یعنی ساعت ۰۰:۰۰ روز بعد. نمایش ارائه و مهلت اخذ از تقویم رسمی نیم‌سال می‌آیند؛ این کارگاه فقط زمان فصل و درسک را تعیین می‌کند.</p>
                 </section>
             }
             @if (_step == 3 && _preview is { } preview)
@@ -83,7 +83,7 @@
                     <MudButton OnClick="AskReset" Disabled="@(Busy || _overrides.Count == 0 || _differentPlan)">حذف همهٔ اصلاحات دستی</MudButton>
                     <MudButton OnClick="Save" Disabled="@(Busy || _changed || _preview is null || _differentPlan)">ذخیرهٔ پیش‌نویس</MudButton>
                     <MudButton OnClick="() => AskApply(false)" Disabled="@(Busy || !Ready)">اعمال بدون انتشار</MudButton>
-                    <MudButton OnClick="() => AskApply(true)" Disabled="@(Busy || !Ready || !target.CanPublish)" Variant="Variant.Filled" Color="Color.Primary">اعمال و انتشار</MudButton>
+                    <MudButton OnClick="() => AskApply(true)" Disabled="@(Busy || !Ready || !target.CanPublish)" Variant="Variant.Filled" Color="Color.Primary">اعمال و انتشار محتوا</MudButton>
                 }
             </div>
             @if (_status is not null) { <p role="status">@_status</p> }
@@ -96,7 +96,7 @@
     <LmsDialog @bind-Visible="_adjust" Title="@(LmsScheduleGrid.Field(change.Row.Item.Kind, change.Field))" Lead="@change.Row.Item.Title" OnSave="SetDate" Error="@Error"
                Busy="@Busy" SaveText="نگه داشتن تاریخ دستی">
         <PersianDateField Label="تاریخ/ساعت تهران" @bind-Value="_dateToEdit" PreferredTime="@(change.Field == ScheduleField.Start ? AcademicSchedule.ClassStartTime : TimeOnly.MinValue)" />
-        <p class="lms-muted">اگر فقط روز بنویسید، برای شروع ساعت ۰۸:۰۰ و برای موعد/پایان ساعت ۰۰:۰۰ روز بعد اعمال می‌شود.</p>
+        <p class="lms-muted">با انتخاب «تاریخ بدون ساعت»، برای شروع ساعت ۰۸:۰۰ و برای موعد/پایان ساعت ۰۰:۰۰ روز بعد اعمال می‌شود.</p>
         <div class="lms-row">
             <MudButton OnClick="Inherit">بازگشت به پیشنهاد</MudButton>
             @if (change.Field == ScheduleField.End) { <MudButton OnClick="ClearDate">پاک‌کردن پایان اختیاری</MudButton> }

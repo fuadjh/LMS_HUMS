@@ -23,10 +23,8 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
         }
     }
     internal bool CanJoin(OfferingInfo info, StudyInfo? s, Guid[] targets, Enrollment? own, DateTimeOffset now)
-        => access.HasStudent(LmsPermissions.Enroll) && own is null && s?.Cohort.Active == true && info.Offering.Active && info.Course.Active &&
-           AcademicRules.Eligible(info.Offering.Audience, info.Course.FacultyId, info.Offering.OwnerMajorId, s.Cohort.FacultyId, s.Cohort.MajorId,
-               targets.Length == 0 || targets.Contains(s.Cohort.Id)) && AcademicRules.CanSee(now, info.Offering.PublishedUtc, info.Offering.VisibleUtc) &&
-           !AcademicRules.IsClosed(info.Term, now) && AcademicRules.InWindow(now, info.Term.EnrollOpensUtc, info.Term.EnrollClosesUtc);
+        => access.HasStudent(LmsPermissions.Enroll) && own is null && LmsAccess.IsDiscoverable(info, s, targets, now) &&
+           AcademicRules.InWindow(now, info.Term.EnrollOpensUtc, info.Term.EnrollClosesUtc);
 
     public async Task<OfferingRow[]> ListAsync(OfferingFilter filter, CancellationToken ct)
     {
@@ -58,27 +56,36 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
             if (filter.View == "student")
             {
                 if (filter.Mine && enrollment is null) continue;
-                if (enrollment is null && (AcademicRules.IsClosed(r.Term, now) || study?.Cohort.Active != true || !r.Offering.Active || !r.Course.Active ||
-                    !AcademicRules.CanSee(now, r.Offering.PublishedUtc, r.Offering.VisibleUtc) ||
-                    !AcademicRules.Eligible(r.Offering.Audience, r.Course.FacultyId, r.Offering.OwnerMajorId, study.Cohort.FacultyId, study.Cohort.MajorId,
-                        ids.Length == 0 || ids.Contains(study.Cohort.Id)))) continue;
+                if (enrollment is null && !LmsAccess.IsDiscoverable(r, study, ids, now)) continue;
             }
             results.Add((r, ids, enrollment));
             if (results.Count >= 500) break;
         }
         var leadIds = results.Select(x => x.Info.Offering.LeadId).Distinct().ToArray();
         var names = await data.Read<ApplicationUser>().Where(x => leadIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.DisplayName, ct);
-        return results.Select(x => Row(x.Info, names.GetValueOrDefault(x.Info.Offering.LeadId, "—"), x.Targets, study, x.Own, now)).ToArray();
+        var locked = filter.View == "admin" ? await WithEnrollments(results.Select(x => x.Info.Offering.Id).ToArray(), ct) : null;
+        return results.Select(x => Row(x.Info, names.GetValueOrDefault(x.Info.Offering.LeadId, "—"), x.Targets, study, x.Own, now,
+            locked?.Contains(x.Info.Offering.Id) == true)).ToArray();
     }
 
-    private OfferingRow Row(OfferingInfo info, string lead, Guid[] ids, StudyInfo? study, Enrollment? own, DateTimeOffset now)
+    private async Task<HashSet<Guid>> WithEnrollments(Guid[] ids, CancellationToken ct)
+        => (await data.Read<Enrollment>().Where(e => ids.Contains(e.OfferingId))
+            .Select(e => e.OfferingId).Distinct().ToArrayAsync(ct)).ToHashSet();
+
+    private OfferingRow Row(OfferingInfo info, string lead, Guid[] ids, StudyInfo? study, Enrollment? own, DateTimeOffset now, bool hasEnrollments = false)
     {
         var o = info.Offering; var c = info.Course; var t = info.Term;
         return new(o.Id, c.Id, t.Id, o.LeadId, o.OwnerMajorId, c.Title, o.GroupCode, $"{LmsError.Season(t.Season)} {t.Year}", lead,
             o.Audience, o.VisibleUtc, o.PublishedUtc, ids, o.Active, AcademicRules.IsClosed(t, now), own?.Id, own?.Status,
             CanJoin(info, study, ids, own, now), o.Active && own is not null && study?.Record.Id == own.StudyRecordId &&
             access.HasStudent(LmsPermissions.Withdraw) && AcademicRules.CheckExit(own.Status, false, t, now, null) == EnrollmentExitCheck.Change,
-            t.DropClosesUtc);
+            t.DropClosesUtc)
+        {
+            TermStartsUtc = t.StartsUtc,
+            EnrollmentOpensUtc = t.EnrollOpensUtc,
+            EnrollmentClosesUtc = t.EnrollClosesUtc,
+            AllocationLocked = o.PublishedUtc.HasValue || hasEnrollments
+        };
     }
 
     public async Task<OfferingDetails> GetAsync(Guid offeringId, string view, bool includeContent, CancellationToken ct)
@@ -96,24 +103,29 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
         CoTeacher? co = null;
         if (admin && !access.CanAdminOffering(LmsPermissions.Assign, info)) throw LmsError.Missing();
         if ((teacher || preview) && !isLead) co = await access.CoAssignment(offeringId, ct) ?? throw LmsError.Missing();
-        var visible = AcademicRules.CanSee(now, info.Offering.PublishedUtc, info.Offering.VisibleUtc);
-        if (view == "student" && own is null && (!visible || closed || !await access.Eligible(info, study, ct))) throw LmsError.Missing();
+        if (view == "student" && own is null && !await access.CanDiscover(info, study, now, ct)) throw LmsError.Missing();
         var lead = await data.Read<ApplicationUser>().Where(x => x.Id == info.Offering.LeadId).Select(x => x.DisplayName).SingleAsync(ct);
         var targets = await TargetIds(offeringId, ct);
-        var chapters = includeContent && (teacher || preview && visible && info.Offering.Active ||
-            visible && own?.Status == EnrollmentStatus.Active && info.Offering.Active && (closed || study?.Record.Id == own.StudyRecordId))
-            ? await ChapterRows(offeringId, own, teacher, now, ct) : [];
+        var canReadChapters = teacher || (preview && AcademicRules.CanReadOfferingActivities(now, info.Offering, info.Term)) ||
+            (view == "student" && LmsAccess.CanReadActivities(info, own, study, now));
+        var chapters = includeContent && canReadChapters ? await ChapterRows(offeringId, own, teacher, now, ct) : [];
         var coTeachers = admin || teacher ? await (from x in data.Read<CoTeacher>() join u in data.Read<ApplicationUser>() on x.InstructorId equals u.Id
                                                    where x.OfferingId == offeringId orderby u.DisplayName
                                                    select new CoTeacherRow(x.InstructorId, u.DisplayName, x.CanGrade, x.CanPublish, x.Active)).ToArrayAsync(ct) : [];
         var writable = !closed && info.Offering.Active;
         var hasChapters = teacher && await data.Read<Chapter>().AnyAsync(c => c.OfferingId == offeringId, ct);
-        return new(Row(info, lead, targets, study, own, now), chapters, coTeachers,
+        var hasEnrollments = admin && await data.Read<Enrollment>().AnyAsync(e => e.OfferingId == offeringId, ct);
+        return new(Row(info, lead, targets, study, own, now, hasEnrollments), chapters, coTeachers,
             teacher && writable && isLead && access.HasTeacher(LmsPermissions.Content),
             teacher && writable && (isLead || co?.CanPublish == true) && access.HasTeacher(LmsPermissions.Publish),
             teacher && writable && (isLead || co?.CanGrade == true) && access.HasTeacher(LmsPermissions.Grade),
             teacher && writable && (isLead || co?.CanGrade == true) && access.HasTeacher(LmsPermissions.Release),
-            isLead, preview || !writable || view == "student" && (own?.Status != EnrollmentStatus.Active || study?.Record.Id != own?.StudyRecordId), hasChapters);
+            isLead, preview || !writable || (view == "student" && !LmsAccess.IsCurrentEnrollment(own, study)), hasChapters)
+        {
+            CanAddToRoster = access.CanAddToRoster(info, view),
+            CanImportRoster = access.CanAddToRoster(info, view, workbook: true),
+            RosterEnrollmentOpen = (teacher || admin) && LmsAccess.RosterEnrollmentOpen(info, now)
+        };
     }
 
     internal Task<Guid[]> TargetIds(Guid id, CancellationToken ct)
@@ -158,9 +170,11 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
             if (o.CourseId != course.Id || o.TermId != term.Id) throw LmsError.Conflict("درس و نیم‌سال ارائهٔ موجود تغییر نمی‌کنند.");
         }
         var existing = await data.Db.Set<OfferingCohort>().Where(x => x.OfferingId == o.Id).ToArrayAsync(ct);
-        if (o.PublishedUtc.HasValue && (o.LeadId != input.LeadId || o.GroupCode != group || o.OwnerMajorId != input.OwnerMajorId ||
-            o.Audience != input.Audience || !ids.ToHashSet().SetEquals(existing.Select(x => x.CohortId))))
-            throw LmsError.Conflict("مخاطب، گروه و استاد مسئولِ ارائهٔ منتشرشده ثابت‌اند.");
+        var assignmentChanged = input.Id.HasValue && (o.LeadId != input.LeadId || o.GroupCode != group ||
+            o.OwnerMajorId != input.OwnerMajorId || o.Audience != input.Audience || !ids.ToHashSet().SetEquals(existing.Select(x => x.CohortId)));
+        // Protect both existing enrollments and assignments locked by the retired publication workflow.
+        if (assignmentChanged && (o.PublishedUtc.HasValue || await data.Read<Enrollment>().AnyAsync(e => e.OfferingId == o.Id, ct)))
+            throw LmsError.Conflict("پس از ثبت‌نام یا انتشار در گردش قبلی، مخاطب، گروه و استاد مسئول ثابت‌اند.");
         if (o.LeadId != input.LeadId && (await data.Read<Chapter>().AnyAsync(x => x.OfferingId == o.Id, ct) ||
             await data.Read<Assessment>().AnyAsync(x => x.OfferingId == o.Id, ct)))
             throw LmsError.Conflict("پس از ساخت محتوا یا تکلیف، تغییر مالکیت ارائه مجاز نیست.");
@@ -224,7 +238,10 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
         var targets = (await data.Read<OfferingCohort>().Where(x => ids.Contains(x.OfferingId)).ToArrayAsync(ct)).ToLookup(x => x.OfferingId, x => x.CohortId);
         var leadIds = rows.Select(x => x.Offering.LeadId).Distinct().ToArray();
         var names = await data.Read<ApplicationUser>().Where(x => leadIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.DisplayName, ct);
-        return new(rows.Select(x => Row(x, names.GetValueOrDefault(x.Offering.LeadId, "—"), targets[x.Offering.Id].ToArray(), null, null, data.Now)).ToArray(), total, actual, size);
+        var locked = await WithEnrollments(ids, ct);
+        var now = data.Now;
+        return new(rows.Select(x => Row(x, names.GetValueOrDefault(x.Offering.LeadId, "—"), targets[x.Offering.Id].ToArray(), null, null, now,
+            locked.Contains(x.Offering.Id))).ToArray(), total, actual, size);
     }
 
     internal async Task ValidateInstructor(Guid id, Guid faculty, Guid? major, bool platform, CancellationToken ct)
@@ -262,30 +279,6 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
         LmsData.Open(info.Term, data.Now);
         if (!info.Offering.Active) throw LmsError.Conflict("ارائه بایگانی شده است.");
         return info;
-    }
-    public async Task<bool> ScheduleAsync(Guid offeringId, ScheduleEdit input, CancellationToken ct)
-    {
-        await using var tx = await data.Transaction(ct);
-        var info = await Editable(offeringId, LmsPermissions.Content, ct);
-        var when = LmsError.Instant(input.VisibleUtc);
-        if (when >= info.Term.EnrollClosesUtc || (info.Offering.PublishedUtc.HasValue && info.Offering.VisibleUtc <= data.Now && info.Offering.VisibleUtc != when))
-            throw LmsError.Conflict("تاریخ دیده‌شدن باید قبل از پایان اخذ و پیش از دیده‌شدن ارائه تنظیم شود.");
-        var o = await data.Find<Offering>(offeringId, ct);
-        o.VisibleUtc = when; o.Revision = Guid.NewGuid();
-        return await data.Finish(tx, true, o.Id, ct);
-    }
-    public async Task<bool> PublishAsync(Guid offeringId, CancellationToken ct)
-    {
-        await using var tx = await data.Transaction(ct);
-        var info = await Editable(offeringId, LmsPermissions.Publish, ct);
-        var now = data.Now;
-        if (info.Offering.VisibleUtc is not { } v || v >= info.Term.EnrollClosesUtc ||
-            (info.Offering.PublishedUtc is null && now >= info.Term.EnrollClosesUtc))
-            throw LmsError.Conflict("انتشار اولیه به تاریخ نمایش و مهلت اخذ معتبر نیاز دارد.");
-        await ValidateInstructor(info.Offering.LeadId, info.Course.FacultyId, info.Offering.OwnerMajorId, true, ct);
-        var o = await data.Find<Offering>(offeringId, ct);
-        if (o.PublishedUtc is null) { o.PublishedUtc = now; o.Revision = Guid.NewGuid(); }
-        return await data.Finish(tx, true, o.Id, ct);
     }
     public async Task<Guid> SaveSectionAsync(Guid offeringId, string kind, SectionEdit input, CancellationToken ct)
     {

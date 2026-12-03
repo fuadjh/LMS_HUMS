@@ -3,28 +3,57 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>خروج از حساب</title>
+    <meta name="referrer" content="no-referrer" />
+    <title>@(AutoSubmit ? "در حال خروج" : "خروج از حساب")</title>
     <link rel="stylesheet" href="/css/access-glass.css" />
 </head>
 <body>
     <main class="ra-auth-wrap">
         <section class="glass ra-card">
-            <h1>خروج از حساب</h1>
-            <p>
-                برای پایان‌دادن به نشست ورود و امکان ورود با حساب دیگر،
-                خروج را تأیید کنید.
-            </p>
-
-            <form method="post" action="@Action">
-                <AntiforgeryToken />
-                <button type="submit">تأیید خروج</button>
+            <h1>@(AutoSubmit ? "در حال خروج…" : "خروج از حساب")</h1>
+            @if (!AutoSubmit)
+            {
+                <p>برای پایان‌دادن به نشست ورود، خروج را تأیید کنید.</p>
+            }
+            <form id="ra-end-session" method="post" action="@Action">
+                <input type="hidden" name="@AntiforgeryField" value="@AntiforgeryValue" />
+                @foreach (var field in Fields)
+                {
+                    if (!string.IsNullOrEmpty(field.Value))
+                    {
+                        <input type="hidden" name="@field.Key" value="@field.Value" />
+                    }
+                }
+                @if (!AutoSubmit)
+                {
+                    <button type="submit">تأیید خروج</button>
+                }
+                else
+                {
+                    <noscript><button type="submit">ادامهٔ خروج</button></noscript>
+                }
             </form>
         </section>
     </main>
+    @if (AutoSubmit)
+    {
+        <script>
+                (() => {
+                    const form = document.getElementById("ra-end-session");
+                    try { history.replaceState(null, "", form.action); } catch { }
+                    form.requestSubmit();
+                })();
+        </script>
+    }
 </body>
 </html>
 
 @code {
+    [Parameter] public string Action { get; set; } = "/connect/logout";
     [Parameter]
-    public string Action { get; set; } = "/connect/logout";
+    public IReadOnlyDictionary<string, string?> Fields { get; set; } =
+        new Dictionary<string, string?>();
+    [Parameter] public string AntiforgeryField { get; set; } = "";
+    [Parameter] public string? AntiforgeryValue { get; set; }
+    [Parameter] public bool AutoSubmit { get; set; }
 }

@@ -23,7 +23,7 @@ public sealed partial class LmsPersistenceTests
         var services = new ServiceCollection();
         var start = new DateOnly(2027, 3, 20);
         DateTimeOffset Day(int offset, int hour = 8) => JalaliTime.FromDate(start.AddDays(offset).ToDateTime(new(hour, 0)));
-        var clock = new Clock { Now = Day(0) };
+        var clock = new Clock { Now = Day(-2) };
         services.AddLogging();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
@@ -45,7 +45,7 @@ public sealed partial class LmsPersistenceTests
             var cohort = new Cohort { ProgramId = program.Id, Year = 1404, Season = TermSeason.Mehr, Active = true };
             var course = new CatalogCourse { FacultyId = faculty.Id, Code = "101", Title = "برنامه‌ریزی", Active = true };
             var term = new Term { Year = 1405, Season = TermSeason.Bahman, StartsUtc = Day(0, 0), EndsUtc = Day(20, 0),
-                EnrollOpensUtc = Day(-4), EnrollClosesUtc = Day(4), DropOpensUtc = Day(0), DropClosesUtc = Day(6), Active = true };
+                EnrollOpensUtc = Day(-4), EnrollClosesUtc = Day(-1), DropOpensUtc = Day(0), DropClosesUtc = Day(6), Active = true };
             var offer = new Offering { CourseId = course.Id, TermId = term.Id, LeadId = professor.Id, GroupCode = "ST", Active = true,
                 Audience = OfferingAudience.Specialized, OwnerMajorId = major.Id };
             db.AddRange(professor, colleague, student, faculty, major, program, cohort, course, term, offer,
@@ -74,8 +74,15 @@ public sealed partial class LmsPersistenceTests
                 new(header.Template.Revision, header.Template.Title, null, content)));
             Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
                 new SaveCourseTemplateVersionCommand(id, new(header.Template.Revision, header.Template.Title, null, content))))).StatusCode);
+            var registration = await As(student.Id, new JoinOfferingCommand(offer.Id));
+            Assert.True(registration.Changed);
+            clock.Now = Day(-1); // Official enrollment has ended; publication of teaching content remains independent.
             var targets = await As(professor.Id, new GetTeachingScheduleTargetsQuery(course.Id, term.Id));
-            Assert.Equal(1, Assert.Single(targets).EligibleStudents);
+            var target = Assert.Single(targets);
+            Assert.Equal(1, target.EligibleStudents);
+            Assert.Equal(1, target.ActiveEnrollments);
+            Assert.True(target.CanPrepare);
+            Assert.True(target.CanPublish);
             var plan = new StudioPlan(version.VersionId, start, ScheduleMode.Relative, null, []);
             var page = await As(professor.Id, new PreviewOfferingScheduleQuery(offer.Id, plan));
             Assert.Empty(page.Issues);
@@ -91,8 +98,12 @@ public sealed partial class LmsPersistenceTests
             Assert.Single(await db.Set<Lesson>().ToArrayAsync());
             Assert.Empty(await db.Set<LessonSession>().ToArrayAsync());
             Assert.Empty(await db.Set<Assessment>().ToArrayAsync());
-            Assert.Empty(await db.Set<Enrollment>().ToArrayAsync());
-            _ = await As(student.Id, new JoinOfferingCommand(offer.Id));
+            Assert.Equal(registration.Id, Assert.Single(await db.Set<Enrollment>().ToArrayAsync()).Id);
+            var savedOffer = await db.Set<Offering>().AsNoTracking().SingleAsync(o => o.Id == offer.Id);
+            Assert.Null(savedOffer.PublishedUtc);
+            Assert.Null(savedOffer.VisibleUtc);
+            Assert.Empty((await As(student.Id, new GetLearningCurriculumQuery(offer.Id, "student"))).Chapters);
+            clock.Now = Day(0);
             var early = await As(student.Id, new GetOfferingQuery(offer.Id, "student"));
             Assert.Null(Assert.Single(Assert.Single(early.Chapters).Lessons).Body);
             clock.Now = Day(1);

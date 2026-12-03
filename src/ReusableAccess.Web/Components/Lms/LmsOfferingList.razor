@@ -34,13 +34,16 @@
                     @if (View == "student") { <span class="lms-pill lms-ok">@State(row.Status)</span> }
                     @if (row.Closed) { <span class="lms-pill lms-warn">پایان‌یافته</span> }
                     @if (!row.Active) { <span class="lms-pill">بایگانی</span> }
-                    @if (View != "student")
-                    { <p class="lms-muted">نمایش: <bdi>@DateText(row.VisibleUtc)</bdi> · @(row.PublishedUtc is null ? "منتشر نشده" : row.VisibleUtc is null || row.VisibleUtc > DateTimeOffset.UtcNow ? "منتشرشده؛ در انتظار نمایش" : "قابل مشاهده")</p> }
+                    @if (row is { Active: true, Closed: false })
+                    {
+                        <p class="lms-muted">شروع نیم‌سال: <bdi>@DateText(row.TermStartsUtc)</bdi><br />
+                            اخذ: <bdi>@DateText(row.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(row.EnrollmentClosesUtc)</bdi>
+                        </p>
+                    }
                 </td>
                 <td>
                     <div class="lms-row">
                         <MudButton Variant="Variant.Outlined" Href="@($"/lms/offer/{row.Id:D}/{View}")">مشاهدهٔ ارائه</MudButton>
-                        @if (View == "teacher") { <MudButton Href="@($"/lms/offer/{row.Id:D}/schedule-view")">تقویم واقعی</MudButton> }
                         @if (View == "admin" && !row.Closed && _home?.Permissions.Contains(LmsPermissions.Assign) == true) { <MudButton OnClick="() => Start(row)">واگذاری یا بایگانی</MudButton> }
                     </div>
                 </td>
@@ -50,13 +53,14 @@
 </div>
 @if (View == "admin")
 { <LmsAcademicImport @key="_importKey" Kind="offerings" Majors="@(_majors.Where(m => m.Active))" Terms="@(_terms.Where(t => t.Active && !t.Closed))" @bind-Visible="_import" Imported="Refresh" /> }
-<LmsDialog @bind-Visible="_edit" Title="تعریف و واگذاری ارائه" Busy="@Busy" Error="@Error" OnSave="Save" Lead="این فرم گروه تدریس را تعیین می‌کند، نه انتشار. بایگانی هیچ ثبت‌نام یا نمره‌ای را پاک نمی‌کند.">
+<LmsDialog @bind-Visible="_edit" Title="تعریف و واگذاری ارائه" Busy="@Busy" Error="@Error" OnSave="Save" Lead="ارائهٔ فعال برای واجدان شرایط از شروع بازهٔ رسمی اخذ دیده می‌شود. انتشار محتوا و تکلیف جداست؛ بایگانی سوابق را پاک نمی‌کند.">
+    @if (_allocationLocked) { <p class="lms-muted">به دلیل ثبت‌نام یا انتشار در گردش قبلی، گروه، مخاطب و استاد مسئول ثابت‌اند.</p> }
     <div class="lms-grid">
         <LmsChoice Label="درس" Options="@CourseOptions" Value="@_course" ValueChanged="ChooseCourse" Disabled="@_editing.HasValue" />
         <LmsChoice Label="نیم‌سال" Options="@(_terms.Where(x => x.Active && !x.Closed))" @bind-Value="_term" Disabled="@_editing.HasValue" />
-        <label>کد گروه<input @bind="_group" maxlength="50" disabled="@_published" /></label>
-        <LmsChoice Label="استاد مسئول" Options="@_instructors" @bind-Value="_lead" Disabled="@_published" />
-        <label>مخاطب<select @bind="_audience" disabled="@_published">
+        <label>کد گروه<input @bind="_group" maxlength="50" disabled="@_allocationLocked" /></label>
+        <LmsChoice Label="استاد مسئول" Options="@_instructors" @bind-Value="_lead" Disabled="@_allocationLocked" />
+        <label>مخاطب<select @bind="_audience" disabled="@_allocationLocked">
             @if (_home?.PlatformAdmin == true) { <option value="General">عمومی دانشگاه</option> }
             <option value="Common">مشترک دانشکده</option><option value="Specialized">تخصصی رشته</option>
         </select></label>
@@ -66,7 +70,7 @@
     <p class="lms-muted">بدون انتخاب ورودی: همهٔ ورودی‌های واجد شرایط در مخاطب فوق.</p>
     <div style="max-height:14rem;overflow:auto">
         @foreach (var c in _cohorts)
-        { <label class="lms-inline"><input type="checkbox" checked="@_targets.Contains(c.Id)" disabled="@_published" @onchange="e => Pick(c.Id, e)" /> @Fa(c.Title)</label> }
+        { <label class="lms-inline"><input type="checkbox" checked="@_targets.Contains(c.Id)" disabled="@_allocationLocked" @onchange="e => Pick(c.Id, e)" /> @Fa(c.Title)</label> }
     </div>
     <label class="lms-inline"><input type="checkbox" @bind="_active" /> فعال</label>
 </LmsDialog>
@@ -81,7 +85,7 @@
     private CatalogRow[] _terms = [], _cohorts = [], _courses = [], _majors = [], _instructors = [];
     private Guid? _termFilter, _cohortFilter, _editing, _term, _course, _lead, _major;
     private string _search = "", _group = "";
-    private bool _mine, _edit, _import, _active, _published;
+    private bool _mine, _edit, _import, _active, _allocationLocked;
     private int _total, _importKey;
     private string _appliedQuery = "";
     private LmsTablePage _page = new();
@@ -127,7 +131,7 @@
     {
         _editing = row?.Id; _course = row?.CourseId; _term = row?.TermId ?? _termFilter; _lead = row?.LeadId; _major = row?.OwnerMajorId ?? Course?.ParentId;
         _group = row?.Group ?? ""; _audience = row?.Audience ?? OfferingAudience.Specialized; _targets = (row?.CohortIds ?? []).ToHashSet();
-        _active = row?.Active ?? true; _published = row?.PublishedUtc.HasValue == true; _edit = true;
+        _active = row?.Active ?? true; _allocationLocked = row?.AllocationLocked == true; _edit = true;
     }
     private void Pick(Guid id, ChangeEventArgs e) { if (e.Value is true) _targets.Add(id); else _targets.Remove(id); }
     private Task Save() => Run(async () =>

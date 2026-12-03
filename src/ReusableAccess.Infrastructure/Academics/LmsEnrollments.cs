@@ -17,17 +17,26 @@ internal sealed class LmsEnrollments(LmsData data, LmsAccess access, LmsOffering
         var o = await access.Offering(offeringId, ct);
         var study = await access.ActiveStudy(ct) ?? throw LmsError.Conflict("پروندهٔ فعال لازم است.");
         var targets = await offerings.TargetIds(offeringId, ct);
-        var existing = await data.Read<Enrollment>().SingleOrDefaultAsync(x => x.OfferingId == offeringId && x.StudyRecordId == study.Record.Id, ct);
-        if (existing is { Status: EnrollmentStatus.Active }) return new(existing.Id, existing.Status, false, existing.ChangedUtc);
+        var existing = await access.OwnEnrollment(offeringId, ct);
+        if (existing is { Status: EnrollmentStatus.Active } && existing.StudyRecordId == study.Record.Id)
+            return new(existing.Id, existing.Status, false, existing.ChangedUtc);
         var now = data.Now;
-        if (!await access.Eligible(o, study, ct) || !AcademicRules.CanSee(now, o.Offering.PublishedUtc, o.Offering.VisibleUtc))
+        if (!LmsAccess.IsDiscoverable(o, study, targets, now))
             throw LmsError.Missing();
         if (!offerings.CanJoin(o, study, targets, existing, now))
             throw LmsError.Conflict("شرط مخاطب، مهلت یا وضعیت ثبت‌نام برقرار نیست؛ ثبت مجددِ خروج مجاز نیست.");
-        var e = new Enrollment { OfferingId = offeringId, StudyRecordId = study.Record.Id, Status = EnrollmentStatus.Active, CreatedUtc = now, ChangedUtc = now };
-        data.Db.Add(e);
-        AddEvent(e, now, null);
+        var e = AddActiveEnrollment(offeringId, study.Record.Id, now, null);
         return await data.Finish(tx, new EnrollmentChange(e.Id, e.Status, true, e.ChangedUtc), e.Id, ct);
+    }
+
+    // Only authorized callers may stage a new enrollment; the caller owns the transaction.
+    internal Enrollment AddActiveEnrollment(Guid offeringId, Guid studyId, DateTimeOffset now, string? reason)
+    {
+        var enrollment = new Enrollment { OfferingId = offeringId, StudyRecordId = studyId, Status = EnrollmentStatus.Active,
+            CreatedUtc = now, ChangedUtc = now };
+        data.Db.Add(enrollment);
+        AddEvent(enrollment, now, reason);
+        return enrollment;
     }
     public Task<EnrollmentChange> WithdrawAsync(Guid enrollmentId, CancellationToken ct) => Exit(enrollmentId, false, null, ct);
     public Task<EnrollmentChange> RemoveAsync(Guid enrollmentId, RemoveEnrollmentInput input, CancellationToken ct) => Exit(enrollmentId, true, input.Reason, ct);
@@ -96,8 +105,9 @@ internal sealed class LmsEnrollments(LmsData data, LmsAccess access, LmsOffering
         var i = await access.Offering(c.OfferingId, ct);
         return new(l, c, i);
     }
-    internal static bool PublishedLesson(LessonInfo info, DateTimeOffset now) => info.Info.Offering.Active && info.Lesson.Active && info.Chapter.Active &&
-        AcademicRules.CanSee(now, info.Info.Offering.PublishedUtc, info.Info.Offering.VisibleUtc) && AcademicRules.CanReadLesson(now, info.Chapter, info.Lesson);
+    internal static bool PublishedLesson(LessonInfo info, DateTimeOffset now)
+        => AcademicRules.CanReadOfferingActivities(now, info.Info.Offering, info.Info.Term) &&
+           AcademicRules.CanReadLesson(now, info.Chapter, info.Lesson);
     public async Task<bool> ProgressAsync(Guid lessonId, CancellationToken ct)
     {
         await using var tx = await data.Transaction(ct);

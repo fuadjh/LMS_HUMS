@@ -38,6 +38,7 @@ public static class LmsRegistration
         services.AddScoped<ILmsOfferings>(p => p.GetRequiredService<LmsOfferings>());
         services.AddScoped<LmsEnrollments>();
         services.AddScoped<ILmsEnrollment>(p => p.GetRequiredService<LmsEnrollments>());
+        services.AddScoped<IOfferingRosterEnrollment, OfferingRosterEnrollment>();
         services.AddScoped<LmsGrading>();
         services.AddScoped<ILmsGrading>(p => p.GetRequiredService<LmsGrading>());
         services.AddScoped<IAssignmentQueries, AssignmentQueries>();

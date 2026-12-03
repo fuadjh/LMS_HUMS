@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 using ReusableAccess.Contracts;
 using ReusableAccess.Web.Ui;
 using System.Security.Cryptography.X509Certificates;
@@ -135,24 +137,72 @@ public static class CompletionWebExtensions
             await next(c);
         });
 
-        app.MapPost("/console/logout",
-            async (HttpContext c, IAntiforgery anti) =>
+        app.MapPost("/console/logout", async (
+    HttpContext c, IAntiforgery anti, IOptionsMonitor<OpenIdConnectOptions> oidcOptions) =>
+        {
+            try
             {
-                try
-                {
-                    await anti.ValidateRequestAsync(c);
-                }
-                catch (AntiforgeryValidationException)
-                {
-                    return Results.BadRequest("درخواست معتبر نیست.");
-                }
+                await anti.ValidateRequestAsync(c);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                return Results.BadRequest("درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.");
+            }
 
-                return Results.SignOut(
-                    new AuthenticationProperties { RedirectUri = "/" },
-                    [
-                        CookieAuthenticationDefaults.AuthenticationScheme,
-                        OpenIdConnectDefaults.AuthenticationScheme
-                    ]);
-            }).RequireAuthorization();
+            var oidc = oidcOptions.Get(OpenIdConnectDefaults.AuthenticationScheme);
+            var secret = oidc.ClientSecret;
+            if (oidc.AuthenticationMethod != OpenIdConnectRedirectBehavior.RedirectGet ||
+                oidc.ClientId != LmsLogoutConfirmation.ClientId || string.IsNullOrWhiteSpace(secret))
+                return LogoutUnavailable(c);
+
+            // Build the standard OIDC request while the ID token is still in the Web ticket.
+            await c.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme,
+                new AuthenticationProperties { RedirectUri = "/" });
+
+            if (c.Response.HasStarted)
+                return Results.Empty;
+
+            var location = c.Response.Headers.Location.ToString();
+            if (c.Response.StatusCode != StatusCodes.Status302Found ||
+                !Uri.TryCreate(location, UriKind.Absolute, out var endpoint) ||
+                endpoint.Scheme != Uri.UriSchemeHttps ||
+                endpoint.UserInfo.Length != 0 || endpoint.Fragment.Length != 0)
+                return LogoutUnavailable(c);
+
+            var query = QueryHelpers.ParseQuery(endpoint.Query);
+            var idToken = query["id_token_hint"].ToString();
+            var callback = query["post_logout_redirect_uri"].ToString();
+            var state = query["state"].ToString();
+            if (query["id_token_hint"].Count != 1 || query["post_logout_redirect_uri"].Count != 1 ||
+                query["state"].Count != 1 || idToken.Length == 0 || callback.Length == 0 ||
+                state.Length == 0 || query.ContainsKey(LmsLogoutConfirmation.ParameterName))
+                return LogoutUnavailable(c);
+
+            if (query.TryGetValue("client_id", out var client))
+            {
+                if (client.Count != 1 || client[0] != LmsLogoutConfirmation.ClientId)
+                    return LogoutUnavailable(c);
+            }
+            else
+            {
+                location = QueryHelpers.AddQueryString(location, "client_id", LmsLogoutConfirmation.ClientId);
+            }
+
+            var proof = LmsLogoutConfirmation.Create(secret, idToken, callback, state);
+            location = QueryHelpers.AddQueryString(location, LmsLogoutConfirmation.ParameterName, proof);
+
+            await c.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            c.Response.Headers.CacheControl = "no-store";
+            return Results.Redirect(location);
+        }).RequireAuthorization();
+
+        static IResult LogoutUnavailable(HttpContext c)
+        {
+            c.Response.Headers.Remove("Location");
+            return Results.Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "خروج کامل نشد؛ صفحه را دوباره باز کنید و مجدداً تلاش کنید.");
+        }
+
     }
 }

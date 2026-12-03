@@ -8,7 +8,7 @@
         { <LmsChoice Label="نیم‌سال" Options="@Terms" Value="@_term" ValueChanged="ChangeTerm" Disabled="@Busy" /> }
     </div>
     <p class="lms-muted">شناسه‌ها را به‌صورت متن در برگهٔ اول وارد کنید (حداکثر ۵۰۰ ردیف).
-        @if (Kind == "offerings") { <span>استاد با کد سازمانی یکتا در رشته انتخاب می‌شود. ارائهٔ واردشده تخصصی و منتشرنشده است.</span> }
+        @if (Kind == "offerings") { <span>استاد با کد سازمانی یکتا در رشته انتخاب می‌شود. ارائهٔ واردشده تخصصی است؛ ارائهٔ فعال از شروع بازهٔ اخذ برای واجدان شرایط دیده می‌شود. این ورود محتوا یا تکلیف منتشر نمی‌کند.</span> }
     </p>
     @if (_major is { } id && (Kind == "courses" || _term.HasValue))
     { <LmsUpload @key="_inputKey" TargetId="@id" Purpose="MediaPurpose.RosterExcel" Disabled="@Busy" Uploaded="FileReady" /> }

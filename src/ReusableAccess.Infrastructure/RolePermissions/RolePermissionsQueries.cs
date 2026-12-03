@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ReusableAccess.Application.RolePermissions;
+using ReusableAccess.Contracts;
 using ReusableAccess.Domain.Entities;
 using ReusableAccess.Infrastructure.Persistence;
 
@@ -30,8 +31,15 @@ public sealed class RolePermissionsQueries(
 
         var assignedIds = assignedPermissionIds.ToHashSet();
 
-        var permissionQuery = dbContext.Set<Permission>()
-            .AsNoTracking();
+        // Show the current wording for the same permission key, including existing databases.
+        var publishDescription = LmsPermissions.All[LmsPermissions.Publish];
+        var permissionQuery = dbContext.Set<Permission>().AsNoTracking()
+            .Select(permission => new
+            {
+                permission.Id,
+                permission.Key,
+                Description = permission.Key == LmsPermissions.Publish ? publishDescription : permission.Description
+            });
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -40,15 +48,7 @@ public sealed class RolePermissionsQueries(
                 || permission.Description.Contains(search));
         }
 
-        var permissions = await permissionQuery
-            .OrderBy(permission => permission.Key)
-            .Select(permission => new
-            {
-                permission.Id,
-                permission.Key,
-                permission.Description
-            })
-            .ToListAsync(cancellationToken);
+        var permissions = await permissionQuery.OrderBy(permission => permission.Key).ToListAsync(cancellationToken);
 
         return new RolePermissionsReadModel(
             permissions.Select(permission =>

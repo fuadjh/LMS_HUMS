@@ -10,8 +10,6 @@ public interface ILmsOfferings
     Task<OfferingDetails> GetAsync(Guid offeringId, string view, bool includeContent, CancellationToken ct);
     Task<Guid> SaveAsync(OfferingEdit input, CancellationToken ct);
     Task<Guid> CoTeachAsync(Guid offeringId, CoTeacherEdit input, CancellationToken ct);
-    Task<bool> ScheduleAsync(Guid offeringId, ScheduleEdit input, CancellationToken ct);
-    Task<bool> PublishAsync(Guid offeringId, CancellationToken ct);
     Task<Guid> SaveSectionAsync(Guid offeringId, string kind, SectionEdit input, CancellationToken ct);
     Task<bool> PublishChapterAsync(Guid offeringId, Guid chapterId, CancellationToken ct);
     Task<TemplateRow[]> TemplatesAsync(CancellationToken ct);
@@ -23,8 +21,6 @@ public sealed record GetOfferingsQuery(OfferingFilter Filter) : IRequest<Offerin
 public sealed record GetOfferingQuery(Guid OfferingId, string View, bool IncludeContent = true) : IRequest<OfferingDetails>;
 public sealed record SaveOfferingCommand(OfferingEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
 public sealed record SetCoTeacherCommand(Guid OfferingId, CoTeacherEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
-public sealed record ScheduleOfferingCommand(Guid OfferingId, ScheduleEdit Input) : IRequest<bool>, IConcurrencyConflictRequest;
-public sealed record PublishOfferingCommand(Guid OfferingId) : IRequest<bool>, IConcurrencyConflictRequest;
 public sealed record SaveSectionCommand(Guid OfferingId, string Kind, SectionEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
 public sealed record PublishChapterCommand(Guid OfferingId, Guid ChapterId) : IRequest<bool>, IConcurrencyConflictRequest;
 public sealed record GetTemplatesQuery() : IRequest<TemplateRow[]>;
@@ -53,18 +49,6 @@ public sealed class SetCoTeacherCommandHandler(ILmsOfferings feature) : IRequest
 {
     public Task<Guid> Handle(SetCoTeacherCommand request, CancellationToken ct)
         => feature.CoTeachAsync(request.OfferingId, request.Input, ct);
-}
-
-public sealed class ScheduleOfferingCommandHandler(ILmsOfferings feature) : IRequestHandler<ScheduleOfferingCommand, bool>
-{
-    public Task<bool> Handle(ScheduleOfferingCommand request, CancellationToken ct)
-        => feature.ScheduleAsync(request.OfferingId, request.Input, ct);
-}
-
-public sealed class PublishOfferingCommandHandler(ILmsOfferings feature) : IRequestHandler<PublishOfferingCommand, bool>
-{
-    public Task<bool> Handle(PublishOfferingCommand request, CancellationToken ct)
-        => feature.PublishAsync(request.OfferingId, ct);
 }
 
 public sealed class SaveSectionCommandHandler(ILmsOfferings feature) : IRequestHandler<SaveSectionCommand, Guid>

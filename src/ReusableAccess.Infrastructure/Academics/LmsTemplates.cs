@@ -69,8 +69,8 @@ internal sealed partial class LmsOfferings
         var info = await Editable(offeringId, LmsPermissions.Template, ct);
         await access.AsTeacher(LmsPermissions.Content, ct);
         var (template, version) = await studioTemplates.Version(input.VersionId, info.Course.Id, ct);
-        if (info.Offering.PublishedUtc is not null || await data.Read<Chapter>().AnyAsync(x => x.OfferingId == offeringId, ct))
-            throw LmsError.Conflict("استفاده از قالب فقط برای ارائهٔ خالی و منتشرنشده مجاز است.");
+        if (await data.Read<Chapter>().AnyAsync(x => x.OfferingId == offeringId, ct))
+            throw LmsError.Conflict("استفاده از قالب فقط برای ارائه‌ای بدون فصل مجاز است؛ محتوای موجود جایگزین نمی‌شود.");
         var (_, draft, _, _) = StudioDocuments.Read(version);
         await studioTemplates.VerifyMedia(template, draft, ct);
         materializer.Add(offeringId, draft, null, null); // Legacy operation copies structure only; no dates or publication.

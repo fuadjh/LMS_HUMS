@@ -79,7 +79,7 @@ public partial class LmsScheduleStudio
             _mode = prior.Mode;
             _origin = prior.OriginOfferingId;
             var keys = (_version?.Content.Chapters ?? []).SelectMany(c => c.Lessons.Select(l => l.Key).Append(c.Key)).ToHashSet();
-            foreach (var edit in prior.Overrides.Where(e => e.Field != ScheduleField.Due && (e.Key == Guid.Empty || keys.Contains(e.Key))))
+            foreach (var edit in prior.Overrides.Where(e => e.Field != ScheduleField.Due && keys.Contains(e.Key)))
                 _overrides[(edit.Key, edit.Field)] = edit;
             // Re-evaluate after reopening, preserving explicit overrides if source/term changed.
         }
@@ -142,9 +142,9 @@ public partial class LmsScheduleStudio
         Dirty();
         return Preview();
     });
-    private void AskApply(bool publish) => Ask(publish ? "اعمال و انتشار" : "اعمال بدون انتشار",
-        publish ? "محتوا و تاریخ‌های تأییدشده در یک عملیات ثبت و منتشر می‌شوند. هیچ دانشجویی خودکار اخذ نمی‌کند."
-                : "فصل و درسک ساخته می‌شوند ولی منتشر نمی‌شوند. ادامهٔ انتشار از نمای ارائه انجام می‌شود.", () => Apply(publish));
+    private void AskApply(bool publish) => Ask(publish ? "اعمال و انتشار محتوا" : "اعمال بدون انتشار",
+        publish ? "فصل‌ها و درسک‌ها ثبت و منتشر می‌شوند و در بازهٔ خودشان پس از شروع نیم‌سال در دسترس خواهند بود. تکلیف، اخذ و سابقهٔ دانشجو تغییر نمی‌کنند."
+                : "فصل و درسک در این ارائه ساخته می‌شوند ولی منتشر نمی‌شوند. تکلیف بازنشانی نمی‌شود.", () => Apply(publish));
     private Task Apply(bool publish) => Run(async () =>
     {
         if (!Ready || _draft is not { } draft || _preview is not { } view) return;
@@ -152,7 +152,7 @@ public partial class LmsScheduleStudio
         var receipt = await Post<StudioReceipt>($"{Root}/schedule-draft/{operation}", new StudioApplyDraft(draft.Revision, view.OfferingRevision));
         _confirm = false;
         Navigation.NavigateTo($"/lms/offer/{receipt.OfferingId:D}/teacher");
-    }, publish ? "ارائه منتشر شد." : "تقویم بدون انتشار اعمال شد.");
+    }, publish ? "محتوای زمان‌بندی‌شده منتشر شد." : "زمان‌بندی محتوا بدون انتشار اعمال شد.");
 
     private void EditField((ScheduleRow Row, ScheduleField Field) edit)
     {

@@ -65,7 +65,7 @@ internal sealed class LmsCatalog(LmsData data, LmsAccess access, StudioFlags fla
         }
     }
 
-    public async Task<Guid> SaveAsync(string kind, CatalogEdit input, CancellationToken ct)
+    public async Task<CatalogSaveResult> SaveAsync(string kind, CatalogEdit input, CancellationToken ct)
     {
         await using var tx = await data.Transaction(ct);
         await access.AsEducation(LmsPermissions.CatalogWrite, ct);
@@ -143,7 +143,7 @@ internal sealed class LmsCatalog(LmsData data, LmsAccess access, StudioFlags fla
                     throw LmsError.Conflict("درس در نیم‌سال جاری ارائهٔ فعال دارد.");
                 var code = LmsError.Code(input.Code);
                 if (await data.Read<CatalogCourse>().AnyAsync(x => x.Id != c.Id && x.MajorId == major.Id && x.Code == code, ct))
-                    throw LmsError.Conflict("کد درس در همین رشته تکراری است.");
+                    return CatalogSaveResult.DuplicateCourseCode;
                 c.MajorId = major.Id; c.Code = code; c.Title = LmsError.Text(input.Title, 180); c.Active = input.Active;
                 id = c.Id; if (input.Id is null) data.Db.Add(c); break;
             }
@@ -164,8 +164,6 @@ internal sealed class LmsCatalog(LmsData data, LmsAccess access, StudioFlags fla
                 var hasOffer = await data.Read<Offering>().AnyAsync(x => x.TermId == term.Id, ct);
                 if (hasOffer && (term.StartsUtc != start || term.EndsUtc != end || !input.Active))
                     throw LmsError.Conflict("برای نیم‌سال دارای ارائه، فقط پنجره‌های اخذ و حذف‌واضافه یا بستن مجاز است.");
-                if (await data.Read<Offering>().AnyAsync(x => x.TermId == term.Id && x.Active && x.VisibleUtc >= ec, ct))
-                    throw LmsError.Conflict("بسته‌شدن اخذ باید بعد از زمان دیده‌شدن ارائه‌های فعال باشد.");
                 term.StartsUtc = start; term.EndsUtc = end; term.EnrollOpensUtc = eo; term.EnrollClosesUtc = ec;
                 term.DropOpensUtc = drop; term.DropClosesUtc = until; term.Active = input.Active;
                 if (input.Close) term.ClosedUtc = now;
@@ -173,7 +171,7 @@ internal sealed class LmsCatalog(LmsData data, LmsAccess access, StudioFlags fla
             }
             default: throw LmsError.Missing();
         }
-        return await data.Finish(tx, id, id, ct);
+        return await data.Finish(tx, new CatalogSaveResult(id), id, ct);
     }
 
     internal async Task<Major> CourseMajor(Guid id, string permission, bool active, CancellationToken ct)

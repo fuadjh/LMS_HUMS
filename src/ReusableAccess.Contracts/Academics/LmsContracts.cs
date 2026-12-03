@@ -29,8 +29,13 @@ public sealed record OfferingFilter(string View, Guid? TermId = null, Guid? Coho
 public sealed record OfferingRow(Guid Id, Guid CourseId, Guid TermId, Guid LeadId, Guid? OwnerMajorId,
     string Course, string Group, string Term, string Lead, OfferingAudience Audience, DateTimeOffset? VisibleUtc,
     DateTimeOffset? PublishedUtc, Guid[] CohortIds, bool Active, bool Closed, Guid? EnrollmentId, EnrollmentStatus? Status,
-    bool CanEnroll, bool CanWithdraw, DateTimeOffset DropClosesUtc);
-public sealed record ScheduleEdit(DateTimeOffset VisibleUtc);
+    bool CanEnroll, bool CanWithdraw, DateTimeOffset DropClosesUtc)
+{
+    public DateTimeOffset? TermStartsUtc { get; init; }
+    public DateTimeOffset? EnrollmentOpensUtc { get; init; }
+    public DateTimeOffset? EnrollmentClosesUtc { get; init; }
+    public bool AllocationLocked { get; init; }
+}
 public sealed record SectionEdit(Guid? Id, Guid? ParentId, string Title, int Position = 1,
     string? Body = null, DateTimeOffset? OpensUtc = null, DateTimeOffset? ClosesUtc = null, bool Active = true);
 public sealed record FileRow(Guid Id, string Name, long Bytes, string Extension);
@@ -42,7 +47,12 @@ public sealed record ChapterRow(Guid Id, string Title, int Position, DateTimeOff
     DateTimeOffset? OpensUtc = null, DateTimeOffset? ClosesUtc = null, Guid? TemplateItemKey = null, string? Summary = null);
 public sealed record QuizQuestionRow(string Prompt, string[] Choices, int? CorrectIndex = null);
 public sealed record OfferingDetails(OfferingRow Offering, ChapterRow[] Chapters, CoTeacherRow[] CoTeachers,
-    bool TeacherEditor, bool CanPublish, bool CanGrade, bool CanRelease, bool Lead, bool ReadOnly, bool HasChapters = false);
+    bool TeacherEditor, bool CanPublish, bool CanGrade, bool CanRelease, bool Lead, bool ReadOnly, bool HasChapters = false)
+{
+    public bool CanAddToRoster { get; init; }
+    public bool CanImportRoster { get; init; }
+    public bool RosterEnrollmentOpen { get; init; }
+}
 public sealed record TemplateSave(Guid? TemplateId, string Title);
 public sealed record TemplateApply(Guid VersionId);
 public sealed record TemplateRow(Guid Id, Guid CourseId, Guid VersionId, int Version, string Title, DateTimeOffset CreatedUtc);

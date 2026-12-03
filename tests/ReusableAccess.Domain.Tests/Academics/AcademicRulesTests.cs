@@ -43,11 +43,32 @@ public sealed class AcademicRulesTests
         Assert.True(AcademicRules.Eligible(OfferingAudience.Specialized, faculty, major, faculty, major, true));
     }
     [Fact]
+    public void DiscoveryAndTermActivitiesHaveDifferentStartBoundaries()
+    {
+        var term = new Term
+        {
+            Active = true, EnrollOpensUtc = Now, EnrollClosesUtc = Now.AddDays(1),
+            StartsUtc = Now.AddDays(3), EndsUtc = Now.AddDays(90)
+        };
+        var offering = new Offering { Active = true, VisibleUtc = Now.AddDays(10) };
+        Assert.False(AcademicRules.CanDiscoverOffering(Now.AddTicks(-1), offering, term));
+        Assert.True(AcademicRules.CanDiscoverOffering(Now, offering, term));
+        Assert.True(AcademicRules.CanDiscoverOffering(term.EnrollClosesUtc, offering, term));
+        Assert.False(AcademicRules.InWindow(term.EnrollClosesUtc, term.EnrollOpensUtc, term.EnrollClosesUtc));
+        Assert.False(AcademicRules.CanReadOfferingActivities(term.StartsUtc.AddTicks(-1), offering, term));
+        Assert.True(AcademicRules.CanReadOfferingActivities(term.StartsUtc, offering, term));
+        Assert.False(AcademicRules.CanDiscoverOffering(term.EndsUtc, offering, term));
+        Assert.True(AcademicRules.CanReadOfferingActivities(term.EndsUtc, offering, term));
+        offering.Active = false;
+        Assert.False(AcademicRules.CanDiscoverOffering(term.StartsUtc, offering, term));
+        Assert.False(AcademicRules.CanReadOfferingActivities(term.StartsUtc, offering, term));
+    }
+
+    [Fact]
     public void ContentReadsOnlyFromItsOwnChapterAndLessonWindows()
     {
         var chapter = new Chapter { Active = true, PublishedUtc = Now.AddDays(-1) };
         var lesson = new Lesson { Active = true, ChapterId = chapter.Id, VisibleFromUtc = Now.AddMinutes(1) };
-        Assert.True(AcademicRules.CanSee(Now, Now.AddDays(-1), Now));
         Assert.False(AcademicRules.CanReadLesson(Now, chapter, lesson));
         Assert.True(AcademicRules.CanReadLesson(Now.AddMinutes(1), chapter, lesson));
         lesson.NeedsAvailabilityReview = true;

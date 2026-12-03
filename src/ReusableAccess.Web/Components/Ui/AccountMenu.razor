@@ -2,75 +2,178 @@
 @inject AuthenticationStateProvider Authentication
 @inject IJSRuntime JS
 
+<style>
+    .ra-account-name {
+        min-inline-size: 0;
+    }
+
+        .ra-account-name .mud-menu,
+        .ra-account-name .mud-menu-activator {
+            max-inline-size: 100%;
+        }
+
+            .ra-account-name .mud-menu-activator:focus-visible {
+                outline: 2px solid var(--mud-palette-primary, #8559dc);
+                outline-offset: 2px;
+                border-radius: 10px;
+            }
+
+    .ra-profile-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: .35rem;
+        max-inline-size: 100%;
+        min-block-size: 2.5rem;
+        padding: .25rem .375rem;
+        border-radius: 10px;
+        cursor: pointer;
+        font-size: .8rem;
+        font-weight: 400;
+        line-height: 1.5;
+    }
+
+        .ra-profile-trigger:hover {
+            background: var(--mud-palette-action-default-hover, #998bad24);
+        }
+
+    .ra-profile-name {
+        min-inline-size: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .ra-profile-arrow {
+        flex: none;
+    }
+
+    .ra-profile-avatar {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        inline-size: 1.75rem;
+        block-size: 1.75rem;
+        overflow: hidden;
+        border-radius: 50%;
+        background: var(--mud-palette-action-default-hover, #998bad24);
+    }
+
+    .ra-profile-photo {
+        position: absolute;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        object-fit: cover;
+        visibility: hidden;
+    }
+
+        .ra-profile-photo.is-ready {
+            visibility: visible;
+        }
+
+    .ra-account-popover :is(.mud-list-item, .mud-menu-item),
+    .ra-account-popover :is(.mud-list-item, .mud-menu-item) .mud-typography {
+        font-size: .8rem;
+        font-weight: 400;
+        letter-spacing: normal;
+    }
+
+    .ra-account-popover .ra-profile-heading {
+        font-size: .72rem;
+        font-weight: 400;
+    }
+</style>
+
 <AuthorizeView>
     <Authorized Context="account">
+        @{
+            var displayName = _me?.DisplayName ?? account.User.Identity?.Name ?? "حساب کاربری";
+        }
         <div class="ra-account-name">
-            <MudMenu Label="@(_me?.DisplayName ?? account.User.Identity?.Name ?? "حساب کاربری")"
-                     AriaLabel="منوی حساب کاربری"
-                     StartIcon="@Icons.Material.Filled.AccountCircle"
-                     EndIcon="@Icons.Material.Filled.KeyboardArrowDown"
-                     AnchorOrigin="Origin.BottomLeft"
+            <MudMenu AnchorOrigin="Origin.BottomLeft"
                      TransformOrigin="Origin.TopLeft"
                      PopoverClass="ra-account-popover"
                      MaxHeight="520"
                      @bind-Open="_menuOpen"
                      @bind-Open:after="MenuChanged">
-                @if (AvatarSettings)
-                {
-                    <MudMenuItem OnClick="() => OpenAvatar.InvokeAsync()">
-                        <span class="ra-account-photo-menu">
-                            @if (AvatarId is { } id) { <img class="ra-account-photo" src="@($"/bff/lms/files/{id:D}")" alt="" /> }
-                            <span>تصویر پروفایل استاد</span>
+                <ActivatorContent Context="menu">
+                    <span class="ra-profile-trigger" dir="rtl"
+                          @onclick="@((MouseEventArgs args) => menu.ToggleAsync(args))">
+                        <span class="ra-profile-avatar" aria-hidden="true">
+                            @if (_loadedAvatarId is null)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.AccountCircle" Size="Size.Small" />
+                            }
+                            @if (_interactive && AvatarId is { } id && id != Guid.Empty)
+                            {
+                                <img @key="id" src="@($"/bff/lms/files/{id:D}")"
+                                     alt="" width="28" height="28"
+                                     class="@(_loadedAvatarId == id ? "ra-profile-photo is-ready" : "ra-profile-photo")"
+                                     @onload="@(() => AvatarLoaded(id))"
+                                     @onerror="@(() => AvatarFailed(id))" />
+                            }
                         </span>
-                    </MudMenuItem>
+                        <bdi class="ra-profile-name">@displayName</bdi>
+                        <MudIcon Class="ra-profile-arrow" Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                                 Size="Size.Small" aria-hidden="true" />
+                    </span>
+                </ActivatorContent>
+                <ChildContent>
+                    @if (AvatarSettings)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.AccountCircle"
+                                     OnClick="() => OpenAvatar.InvokeAsync()">
+                            تصویر پروفایل استاد
+                        </MudMenuItem>
+                        <MudDivider Class="my-2" />
+                    }
+                    <MudText Typo="Typo.caption" Class="ra-profile-heading px-4 py-3">
+                        دسترسی‌های قابل‌انتخاب
+                    </MudText>
+                    <AccessProfilePanel AsMenu="true" RefreshVersion="@_profileVersion"
+                                        CurrentChanged="SetCurrent" />
                     <MudDivider Class="my-2" />
-                }
-                <MudText Typo="Typo.caption" Class="px-4 py-3">
-                    دسترسی‌های قابل‌انتخاب
-                </MudText>
-
-                <AccessProfilePanel AsMenu="true"
-                                    RefreshVersion="@_profileVersion"
-                                    CurrentChanged="SetCurrent" />
-
-                <MudDivider Class="my-2" />
-
-                <MudMenuItem Icon="@Icons.Material.Filled.Person"
-                             OnClick="() => _accountOpen = true">
-                    ویرایش حساب کاربری
-                </MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.Password"
-                             OnClick="() => _passwordOpen = true">
-                    تغییر گذرواژه
-                </MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.Security"
-                             Href="/console/security">
-                    امنیت حساب و تأیید کانال‌ها
-                </MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.ManageAccounts"
-                             Href="/access-profiles">
-                    صفحهٔ دسترسی‌های من
-                </MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.Logout"
-                             Disabled="@_loggingOut"
-                             OnClick="Logout">
-                    خروج
-                </MudMenuItem>
-
-                <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
+                    <MudMenuItem Icon="@Icons.Material.Filled.Person" OnClick="() => _accountOpen = true">
+                        ویرایش حساب کاربری
+                    </MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Password" OnClick="() => _passwordOpen = true">
+                        تغییر گذرواژه
+                    </MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Security" Href="/console/security">
+                        امنیت حساب و تأیید کانال‌ها
+                    </MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.ManageAccounts" Href="/access-profiles">
+                        صفحهٔ دسترسی‌های من
+                    </MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="OpenLogout"
+                                 Disabled="@_loggingOut">
+                        خروج
+                    </MudMenuItem>
+                    <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
+                </ChildContent>
             </MudMenu>
-
             <div class="ra-account-current">@_activeLabel</div>
         </div>
 
-        <form id="@_logoutFormId" action="/console/logout"
-              method="post" data-enhance="false" hidden>
+        <form id="@_logoutFormId" action="/console/logout" method="post" data-enhance="false" hidden>
             <AntiforgeryToken />
         </form>
+
+        <AppModal @bind-Visible="_logoutOpen" Title="خروج از سامانه"
+                  Lead="آیا می‌خواهید از حساب خود خارج شوید؟" Error="@_logoutError"
+                  Busy="@_loggingOut" AllowEscape="true">
+            <Actions>
+                <MudButton Disabled="@_loggingOut" OnClick="CancelLogout">انصراف</MudButton>
+                <MudButton Color="Color.Error" Variant="Variant.Filled"
+                           Disabled="@_loggingOut" OnClick="ConfirmLogout">
+                    تأیید خروج
+                </MudButton>
+            </Actions>
+        </AppModal>
     </Authorized>
     <NotAuthorized>
-        <MudButton Href="/account/login?returnUrl=/console"
-                   Target="_top" Color="Color.Primary">
+        <MudButton Href="/account/login?returnUrl=/console" Target="_top" Color="Color.Primary">
             ورود به حساب
         </MudButton>
     </NotAuthorized>
@@ -84,21 +187,29 @@
     [Parameter] public bool AvatarSettings { get; set; }
     [Parameter] public EventCallback OpenAvatar { get; set; }
 
-    private readonly string _logoutFormId =
-        "ra-logout-" + Guid.NewGuid().ToString("N");
-
+    private readonly string _logoutFormId = "ra-logout-" + Guid.NewGuid().ToString("N");
     private UserRow? _me;
-    private bool _menuOpen, _accountOpen, _passwordOpen, _loggingOut;
+    private Guid? _previousAvatarId, _loadedAvatarId;
+    private bool _interactive, _menuOpen, _accountOpen, _passwordOpen, _logoutOpen, _loggingOut;
     private int _profileVersion;
     private string _activeLabel = "انتخاب دسترسی فعال";
+    private string? _logoutError;
+
+    protected override void OnParametersSet()
+    {
+        if (_previousAvatarId == AvatarId) return;
+        _previousAvatarId = AvatarId;
+        _loadedAvatarId = null;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-            return;
+        if (!firstRender) return;
+        _interactive = true;
+        if (AvatarId is { } id && id != Guid.Empty)
+            await InvokeAsync(StateHasChanged);
 
-        var state = await Authentication.GetAuthenticationStateAsync();
-        if (state.User.Identity?.IsAuthenticated == true)
+        if ((await Authentication.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
             await LoadUser();
     }
 
@@ -106,50 +217,61 @@
     {
         var me = await Api.GetAsync<UserRow>("api/account/me");
         var profile = await Api.ActiveProfileAsync();
-
-        if (!IsDisposed)
-        {
-            _me = me;
-            SetCurrent(profile);
-        }
+        if (IsDisposed) return;
+        _me = me;
+        SetCurrent(profile);
     });
+
+    private void AvatarLoaded(Guid id)
+    {
+        if (AvatarId == id) _loadedAvatarId = id;
+    }
+
+    private void AvatarFailed(Guid id)
+    {
+        if (AvatarId == id) _loadedAvatarId = null;
+    }
 
     private void MenuChanged()
     {
-        if (_menuOpen)
-            _profileVersion++;
+        if (_menuOpen) _profileVersion++;
     }
 
-    private void SetCurrent(
-        ReusableAccess.Web.Infrastructure.ActiveAccessProfile? current)
+    private void SetCurrent(ReusableAccess.Web.Infrastructure.ActiveAccessProfile? current)
     {
         _activeLabel = current is null
             ? "انتخاب دسترسی فعال"
-            : $"{current.RoleCode} — " +
-              (current.ScopeMode == "all"
-                  ? "همهٔ محدوده‌ها"
-                  : current.ScopeCode);
+            : $"{current.RoleCode} — {(current.ScopeMode == "all" ? "همهٔ محدوده‌ها" : current.ScopeCode)}";
     }
 
-    private async Task Logout()
+    private void OpenLogout()
     {
-        if (_loggingOut)
-            return;
+        _logoutError = null;
+        _logoutOpen = true;
+    }
 
+    private void CancelLogout()
+    {
+        if (!_loggingOut) _logoutOpen = false;
+    }
+
+    private async Task ConfirmLogout()
+    {
+        if (!_logoutOpen || _loggingOut) return;
         _loggingOut = true;
+        _logoutError = null;
         try
         {
             await JS.InvokeVoidAsync("raUi.submit", _logoutFormId);
         }
         catch (JSDisconnectedException)
         {
-            // خروج می‌تواند سند و circuit جاری را ببندد.
+            // A successful submission can close the current circuit.
         }
         catch (JSException)
         {
             _loggingOut = false;
-            Snackbar.Add("ارسال درخواست خروج انجام نشد؛ دوباره تلاش کنید.",
-                Severity.Error);
+            _logoutError = "درخواست خروج ارسال نشد؛ دوباره تلاش کنید.";
         }
     }
 }

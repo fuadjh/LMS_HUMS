@@ -40,13 +40,36 @@
                 <p class="lms-muted">عدد کنار عنوان، سقف همان ارسال است؛ نه نمرهٔ تصحیح‌شده.</p>
             }
             @foreach (var item in _entries.Where(x => x.AtUtc >= DateTimeOffset.UtcNow && x.Kind != "assignment-received").Take(6))
-            { <p><span class="lms-pill">@Kind(item.Kind)</span> @item.Title <bdi>@DateText(item.AtUtc)</bdi></p> }
+            {
+                <p>
+                    <span class="lms-pill">@Kind(item.Kind)</span>
+                    @if (item.AssessmentId.HasValue)
+                    {
+                        <a class="lms-file" href="@EventLink(item)">@item.Title</a>
+                    }
+                    else { <span>@item.Title</span> }
+                    <bdi>@DateText(item.AtUtc)</bdi>
+                </p>
+            }
         </section>
     </div>
 </div>
 <LmsDialog @bind-Visible="_open" Title="@($"رویدادهای {Fa(_picked)} {Months[_month - 1]}")" Error="@Error">
     @foreach (var e in ForDay(_picked))
-    { <article class="lms-card my-2"><h3>@e.Title</h3><p>@Kind(e.Kind) · <bdi>@DateText(e.AtUtc)</bdi></p><a class="lms-file" href="@EventLink(e)">ارائه</a></article> }
+    {
+        <article class="lms-card my-2">
+            @if (e.AssessmentId.HasValue)
+            {
+                <h3><a class="lms-file" href="@EventLink(e)">@e.Title</a></h3>
+            }
+            else
+            {
+                <h3>@e.Title</h3>
+                <a class="lms-file" href="@EventLink(e)">مشاهدهٔ ارائه</a>
+            }
+            <p>@Kind(e.Kind) · <bdi>@DateText(e.AtUtc)</bdi></p>
+        </article>
+    }
     @if (ForDay(_picked).Length == 0) { <p>رویدادی ثبت نشده است.</p> }
 </LmsDialog>
 <LmsDialog @bind-Visible="_noticesOpen" Title="اعلان‌های شخصی" Busy="@Busy" Error="@Error" Lead="«پذیرش درگاه» تحویل به گوشی را تأیید نمی‌کند. اعلان داخلی مستقل از پیامک است.">

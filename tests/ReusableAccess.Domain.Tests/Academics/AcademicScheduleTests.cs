@@ -16,9 +16,10 @@ public sealed class AcademicScheduleTests
         var item = new ScheduleItem(Guid.NewGuid(), ScheduleKind.Chapter, "الف", StartDay: 0, EndDay: 1);
         var result = AcademicSchedule.Calculate(Window(), Start, [item], [], null);
         Assert.Empty(result.Issues);
-        Assert.Equal(Local(-6), result.Rows[0].Start.AtUtc);
-        Assert.Equal(Local(0), result.Rows[1].Start.AtUtc);
-        Assert.Equal(Local(2, 0), result.Rows[1].End!.AtUtc);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(item.Key, row.Item.Key);
+        Assert.Equal(Local(0), row.Start.AtUtc);
+        Assert.Equal(Local(2, 0), row.End!.AtUtc);
     }
 
     [Fact]
@@ -58,11 +59,11 @@ public sealed class AcademicScheduleTests
              new(added, ScheduleKind.Chapter, "تازه", StartDay: 4)],
             [new(chapter, ScheduleField.End, ScheduleOverrideMode.Clear, null)], origin);
         Assert.Empty(result.Issues);
-        Assert.Equal(Local(2, 11), result.Rows[1].Start.AtUtc);
-        Assert.Equal(ScheduleDateSource.Previous, result.Rows[1].Start.Source);
-        Assert.Null(result.Rows[1].End!.AtUtc);
-        Assert.Equal(Local(10, 0), result.Rows[1].End!.SuggestedUtc);
-        Assert.Equal(Local(4), result.Rows[2].Start.AtUtc);
+        Assert.Equal(Local(2, 11), result.Rows[0].Start.AtUtc);
+        Assert.Equal(ScheduleDateSource.Previous, result.Rows[0].Start.Source);
+        Assert.Null(result.Rows[0].End!.AtUtc);
+        Assert.Equal(Local(10, 0), result.Rows[0].End!.SuggestedUtc);
+        Assert.Equal(Local(4), result.Rows[1].Start.AtUtc);
     }
 
     [Fact]
@@ -74,6 +75,8 @@ public sealed class AcademicScheduleTests
         Assert.Throws<ArgumentException>(() => AcademicSchedule.Calculate(Window(), Start, items, [overrideStart, overrideStart], null));
         Assert.Throws<ArgumentException>(() => AcademicSchedule.Calculate(Window(), Start, items,
             [new(key, ScheduleField.Start, ScheduleOverrideMode.Clear, null)], null));
+        Assert.Throws<ArgumentException>(() => AcademicSchedule.Calculate(Window(), Start, items,
+            [new(Guid.Empty, ScheduleField.Start, ScheduleOverrideMode.Set, Local(-3))], null));
     }
 
     [Fact]

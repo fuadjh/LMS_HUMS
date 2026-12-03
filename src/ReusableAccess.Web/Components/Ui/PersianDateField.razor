@@ -1,33 +1,105 @@
-<div class="ra-date-field">
-    <label for="@_fieldId">@Label</label>
-    <div class="date-actions">
-        <input id="@_fieldId" class="lms-date" type="text" maxlength="16" dir="ltr" value="@Value" @onchange="ChangeText"
-               autocomplete="off" disabled="@Disabled" placeholder="@(DayOnly ? "۱۴۰۵/۰۹/۰۱" : "۱۴۰۵/۰۹/۰۱ ۰۸:۰۰")" />
-        @if (UsingZo)
-        {
-            <MudButton ButtonType="ButtonType.Button" Disabled="@Disabled" OnClick="Open" aria-label="@($"انتخاب تاریخ: {Label}")">تقویم</MudButton>
-        }
-        @if (AllowClear && !string.IsNullOrWhiteSpace(Value))
-        {
-            <MudButton ButtonType="ButtonType.Button" Disabled="@Disabled" OnClick="Clear" aria-label="@($"پاک کردن تاریخ: {Label}")">پاک کردن</MudButton>
-        }
-    </div>
+<div class="ra-date-field ra-modern" dir="rtl">
+    <span class="ra-date-label" id="@LabelId">@Label</span>
+    <button type="button" class="ra-date-trigger" aria-labelledby="@TriggerLabelledBy"
+            aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")"
+            disabled="@Disabled" @onclick="Open">
+        <span class="ra-date-trigger-value" id="@ValueId" dir="@(string.IsNullOrWhiteSpace(Value) ? "rtl" : "ltr")">@DisplayValue</span>
+        <MudIcon Icon="@Icons.Material.Filled.Event" Size="Size.Small" aria-hidden="true" />
+    </button>
 </div>
-@if (UsingZo && _dialog)
-{
-    <AppModal Visible="@_dialog" VisibleChanged="ClosePicker" Title="@Label" AllowEscape="true" Error="@_error"
-              Lead="@(DayOnly ? "روز را انتخاب و سپس ثبت کنید." : $"روز را انتخاب کنید؛ ساعت به وقت {ZoneLabel} است.")">
-        <ChildContent>
-            <div class="ra-date-panel">@ZoCalendar()</div>
+
+<AppModal Visible="@_open" VisibleChanged="SetPickerVisible" Title="@Label" Error="@_error" AllowEscape="true">
+    <ChildContent>
+        <div class="ra-date-picker ra-modern" dir="rtl">
+            <div class="ra-date-navigation">
+                <button type="button" class="ra-date-arrow" aria-label="ماه قبل" disabled="@(!CanStepBack)" @onclick="PreviousMonth">
+                    <span aria-hidden="true">›</span>
+                </button>
+                <select aria-label="ماه شمسی" @bind:get="_month" @bind:set="ChangeMonth">
+                    @for (var i = 0; i < Months.Length; i++)
+                    {
+                        <option value="@(i + 1)">@Months[i]</option>
+                    }
+                </select>
+                <select aria-label="سال شمسی" @bind:get="_year" @bind:set="ChangeYear">
+                    @for (var year = MinYear; year <= MaxYear; year++)
+                    {
+                        <option value="@year">@Fa(year)</option>
+                    }
+                </select>
+                <button type="button" class="ra-date-arrow" aria-label="ماه بعد" disabled="@(!CanStepForward)" @onclick="NextMonth">
+                    <span aria-hidden="true">‹</span>
+                </button>
+            </div>
+
+            @{
+                var firstDay = DateAt(1);
+                var leadingDays = SaturdayIndex(firstDay);
+                var dayCount = _calendar.GetDaysInMonth(_year, _month);
+            }
+            <div class="ra-date-grid" role="group" aria-label="@MonthCaption">
+                @foreach (var (shortName, dayName) in Weekdays)
+                {
+                    <span class="ra-date-weekday" title="@dayName" aria-hidden="true">@shortName</span>
+                }
+                @for (var i = 0; i < leadingDays; i++)
+                {
+                    <span aria-hidden="true"></span>
+                }
+                @for (var i = 1; i <= dayCount; i++)
+                {
+                    var day = i;
+                    var date1 = firstDay.AddDays(day - 1);
+                    <button type="button" class="ra-date-day" @key="date1" aria-label="@DayCaption(date1, day)"
+                            aria-pressed="@(_selected == date1 ? "true" : "false")"
+                            aria-current="@(date1 == _today ? "date" : null)" @onclick="() => PickDay(date1)">
+                        @Fa(day)
+                    </button>
+                }
+            </div>
+
+            <div class="ra-date-status">
+                <span role="status">
+                    @if (SelectionInView && _selected is { } date)
+                    {
+                        <text>انتخاب‌شده: <bdi dir="ltr">@Fa(FormatDay(date))</bdi></text>
+                    }
+                    else
+                    {
+                        <text>یک روز را انتخاب کنید.</text>
+                    }
+                </span>
+                <button type="button" class="ra-date-today" disabled="@(!CanPickToday)" @onclick="PickToday">امروز</button>
+            </div>
+
             @if (!DayOnly)
             {
-                <label for="@_clockId">ساعت (@ZoneLabel)</label>
-                <input type="time" id="@_clockId" value="@_clock" @onchange="ChangeClock" />
+                <fieldset class="ra-date-clock">
+                    <legend>زمان به وقت @ZoneLabel</legend>
+                    <label class="ra-date-check">
+                        <input type="checkbox" @bind="_dateOnly" @bind:after="ClearPickerError" />
+                        تاریخ بدون ساعت
+                    </label>
+                    @if (!_dateOnly)
+                    {
+                        <div class="ra-date-clock-parts">
+                            <label>ساعت <input type="text" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="2"
+                                                @bind="_hour" @bind:event="oninput" /></label>
+                            <label>دقیقه <input type="text" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="2"
+                                                @bind="_minute" @bind:event="oninput" /></label>
+                        </div>
+                    }
+                </fieldset>
             }
-        </ChildContent>
-        <Actions>
-            <MudButton ButtonType="ButtonType.Button" OnClick="() => ClosePicker(false)">انصراف</MudButton>
-            <MudButton ButtonType="ButtonType.Button" Variant="Variant.Filled" Color="Color.Primary" OnClick="Commit">ثبت تاریخ</MudButton>
-        </Actions>
-    </AppModal>
-}
+        </div>
+    </ChildContent>
+    <Actions>
+        <MudButton ButtonType="ButtonType.Button" Size="Size.Small" OnClick="Cancel">انصراف</MudButton>
+        @if (AllowClear && !string.IsNullOrWhiteSpace(Value))
+        {
+            <MudButton ButtonType="ButtonType.Button" Size="Size.Small" Disabled="@Disabled" OnClick="Clear">پاک‌کردن</MudButton>
+        }
+        <MudButton ButtonType="ButtonType.Button" Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="@(Disabled || !SelectionInView)" OnClick="Commit">ثبت انتخاب</MudButton>
+    </Actions>
+</AppModal>

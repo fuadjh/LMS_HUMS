@@ -68,6 +68,15 @@
     ارتباط قطع شد یا خطایی رخ داد.
     <a href="." class="reload">بارگذاری دوباره</a><span class="dismiss">×</span>
 </div>
+<AccountMenu AvatarId="@(EffectiveMode switch
+             {
+                 "teacher" => _home?.TeacherAvatar,
+                 "student" => _home?.StudentAvatar,
+                 _ => null
+             })"
+             AvatarSettings="@(EffectiveMode == "teacher" && _home?.Teacher == true
+                               && _home.Permissions.Contains(LmsPermissions.OwnAvatar))"
+             OpenAvatar="@(() => _avatarOpen = true)" />
 
 @code {
     [Parameter, EditorRequired] public string Mode { get; set; } = "entry";

@@ -30,6 +30,7 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         await using var scope = provider.CreateAsyncScope();
         var data = scope.ServiceProvider.GetRequiredService<LmsData>();
         var calendar = scope.ServiceProvider.GetRequiredService<LmsCalendar>();
+        var activeCohorts = scope.ServiceProvider.GetRequiredService<LmsAccess>().Cohorts().Where(c => c.Active);
         var files = scope.ServiceProvider.GetRequiredService<LmsFiles>();
         var sms = scope.ServiceProvider.GetRequiredService<LmsSms>();
         var now = data.Now;
@@ -37,16 +38,18 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         var until = now.AddHours(24);
         var active = await (from o in data.Read<Offering>() join t in data.Read<Term>() on o.TermId equals t.Id
                             where o.Active && t.Active && t.ClosedUtc == null && t.EndsUtc > now && t.StartsUtc <= until
-                            select o).ToArrayAsync(ct);
-        var offerIds = active.Select(x => x.Id).ToArray();
-        var available = active.Where(x => AcademicRules.CanSee(now, x.PublishedUtc, x.VisibleUtc)).Select(x => x.Id).ToArray();
+                            select new { Offer = o, Term = t }).ToArrayAsync(ct);
+        var offerIds = active.Select(x => x.Offer.Id).ToArray();
+        var available = active.Where(x => AcademicRules.CanReadOfferingActivities(now, x.Offer, x.Term))
+            .Select(x => x.Offer.Id).ToArray();
         var teacher = (await calendar.Events(offerIds, now.AddTicks(1), until.AddTicks(1), false, ct)).ToLookup(x => x.OfferingId);
         var student = (await calendar.Events(available, now.AddTicks(1), until.AddTicks(1), true, ct)).ToLookup(x => x.OfferingId);
-        var lead = active.ToDictionary(x => x.Id, x => x.LeadId);
+        var lead = active.ToDictionary(x => x.Offer.Id, x => x.Offer.LeadId);
         var cohorts = (await (from e in data.Read<Enrollment>() join s in data.Read<StudyRecord>() on e.StudyRecordId equals s.Id
                             join p in data.Read<StudentProfile>() on s.StudentId equals p.Id
                             join u in data.Read<ApplicationUser>() on p.Id equals u.Id
-                            where available.Contains(e.OfferingId) && e.Status == EnrollmentStatus.Active && s.EndedUtc == null && p.Active && u.IsActive
+                            where available.Contains(e.OfferingId) && e.Status == EnrollmentStatus.Active && s.EndedUtc == null && p.Active &&
+                                u.IsActive && !u.MustChangePassword && activeCohorts.Any(c => c.Id == s.CohortId)
                             select new { e.OfferingId, User = p.Id }).ToArrayAsync(ct)).ToLookup(x => x.OfferingId, x => x.User);
         var co = (await (from t in data.Read<CoTeacher>() join p in data.Read<InstructorProfile>() on t.InstructorId equals p.Id
                         join u in data.Read<ApplicationUser>() on p.Id equals u.Id
@@ -64,8 +67,9 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         {
             foreach (var e in events) items.TryAdd((user, e.Kind, e.EventId, e.AtUtc), e);
         }
-        foreach (var o in active)
+        foreach (var item in active)
         {
+            var o = item.Offer;
             if (teacherEnabled)
             {
                 if (activeLeads.Contains(lead[o.Id])) Add(lead[o.Id], teacher[o.Id]);
@@ -117,7 +121,7 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         Guid[] temporary;
         await using (var tx = await data.Transaction(ct))
         {
-            var unused = data.Db.Set<Media>().Where(m => m.CreatedUtc < oldest && (m.Purpose == MediaPurpose.RosterExcel ||
+            var unused = data.Db.Set<Media>().Where(m => m.CreatedUtc < oldest && (m.Purpose == MediaPurpose.RosterExcel || m.Purpose == MediaPurpose.OfferingRosterExcel ||
                 m.Purpose == MediaPurpose.Submission && !data.Read<SubmissionFile>().Any(f => f.MediaId == m.Id) ||
                 (m.Purpose == MediaPurpose.CurriculumFile || m.Purpose == MediaPurpose.CurriculumCover) &&
                 !data.Read<LearningMaterial>().Any(r => r.MediaId == m.Id || r.CoverId == m.Id) &&

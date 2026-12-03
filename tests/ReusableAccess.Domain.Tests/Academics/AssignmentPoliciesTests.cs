@@ -39,6 +39,16 @@ public sealed class AssignmentPoliciesTests
     }
 
     [Fact]
+    public void PublishedAssignmentWithoutExplicitOpeningCannotAcceptBeforeTermStart()
+    {
+        var a = Assignment();
+        a.OpensUtc = null;
+        Assert.Equal(AssignmentStatus.Upcoming, AssignmentPolicies.Status(Origin.AddTicks(-1), a, Term()));
+        Assert.False(AssignmentPolicies.CanSubmit(Origin.AddTicks(-1), a, Term()));
+        Assert.True(AssignmentPolicies.CanSubmit(Origin, a, Term()));
+    }
+
+    [Fact]
     public void LegacyReadBoundaryIsRespectedWithoutAnyReferenceToTheChapter()
     {
         var a = Assignment();

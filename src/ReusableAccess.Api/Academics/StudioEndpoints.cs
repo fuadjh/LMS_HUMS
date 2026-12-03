@@ -36,8 +36,6 @@ internal static class StudioEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(200_000), new LmsReadOnlyPost()).WithName("lms.studio.schedule.preview");
         r.MapGet("/offerings/{id:guid}/schedule-draft", (Guid id, ISender s, CancellationToken ct) =>
             Send(s, new GetOfferingScheduleDraftQuery(id), ct)).WithName("lms.studio.schedule.draft");
-        r.MapGet("/offerings/{id:guid}/schedule-view", (Guid id, ISender s, CancellationToken ct) =>
-            Send(s, new GetOfferingScheduleReadModelQuery(id), ct)).WithName("lms.studio.schedule.read");
         r.MapPost("/offerings/{id:guid}/schedule-draft", (Guid id, StudioStoreDraft body, ISender s, CancellationToken ct) =>
             Send(s, new SaveOfferingScheduleDraftCommand(id, body), ct))
             .WithMetadata(new RequestSizeLimitAttribute(200_000)).WithName("lms.studio.schedule.save");

@@ -1,13 +1,17 @@
-using ReusableAccess.Infrastructure.Academics;
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
+using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using ReusableAccess.Api.Components.Identity;
 using ReusableAccess.Application.Accounts;
 using ReusableAccess.Application.Completion;
 using ReusableAccess.Application.Errors;
 using ReusableAccess.Contracts;
+using ReusableAccess.Infrastructure.Academics;
+using System.Security.Claims;
 
 namespace ReusableAccess.Api.Completion;
 
@@ -192,29 +196,115 @@ public static class AccountFormEndpoints
                     Uri.EscapeDataString(Local(f["returnUrl"].ToString())));
             });
 
-        app.MapGet("/connect/logout", (HttpContext c) =>
-            (IResult)new RazorComponentResult<AuthLogoutDocument>(new
+        app.MapGet("/connect/logout", async (HttpContext c, IConfiguration config, IAntiforgery anti) =>
+        {
+            c.Response.Headers.CacheControl = "no-store";
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+
+            var request = c.GetOpenIddictServerRequest();
+            if (request is null)
+                return Results.BadRequest("درخواست خروج معتبر نیست.");
+
+            await LoadLogoutIdentityAsync(c);
+            var confirmed = request.HasParameter(LmsLogoutConfirmation.ParameterName);
+            if (confirmed && !await VerifyWebLogoutAsync(c, config, request))
+                return Results.BadRequest("تأیید خروج معتبر نیست یا نشست ورود تغییر کرده است.");
+
+            var tokens = anti.GetAndStoreTokens(c);
+            var fields = new Dictionary<string, string?>
             {
-                Action = $"{c.Request.PathBase}{c.Request.Path}{c.Request.QueryString}"
-            })).AllowAnonymous();
+                ["client_id"] = request.ClientId,
+                ["id_token_hint"] = request.IdTokenHint,
+                ["post_logout_redirect_uri"] = request.PostLogoutRedirectUri,
+                ["state"] = request.State,
+                [LmsLogoutConfirmation.ParameterName] =
+                    (string?)request.GetParameter(LmsLogoutConfirmation.ParameterName)
+            };
 
-        app.MapPost("/connect/logout",
-            async (HttpContext c, IAntiforgery anti, IAccountWorkflow w) =>
+            return (IResult)new RazorComponentResult<AuthLogoutDocument>(new
             {
-                try
-                {
-                    await anti.ValidateRequestAsync(c);
-                }
-                catch (AntiforgeryValidationException)
-                {
-                    return Results.BadRequest("درخواست معتبر نیست.");
-                }
+                Action = $"{c.Request.PathBase}{c.Request.Path}",
+                Fields = fields,
+                AntiforgeryField = tokens.FormFieldName,
+                AntiforgeryValue = tokens.RequestToken,
+                AutoSubmit = confirmed
+            });
+        }).AllowAnonymous();
 
-                await w.SignOutAsync();
+        app.MapPost("/connect/logout", async (
+            HttpContext c, IConfiguration config, IAntiforgery anti, IAccountWorkflow workflow) =>
+        {
+            var request = c.GetOpenIddictServerRequest();
+            if (request is null)
+                return Results.BadRequest("درخواست خروج معتبر نیست.");
 
-                return Results.SignOut(
-                    new AuthenticationProperties { RedirectUri = "/" },
-                    [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
-            }).AllowAnonymous();
+            c.Response.Headers["Referrer-Policy"] = "no-referrer";
+            await LoadLogoutIdentityAsync(c);
+            try
+            {
+                await anti.ValidateRequestAsync(c);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                return Results.BadRequest("درخواست خروج معتبر نیست؛ دوباره از پنل تلاش کنید.");
+            }
+
+            if (request.HasParameter(LmsLogoutConfirmation.ParameterName) &&
+                !await VerifyWebLogoutAsync(c, config, request))
+                return Results.BadRequest("تأیید خروج معتبر نیست یا نشست ورود تغییر کرده است.");
+
+            var landing = new Uri(GetWebOrigin(config), "./").AbsoluteUri;
+            await workflow.SignOutAsync();
+
+            // OpenIddict uses the registered callback if supplied; otherwise use the configured Web home.
+            return Results.SignOut(
+                new AuthenticationProperties { RedirectUri = landing },
+                [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
+        }).AllowAnonymous();
+    }
+
+    private static async Task LoadLogoutIdentityAsync(HttpContext c)
+    {
+        var cookie = await c.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        c.User = cookie.Succeeded && cookie.Principal is not null
+            ? cookie.Principal
+            : new ClaimsPrincipal(new ClaimsIdentity());
+    }
+
+    private static async Task<bool> VerifyWebLogoutAsync(
+        HttpContext c, IConfiguration config, OpenIddictRequest request)
+    {
+        var callback = new Uri(GetWebOrigin(config), "signout-callback-oidc").AbsoluteUri;
+        var proof = (string?)request.GetParameter(LmsLogoutConfirmation.ParameterName);
+
+        if (request.ClientId != LmsLogoutConfirmation.ClientId ||
+            !string.Equals(request.PostLogoutRedirectUri, callback, StringComparison.Ordinal) ||
+            !LmsLogoutConfirmation.IsValid(config["Authentication:OpenIddict:ClientSecret"],
+                proof, request.IdTokenHint, callback, request.State))
+            return false;
+
+        var hint = await c.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        if (!hint.Succeeded ||
+            !Guid.TryParse(hint.Principal?.FindFirstValue(OpenIddictConstants.Claims.Subject), out var hintedUser))
+            return false;
+
+        if (c.User.Identity?.IsAuthenticated != true)
+            return true; // Already no Identity session in this browser.
+
+        return Guid.TryParse(c.User.FindFirstValue(ClaimTypes.NameIdentifier), out var sessionUser) &&
+               sessionUser == hintedUser;
+    }
+
+    private static Uri GetWebOrigin(IConfiguration config)
+    {
+        if (!Uri.TryCreate(config["Hosting:WebOrigin"] ?? "https://localhost:7136/",
+                UriKind.Absolute, out var web) ||
+            web.Scheme != Uri.UriSchemeHttps || web.UserInfo.Length != 0 ||
+            web.Query.Length != 0 || web.Fragment.Length != 0)
+            throw new InvalidOperationException("Hosting:WebOrigin must be a valid HTTPS base URL.");
+
+        return web;
     }
 }
+
+    
