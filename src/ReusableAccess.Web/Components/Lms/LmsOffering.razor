@@ -72,7 +72,7 @@
         else if (SelectedTab == "assignments")
         {
             <LmsAssignmentWorkspace @key="Id" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
-                                    CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@Can(LmsPermissions.Template)" />
+                                    CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@(View == "teacher" && dd.Lead && Can(LmsPermissions.Template))" />
         }
         else if (SelectedTab == "discussion")
         {
@@ -133,13 +133,17 @@
     }
 </LmsDialog>
 <LmsDialog @bind-Visible="_templates" Title="قالب خصوصی و نسخه‌ها" Error="@Error" Busy="@Busy" Lead="فقط ساختار و محتوا ذخیره می‌شود. تکلیف و سابقهٔ دانشجو در ذخیره و بازنشانی الگوی محتوا نادیده گرفته می‌شوند.">
-    <LmsChoice Label="قالب موجود یا قالب جدید" Options="@TemplateOptions" @bind-Value="_template" EmptyText="قالب جدید" />
-    <label>نام قالب تازه<input @bind="_templateName" disabled="@_template.HasValue" /></label>
+    <LmsChoice Label="الگوی موجود یا الگوی جدید" Options="@TemplateOptions" Value="@_template"
+               ValueChanged="ChooseContentTemplate" EmptyText="الگوی جدید" Disabled="@Busy" />
+    <label>نام الگو و نیم‌سال<input @bind="_templateName" maxlength="180" disabled="@Busy"
+                                  placeholder="پرستاری در عمل · مهر ۱۴۰۵" /></label>
+    <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
     <MudButton OnClick="SaveTemplate" Disabled="@Busy">ذخیرهٔ نسخهٔ تازه</MudButton>
     @if (_details is { } ts && !ts.ReadOnly && !ts.HasChapters)
     {
-        <LmsChoice Label="نسخه برای این پیش‌نویس خالی" Options="@VersionOptions" @bind-Value="_version" />
-        <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="AskApply" Disabled="@Busy">استفاده از نسخه</MudButton>
+        <LmsChoice Label="نسخه برای بازنشانی در ارائهٔ بدون فصل" Options="@VersionOptions" @bind-Value="_version" Disabled="@Busy" />
+        <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="AskApply"
+                   Disabled="@(Busy || !_version.HasValue)">بازنشانی محتوا</MudButton>
     }
 </LmsDialog>
 <LmsDialog @bind-Visible="_gradeOpen" Title="نمرهٔ پایانی غیررسمی" Busy="@Busy" Error="@Error" Lead="پیش‌نویس برای دانشجو مخفی است. انتشار، نتیجه را فقط برای همان دانشجو قابل‌مشاهده می‌کند.">
@@ -286,11 +290,18 @@
     });
     private Task Templates() => Run(async () => { await LoadTemplates(); _template = _version = null; _templateName = ""; _templates = true; });
     private async Task LoadTemplates() => _versions = (await Get<TemplateRow[]>("templates")).Where(t => t.CourseId == _details?.Offering.CourseId).ToArray();
+    private void ChooseContentTemplate(Guid? templateId)
+    {
+        _template = templateId;
+        _templateName = templateId is { } id ? TemplateOptions.FirstOrDefault(x => x.Id == id)?.Title ?? "" : "";
+        ClearError();
+    }
     private Task SaveTemplate() => Run(async () =>
     {
-        var title = _template is { } id ? TemplateOptions.Single(x => x.Id == id).Title : _templateName;
-        _ = await Post<Guid>($"{Root}/templates/save", new TemplateSave(_template, title)); Snack.Add("نسخهٔ خصوصی ذخیره شد.", Severity.Success); await LoadTemplates();
-    });
+        _ = await Post<Guid>($"{Root}/templates/save", new TemplateSave(_template, _templateName));
+        Snack.Add("نسخهٔ محتوا ذخیره شد؛ تکلیف‌ها وارد الگو نشدند.", Severity.Success);
+        await LoadTemplates();
+    }, inlineErrors: true);
     private void AskApply()
     {
         if (_version is not { } v) { Snack.Add("نسخه را انتخاب کنید.", Severity.Warning); return; }

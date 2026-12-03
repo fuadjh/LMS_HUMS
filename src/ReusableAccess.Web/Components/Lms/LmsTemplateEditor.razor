@@ -22,9 +22,11 @@
                 @if (_dirty) { <span class="lms-pill lms-warn" role="status">تغییر ذخیره‌نشده</span> }
             </div>
             <div class="lms-grid">
-                <label>عنوان الگو<input @bind="model.Title" maxlength="180" disabled="@Busy" /></label>
+                <label>نام الگو و نیم‌سال<input @bind="model.Title" maxlength="180" placeholder="پرستاری در عمل · مهر ۱۴۰۵" disabled="@Busy" /></label>
                 <label>توضیح کوتاه<input @bind="model.Description" maxlength="180" disabled="@Busy" /></label>
             </div>
+            <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
+            <p class="lms-muted">تکلیف‌ها در ذخیره و بازنشانی الگوی محتوا نادیده گرفته می‌شوند. برای آن‌ها از بانک مستقل الگوی تکلیف استفاده کنید.</p>
             <details>
                 <summary>تاریخچهٔ نسخه‌ها</summary>
                 <div class="lms-row">

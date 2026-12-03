@@ -225,7 +225,8 @@ internal sealed class StudioScheduling(LmsData data, LmsAccess access, StudioTem
             input.ClassesStartDate.Year is < 1900 or > 2250)
             throw LmsError.Invalid("روش برنامه، مبدأ، روز شروع یا اصلاح‌های دستی معتبر نیست.");
         var (template, version) = await templates.Version(input.TemplateVersionId, target.Course.Id, ct);
-        var (_, content, _, _) = StudioDocuments.Read(version);
+        var (_, snapshot, _, _) = StudioDocuments.Read(version);
+        var content = StudioDocuments.WithoutAssessments(snapshot);
         if (content.Chapters.Length == 0 || content.Chapters.Any(ch => ch.Lessons.Length == 0 || ch.Lessons.Any(l => string.IsNullOrWhiteSpace(l.Body) && l.MediaIds.Length == 0 && l.Materials is not { Length: > 0 })))
             throw LmsError.Conflict("ابتدا نسخه‌ای با درسکِ دارای متن یا فایل در هر فصل ذخیره کنید.");
         // Old and extracted versions can have missing schedules. They remain usable once a teacher provides dates.

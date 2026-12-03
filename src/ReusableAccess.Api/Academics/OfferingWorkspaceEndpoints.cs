@@ -22,6 +22,8 @@ internal static class OfferingWorkspaceEndpoints
             Send(s, new ExtendOfferingAssignmentCommand(id, assessment, body), ct)).WithName("lms.assignment.extend");
         r.MapGet("/teaching/assignment-queue", (ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentQueueQuery(), ct)).WithName("lms.assignment.queue");
+        r.MapGet("/offerings/{id:guid}/assignments/{assessment:guid}/template-source", (Guid id, Guid assessment, ISender s, CancellationToken ct) =>
+            Send(s, new GetAssignmentTemplateSourceQuery(id, assessment), ct)).WithName("lms.assignment.template.source");
         r.MapGet("/assignment-templates", (string? search, int? page, ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentTemplatesQuery(search, page ?? 1), ct)).WithName("lms.assignment.template.read");
         r.MapPost("/assignment-templates", (AssignmentTemplateInput body, ISender s, CancellationToken ct) =>

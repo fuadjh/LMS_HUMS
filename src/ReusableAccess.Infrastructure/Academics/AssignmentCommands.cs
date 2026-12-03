@@ -27,7 +27,7 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
             if (input.Id is not null || input.Quiz is not null) throw LmsError.Invalid("نسخهٔ الگو فقط برای ایجاد تکلیف تازه است.");
             var template = await OwnVersion(versionId, ct);
             a.TemplateVersionId = template.Id;
-            a.Title = template.Title;
+            a.Title = TemplateSemesterTitle.BaseTitle(template.Title);
             a.Prompt = template.Prompt;
             a.Rubric = template.Rubric;
             a.MaxScore = template.MaxScore;
@@ -101,6 +101,7 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
     {
         await using var tx = await data.Transaction(ct);
         await access.AsTeacher(LmsPermissions.Template, ct);
+        var title = StudioDocuments.RequireSemesterTitle(input.Title);
         ScoreAndAttempts(input.MaxScore, input.MaxAttempts);
         var id = Guid.NewGuid();
         var family = id;
@@ -116,7 +117,7 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
             number = checked(previous.Number + 1);
         }
         data.Db.Add(new AssignmentTemplateVersion { Id = id, FamilyId = family, OwnerId = access.ActorId, Number = number,
-            Title = LmsError.Text(input.Title, 180), Prompt = LmsError.Text(input.Prompt, 16000),
+            Title = title, Prompt = LmsError.Text(input.Prompt, 16000),
             Rubric = LmsError.Text(input.Rubric, 8000, true), MaxAttempts = input.MaxAttempts, MaxScore = input.MaxScore, CreatedUtc = data.Now });
         return await data.Finish(tx, id, id, ct);
     }

@@ -36,6 +36,14 @@ else
                 <div class="lms-row">
                     <MudButton OnClick="Back" Disabled="@Busy">همهٔ تکالیف درس</MudButton>
                     <MudButton OnClick="Refresh" Disabled="@Busy">به‌روزرسانی</MudButton>
+                    @if (View == "teacher" && CanUseTemplates && assignment.CanRead &&
+                         !assignment.Summary.IsQuiz && !string.IsNullOrWhiteSpace(assignment.Prompt))
+                    {
+                        <MudButton Variant="Variant.Outlined" Disabled="@Busy"
+                                   Href="@($"/lms/assignment-templates?sourceOffering={OfferingId:D}&sourceAssignment={assignment.Id:D}")">
+                            ذخیره در بانک الگوی تکلیف
+                        </MudButton>
+                    }
                     @if (assignment.CanEdit) { <MudButton Disabled="@Busy" OnClick="() => StartEditor(assignment)">ویرایش پیش‌نویس</MudButton> }
                     @if (assignment.CanPublish) { <MudButton Disabled="@Busy" Color="Color.Primary" OnClick="AskPublish">انتشار</MudButton> }
                     @if (assignment.CanExtend) { <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="StartExtension">تمدید مهلت</MudButton> }

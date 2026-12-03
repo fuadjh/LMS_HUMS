@@ -19,7 +19,7 @@ internal sealed partial class LmsOfferings
         await using var tx = await data.Transaction(ct);
         var info = await access.Offering(offeringId, ct);
         await access.AsTeaching(info, LmsPermissions.Template, ct); // source is readable even after the term closes
-        var title = LmsError.Text(input.Title, 180);
+        var title = StudioDocuments.RequireSemesterTitle(input.Title);
         var template = input.TemplateId is { } id ? await studioTemplates.Own(id, true, ct)
             : new CourseTemplate { OwnerId = access.ActorId, CourseId = info.Course.Id, Title = title, Active = true };
         if (template.CourseId != info.Course.Id) throw LmsError.Missing();
@@ -59,6 +59,7 @@ internal sealed partial class LmsOfferings
 
         if (input.TemplateId is null) data.Db.Add(template);
         var copyContent = new StudioContent(content.Where(c => c.Active).Select(Convert).ToArray());
+        template.Title = title;
         var version = await studioTemplates.Append(template, copyContent, ct);
         return await data.Finish(tx, version.Id, version.Id, ct);
     }
@@ -71,7 +72,8 @@ internal sealed partial class LmsOfferings
         var (template, version) = await studioTemplates.Version(input.VersionId, info.Course.Id, ct);
         if (await data.Read<Chapter>().AnyAsync(x => x.OfferingId == offeringId, ct))
             throw LmsError.Conflict("استفاده از قالب فقط برای ارائه‌ای بدون فصل مجاز است؛ محتوای موجود جایگزین نمی‌شود.");
-        var (_, draft, _, _) = StudioDocuments.Read(version);
+        var (_, snapshot, _, _) = StudioDocuments.Read(version);
+        var draft = StudioDocuments.WithoutAssessments(snapshot);
         await studioTemplates.VerifyMedia(template, draft, ct);
         materializer.Add(offeringId, draft, null, null); // Legacy operation copies structure only; no dates or publication.
         var o = await data.Find<Offering>(offeringId, ct);

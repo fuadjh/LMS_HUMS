@@ -119,10 +119,30 @@ internal sealed class AssignmentQueries(LmsData data, LmsAccess access) : IAssig
         const int size = 24;
         var owner = access.ActorId;
         var q = LmsError.Text(search, 80, true);
-        return await data.Read<AssignmentTemplateVersion>().Where(v => v.OwnerId == owner && (q == "" || v.Title.Contains(q)))
+        var owned = data.Read<AssignmentTemplateVersion>().Where(v => v.OwnerId == owner);
+        return await owned.Where(v => q == "" || v.Title.Contains(q))
             .OrderByDescending(v => v.CreatedUtc).ThenByDescending(v => v.Number).ThenBy(v => v.Id)
             .Skip((page - 1) * size).Take(size + 1)
             .Select(v => new AssignmentTemplateRow(v.Id, v.FamilyId, v.Number, v.Title, v.Prompt, v.Rubric,
-                v.MaxAttempts, v.MaxScore, v.CreatedUtc)).ToArrayAsync(ct);
+                v.MaxAttempts, v.MaxScore, v.CreatedUtc)
+            {
+                IsLatest = !owned.Any(newer => newer.FamilyId == v.FamilyId && newer.Number > v.Number)
+            }).ToArrayAsync(ct);
+    }
+
+    public async Task<AssignmentTemplateSource> TemplateSourceAsync(Guid offeringId, Guid assessmentId, CancellationToken ct)
+    {
+        await access.AsTeacher(LmsPermissions.Template, ct);
+        var info = await access.Offering(offeringId, ct);
+        await access.AsTeaching(info, LmsPermissions.Teach, ct);
+        if (info.Offering.LeadId != access.ActorId) throw LmsError.Missing();
+
+        // A private template may be saved even from a closed term, but only from its assigned lead's text assignment.
+        // Select no dates, student work, grades, or attachment identifiers.
+        var source = await data.Read<Assessment>().Where(a => a.Id == assessmentId && a.OfferingId == offeringId && a.QuizSpec == null)
+            .Select(a => new AssignmentTemplateSource(a.Title, a.Prompt, a.Rubric, a.MaxAttempts, a.MaxScore))
+            .SingleOrDefaultAsync(ct) ?? throw LmsError.Missing();
+        if (string.IsNullOrWhiteSpace(source.Prompt)) throw LmsError.Invalid("تکلیف متنی باید صورت تکلیف داشته باشد.");
+        return source;
     }
 }

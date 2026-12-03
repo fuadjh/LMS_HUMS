@@ -133,7 +133,7 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
             CourseId = input.CourseId,
             OwnerId = access.ActorId,
             Active = true,
-            Title = LmsError.Text(input.Title, 180),
+            Title = StudioDocuments.RequireSemesterTitle(input.Title),
             Description = LmsError.Text(input.Description, 180, true),
             UpdatedUtc = data.Now
         };
@@ -149,7 +149,7 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
         var template = await Own(templateId, true, ct);
         RequireRevision(template.Revision, input.ExpectedRevision);
         await VerifyMedia(template, content, ct);
-        template.Title = LmsError.Text(input.Title, 180);
+        template.Title = StudioDocuments.RequireSemesterTitle(input.Title);
         template.Description = LmsError.Text(input.Description, 180, true);
         var version = await Append(template, content, ct);
         return await data.Finish(tx, new StudioVersionSaved(version.Id, version.Number, template.Revision), template.Id, ct);

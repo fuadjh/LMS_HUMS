@@ -10,6 +10,7 @@ public interface IAssignmentQueries
     Task<AssessmentRow> DetailAsync(Guid offeringId, Guid assessmentId, string view, CancellationToken ct);
     Task<AssignmentQueueRow[]> QueueAsync(CancellationToken ct);
     Task<AssignmentTemplateRow[]> TemplatesAsync(string? search, int page, CancellationToken ct);
+    Task<AssignmentTemplateSource> TemplateSourceAsync(Guid offeringId, Guid assessmentId, CancellationToken ct);
 }
 
 public interface IAssignmentCommands
@@ -34,6 +35,7 @@ public sealed record GetOfferingAssignmentsQuery(Guid OfferingId, string View) :
 public sealed record GetOfferingAssignmentQuery(Guid OfferingId, Guid AssessmentId, string View) : IRequest<AssessmentRow>;
 public sealed record GetAssignmentQueueQuery() : IRequest<AssignmentQueueRow[]>;
 public sealed record GetAssignmentTemplatesQuery(string? Search, int Page) : IRequest<AssignmentTemplateRow[]>;
+public sealed record GetAssignmentTemplateSourceQuery(Guid OfferingId, Guid AssessmentId) : IRequest<AssignmentTemplateSource>;
 public sealed record SaveOfferingAssignmentCommand(Guid OfferingId, AssessmentEdit Input) : IRequest<Guid>, IConcurrencyConflictRequest;
 public sealed record PublishOfferingAssignmentCommand(Guid OfferingId, Guid AssessmentId, PublishAssessmentInput Input) : IRequest<bool>, IConcurrencyConflictRequest;
 public sealed record ExtendOfferingAssignmentCommand(Guid OfferingId, Guid AssessmentId, ExtendAssignmentInput Input) : IRequest<Guid>, IConcurrencyConflictRequest;
@@ -55,6 +57,11 @@ public sealed class GetAssignmentTemplatesHandler(IAssignmentQueries feature) : 
 {
     public Task<AssignmentTemplateRow[]> Handle(GetAssignmentTemplatesQuery request, CancellationToken ct)
         => feature.TemplatesAsync(request.Search, request.Page, ct);
+}
+public sealed class GetAssignmentTemplateSourceHandler(IAssignmentQueries feature) : IRequestHandler<GetAssignmentTemplateSourceQuery, AssignmentTemplateSource>
+{
+    public Task<AssignmentTemplateSource> Handle(GetAssignmentTemplateSourceQuery request, CancellationToken ct)
+        => feature.TemplateSourceAsync(request.OfferingId, request.AssessmentId, ct);
 }
 public sealed class SaveOfferingAssignmentHandler(IAssignmentCommands feature) : IRequestHandler<SaveOfferingAssignmentCommand, Guid>
 {

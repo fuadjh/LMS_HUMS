@@ -24,7 +24,11 @@ public sealed record ExtendAssignmentInput(Guid Revision, DateTimeOffset Deadlin
 public sealed record AssignmentTemplateInput(Guid? PreviousVersionId, string Title, string Prompt, string? Rubric,
     int MaxAttempts = 1, decimal MaxScore = 20);
 public sealed record AssignmentTemplateRow(Guid Id, Guid FamilyId, int Number, string Title, string Prompt, string Rubric,
-    int MaxAttempts, decimal MaxScore, DateTimeOffset CreatedUtc);
+    int MaxAttempts, decimal MaxScore, DateTimeOffset CreatedUtc)
+{
+    public bool IsLatest { get; init; }
+}
+public sealed record AssignmentTemplateSource(string Title, string Prompt, string? Rubric, int MaxAttempts, decimal MaxScore);
 public sealed record CourseDiscussionPost(string Text);
 public sealed record CourseDiscussionRow(Guid Id, string Sender, bool Mine, bool ByInstructor, string Text, DateTimeOffset SentUtc);
 public sealed record CourseDiscussionPage(CourseDiscussionRow[] Rows, bool CanPost, bool HasMore);

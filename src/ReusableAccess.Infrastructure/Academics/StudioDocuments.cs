@@ -12,12 +12,20 @@ internal static class StudioDocuments
     private sealed record Envelope(int Format, StudioChapter[] Chapters, string? Title, string? Description);
     private sealed record V1Lesson(string Title, string Body, int Position, Guid[] MediaIds);
     private sealed record V1Assessment(string Title, string Prompt, string Rubric, int MaxAttempts, decimal MaxScore, QuizQuestionRow[]? Quiz);
-    private sealed record V1Chapter(string Title, int Position, V1Lesson[] Lessons, V1Assessment[] Assessments);
+    private sealed record V1Chapter(string Title, int Position, V1Lesson[] Lessons, V1Assessment[]? Assessments);
     private sealed record V1Document(int Format, V1Chapter[] Chapters);
+
+    internal static string RequireSemesterTitle(string? title)
+        => TemplateSemesterTitle.TryNormalize(title, out var normalized)
+            ? normalized : throw LmsError.Invalid(TemplateSemesterTitle.ValidationMessage);
+
+    // The historical snapshot remains immutable. This projection is used for all newly stored and applied content.
+    internal static StudioContent WithoutAssessments(StudioContent content)
+        => new(content.Chapters.Select(c => c with { Assessments = [] }).ToArray());
 
     internal static string Write(StudioContent content, string title, string? description)
     {
-        var json = JsonSerializer.Serialize(new Envelope(2, content.Chapters, title, description));
+        var json = JsonSerializer.Serialize(new Envelope(2, WithoutAssessments(content).Chapters, title, description));
         if (json.Length > MaxSnapshotLength) throw LmsError.Invalid("طول محتوای قالب بیش از حد مجاز است.");
         return json;
     }
@@ -45,7 +53,7 @@ internal static class StudioDocuments
                 var converted = legacy.Select((c, i) => new StudioChapter(LegacyKey(row.Id, $"chapter/{i}"), c.Title, c.Position, null, null,
                     c.Lessons.Select((l, j) => new StudioLesson(LegacyKey(row.Id, $"chapter/{i}/lesson/{j}"), l.Title, null, l.Body,
                         l.Position, null, null, l.MediaIds, null)).ToArray(),
-                    c.Assessments.Select((a, j) => new StudioAssessment(LegacyKey(row.Id, $"chapter/{i}/assessment/{j}"), null, a.Title,
+                    (c.Assessments ?? []).Select((a, j) => new StudioAssessment(LegacyKey(row.Id, $"chapter/{i}/assessment/{j}"), null, a.Title,
                         a.Prompt, a.Rubric, a.MaxAttempts, a.MaxScore, a.Quiz is { Length: > 0 }, a.Quiz, null, null, null)).ToArray())).ToArray();
                 return (1, new(converted), null, null);
             }
@@ -108,8 +116,7 @@ internal static class StudioDocuments
                 if (body == "" && l.MediaIds.Length == 0 && materials.Length == 0) throw LmsError.Invalid("درسک باید متن یا پیوست آموزشی داشته باشد.");
                 return l with { Title = LmsError.Text(l.Title, 180), Summary = LmsError.Text(l.Summary, 320), Body = body, Materials = materials };
             }).OrderBy(x => x.Position).ToArray();
-            if (c.Assessments is { Length: > 0 })
-                throw LmsError.Invalid("نسخهٔ جدید محتوا ارزیابی ندارد؛ از بانک مستقل تکلیف استفاده کنید.");
+            // Assessment fields sent by older clients are ignored, never persisted as content.
             return c with { Title = LmsError.Text(c.Title, 180), Summary = LmsError.Text(c.Summary, 320, true), Lessons = lessons, Assessments = [] };
         }).OrderBy(x => x.Position).ToArray();
         return new(clean);

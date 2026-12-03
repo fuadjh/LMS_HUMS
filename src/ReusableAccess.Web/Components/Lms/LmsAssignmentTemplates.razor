@@ -3,22 +3,50 @@
 @inherits LmsPage
 
 <PageTitle>بانک الگوی تکلیف</PageTitle>
-<div class="lms">
-    <header class="lms-head"><h1>بانک خصوصی الگوی تکلیف</h1><p>الگو مستقل از فصل و جلسه است؛ موعد در زمان ساخت تکلیف در ارائهٔ واگذارشده تعیین می‌شود.</p></header>
+<div class="lms lms-teacher">
+    <header class="lms-head">
+        <h1>بانک خصوصی الگوی تکلیف</h1>
+        <p>این بانک از الگوی محتوا جداست. موعد و زمان انتشار هنگام ساخت تکلیف در ارائه تعیین می‌شوند.</p>
+    </header>
+    @if (SourceRequested)
+    {
+        <section class="lms-card mb-3" aria-label="تکلیف مبدأ">
+            @if (_sourceLoading) { <p role="status">در حال دریافت تکلیف مبدأ…</p> }
+            @if (_sourceError is { } error) { <MudAlert Severity="Severity.Error">@error</MudAlert> }
+            @if (_source is { } source)
+            {
+                <p>مبدأ: <strong>@source.Title</strong></p>
+                <p class="lms-muted">«الگوی تازه» یک الگوی مستقل می‌سازد. برای بازنگری الگوی قبلی، آخرین نسخهٔ آن را از فهرست انتخاب کنید. خود تکلیف، موعد، پاسخ و نمره تغییر نمی‌کنند.</p>
+                <p><a class="lms-file" href="@_sourceLink">بازگشت به تکلیف</a></p>
+            }
+            <a class="lms-file" href="/lms/assignment-templates" data-enhance-nav="false">بازگشت به بانک بدون تکلیف مبدأ</a>
+        </section>
+    }
     <section class="lms-card">
         <div class="lms-row">
-            <label>جستجو<input type="search" @bind="_search" maxlength="80" /></label>
+            <label>جستجو<input type="search" @bind="_search" maxlength="80" disabled="@Busy" /></label>
             <MudButton OnClick="Search" Disabled="@Busy">جستجو</MudButton>
-            @if (_authorized)
-            { <MudButton OnClick="New" Disabled="@Busy" Variant="Variant.Filled" Color="Color.Primary">الگوی تازه</MudButton> }
+            @if (CanOpenEditor)
+            {
+                <MudButton OnClick="New" Disabled="@Busy" Variant="Variant.Filled" Color="Color.Primary">
+                    @(_source is null ? "الگوی تازه" : "ذخیره به‌عنوان الگوی تازه")
+                </MudButton>
+            }
         </div>
         @if (Error is not null && !_editor) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
         <AppDataTable TRow="AssignmentTemplateRow" Items="@_rows" RowKey="@(r => r.Id)" Caption="نسخه‌های الگو" Loading="@Busy">
-            <Columns><th scope="col">عنوان</th><th scope="col">نسخه</th><th scope="col">سقف / تلاش</th><th scope="col">اقدام</th></Columns>
+            <Columns><th scope="col">نام الگو</th><th scope="col">نسخه</th><th scope="col">سقف / تلاش</th><th scope="col">اقدام</th></Columns>
             <RowCells Context="row">
                 <td><strong>@row.Title</strong><br /><small class="lms-muted"><bdi>@DateText(row.CreatedUtc)</bdi></small></td>
-                <td>@Fa(row.Number)</td><td>@Fa(row.MaxScore) / @Fa(row.MaxAttempts)</td>
-                <td><MudButton Disabled="@Busy" OnClick="() => Open(row)">مشاهده و ساخت نسخهٔ بعد</MudButton></td>
+                <td>@Fa(row.Number) @if (row.IsLatest) { <span class="lms-pill">آخرین نسخه</span> }</td>
+                <td>@Fa(row.MaxScore) / @Fa(row.MaxAttempts)</td>
+                <td>
+                    @if (CanOpenEditor && row.IsLatest)
+                    { <MudButton Disabled="@Busy" OnClick="() => Open(row, true)">بازنگری همین الگو</MudButton> }
+                    @if (CanOpenEditor && _source is null)
+                    { <MudButton Disabled="@Busy" OnClick="() => Open(row, false)">ساخت الگوی مستقل</MudButton> }
+                    @if (!row.IsLatest && SourceRequested) { <span class="lms-muted">برای بازنگری آخرین نسخه را انتخاب کنید.</span> }
+                </td>
             </RowCells>
         </AppDataTable>
         @if (_page > 1 || _more)
@@ -31,12 +59,13 @@
         }
     </section>
 </div>
-<AppFormModal TModel="AssignmentTemplateForm" Model="@_form" @bind-Visible="_editor" Title="@(_form.Previous is null ? "الگوی تازه" : "ثبت نسخهٔ بعدی الگو")"
+<AppFormModal TModel="AssignmentTemplateForm" Model="@_form" @bind-Visible="_editor" Title="@(_form.Previous is null ? "ساخت الگوی مستقل" : "بازنگری الگو و ثبت نسخهٔ بعد")"
               Error="@Error" Busy="@Busy" OnValidSave="Save" Width="MaxWidth.Medium">
     <ChildContent Context="form">
-        <div class="lms">
-            <label>عنوان<InputText @bind-Value="form.Title" maxlength="180" /></label>
-            <label>شرح تکلیف<InputTextArea @bind-Value="form.Prompt" maxlength="16000" /></label>
+        <div class="lms lms-teacher">
+            <label>نام الگو و نیم‌سال<InputText @bind-Value="form.Title" maxlength="180" placeholder="تمرین هفتهٔ اول · بهمن ۱۴۰۵" /></label>
+            <p class="lms-muted">نام را با نیم‌سال طراحی یا بازنگری تمام کنید؛ مانند «تمرین هفتهٔ اول · بهمن ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
+            <label>صورت تکلیف<InputTextArea @bind-Value="form.Prompt" maxlength="16000" /></label>
             <label>معیار تصحیح<InputTextArea @bind-Value="form.Rubric" maxlength="8000" /></label>
             <div class="lms-grid">
                 <label>سقف پایه<InputNumber @bind-Value="form.MaxScore" min="0.01" max="1000" step="0.01" /></label>
@@ -47,40 +76,97 @@
 </AppFormModal>
 
 @code {
+    [SupplyParameterFromQuery(Name = "sourceOffering")] public string? SourceOffering { get; set; }
+    [SupplyParameterFromQuery(Name = "sourceAssignment")] public string? SourceAssignment { get; set; }
+
     private sealed class AssignmentTemplateForm
     {
         public Guid? Previous { get; init; }
-        [Required(ErrorMessage = "عنوان لازم است.")] public string Title { get; set; } = "";
-        [Required(ErrorMessage = "شرح تکلیف لازم است.")] public string Prompt { get; set; } = "";
+        [Required(ErrorMessage = "نام الگو لازم است.")] public string Title { get; set; } = "";
+        [Required(ErrorMessage = "صورت تکلیف لازم است.")] public string Prompt { get; set; } = "";
         public string? Rubric { get; set; }
         public int MaxAttempts { get; set; } = 1;
         public decimal MaxScore { get; set; } = 20;
     }
+
     private AssignmentTemplateForm _form = new();
     private AssignmentTemplateRow[] _rows = [];
+    private AssignmentTemplateSource? _source;
     private string _search = "", _currentSearch = "";
-    private int _page = 1;
-    private bool _authorized, _editor, _more;
+    private string? _sourceLink, _sourceError;
+    private int _page = 1, _sourceGeneration;
+    private bool _authorized, _editor, _more, _sourceLoading;
+    private bool SourceRequested => SourceOffering is not null || SourceAssignment is not null;
+    private bool CanOpenEditor => _authorized && (!SourceRequested || _source is not null);
+
     protected override Task OnInitializedAsync() => Search();
-    private Task Search() => Run(async () => { _currentSearch = _search; await Load(1); });
-    private Task Next() => Run(() => Load(_page + 1));
-    private Task Previous() => Run(() => Load(_page - 1));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var generation = ++_sourceGeneration;
+        _source = null;
+        _sourceLink = _sourceError = null;
+        _sourceLoading = _editor = false;
+        if (!SourceRequested || !_authorized) return;
+        if (!Guid.TryParseExact(SourceOffering, "D", out var offeringId) || offeringId == Guid.Empty ||
+            !Guid.TryParseExact(SourceAssignment, "D", out var assignmentId) || assignmentId == Guid.Empty)
+        {
+            _sourceError = "نشانی تکلیف مبدأ کامل یا معتبر نیست.";
+            return;
+        }
+
+        _sourceLoading = true;
+        try
+        {
+            var source = await Get<AssignmentTemplateSource>($"offerings/{offeringId:D}/assignments/{assignmentId:D}/template-source");
+            if (generation != _sourceGeneration) return;
+            _source = source;
+            _sourceLink = $"/lms/offer/{offeringId:D}/teacher?tab=assignments&assessment={assignmentId:D}";
+        }
+        catch (ConsoleApiException error)
+        {
+            if (generation == _sourceGeneration) _sourceError = error.Message;
+        }
+        finally
+        {
+            if (generation == _sourceGeneration) _sourceLoading = false;
+        }
+    }
+
+    private Task Search() => Run(async () => { _currentSearch = _search; await Load(1); }, inlineErrors: true);
+    private Task Next() => Run(() => Load(_page + 1), inlineErrors: true);
+    private Task Previous() => Run(() => Load(_page - 1), inlineErrors: true);
     private async Task Load(int page)
     {
         var batch = await Get<AssignmentTemplateRow[]>($"assignment-templates?page={page}&search={Q(_currentSearch)}");
         _rows = batch.Take(24).ToArray(); _more = batch.Length > 24; _page = page; _authorized = true;
     }
-    private void New() { _form = new(); _editor = true; }
-    private void Open(AssignmentTemplateRow row)
+
+    private void New() => Open(null, false);
+    private void Open(AssignmentTemplateRow? row, bool revise)
     {
-        _form = new() { Previous = row.Id, Title = row.Title, Prompt = row.Prompt, Rubric = row.Rubric,
-            MaxAttempts = row.MaxAttempts, MaxScore = row.MaxScore };
+        if (Busy || !CanOpenEditor || (revise && row is not { IsLatest: true })) return;
+        ClearError();
+        var source = _source;
+        _form = new()
+        {
+            Previous = revise ? row?.Id : null,
+            Title = revise ? row?.Title ?? "" : TemplateSemesterTitle.BaseTitle(source?.Title ?? row?.Title ?? ""),
+            Prompt = source?.Prompt ?? row?.Prompt ?? "",
+            Rubric = source is not null ? source.Rubric : row?.Rubric,
+            MaxAttempts = source?.MaxAttempts ?? row?.MaxAttempts ?? 1,
+            MaxScore = source?.MaxScore ?? row?.MaxScore ?? 20
+        };
         _editor = true;
     }
     private Task Save(AssignmentTemplateForm form) => Run(async () =>
     {
+        var revised = form.Previous.HasValue;
         _ = await Post<Guid>("assignment-templates", new AssignmentTemplateInput(form.Previous, form.Title, form.Prompt,
             form.Rubric, form.MaxAttempts, form.MaxScore));
-        _editor = false; _search = _currentSearch = ""; await Load(1);
-    }, "نسخهٔ تازهٔ الگو ثبت شد.");
+        _editor = false;
+        _search = _currentSearch = "";
+        Snack.Add(revised ? "نسخهٔ بعدی الگو ثبت شد." : "الگوی مستقل ثبت شد.", Severity.Success);
+        await Load(1);
+    }, inlineErrors: true);
 }

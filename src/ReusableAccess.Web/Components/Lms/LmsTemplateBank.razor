@@ -3,11 +3,11 @@
 @inherits LmsPage
 @inject NavigationManager Navigation
 
-<PageTitle>بانک الگوهای من</PageTitle>
+<PageTitle>بانک الگوی محتوا</PageTitle>
 <div class="lms lms-teacher">
     <header class="lms-head">
-        <h1>بانک الگوهای من</h1>
-        <p>فصل و درسک را مستقل از تقویم ترم تهیه کنید. نسخه‌های ذخیره‌شده و سابقهٔ ارائه بازنویسی نمی‌شوند.</p>
+        <h1>بانک الگوی محتوا</h1>
+        <p>فصل و درسک را مستقل از تقویم ترم تهیه کنید. این بانک تکلیف‌ها را ذخیره یا بازنشانی نمی‌کند.</p>
         <a href="/lms" style="color:white">میز استاد</a>
     </header>
     @if (Error is not null && !_create && !_archive) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
@@ -59,7 +59,8 @@
     <ChildContent Context="form">
         <div class="lms lms-teacher">
             <LmsChoice Label="درس کاتالوگ" Options="@_courses" @bind-Value="form.CourseId" Disabled="@Busy" />
-            <label>عنوان الگو<InputText @bind-Value="form.Title" maxlength="180" /></label>
+            <label>نام الگو و نیم‌سال<InputText @bind-Value="form.Title" maxlength="180" placeholder="پرستاری در عمل · مهر ۱۴۰۵" /></label>
+            <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
             <label>توضیح کوتاه<InputTextArea @bind-Value="form.Description" maxlength="180" /></label>
             <p class="lms-muted">این کار هیچ ارائه، ثبت‌نام یا تاریخ رسمی ایجاد نمی‌کند.</p>
         </div>
@@ -96,7 +97,7 @@
         var id = await Post<Guid>("template-bank", new StudioCreateTemplate(course, form.Title, form.Description));
         _create = false;
         Navigation.NavigateTo($"/lms/templates/{id:D}");
-    });
+    }, inlineErrors: true);
     private void AskArchive(StudioTemplateCard row) { _selected = row; _archive = true; }
     private Task Archive() => Run(async () =>
     {
