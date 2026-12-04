@@ -1,0 +1,82 @@
+@inherits LmsPage
+@implements IDisposable
+<section class="lms-card" aria-label="ارزیابی دانشجویان">
+    <h2>ارزیابی دانشجویان همین ارائه</h2>
+    <p>این نتیجه پیش‌نمایش است و نمره‌ای را ثبت یا منتشر نمی‌کند.</p>
+    <div class="lms-row">
+        <label>وزن محتوا <input type="number" min="0" max="100" @bind="_content" /></label>
+        <label>وزن تکلیف <input type="number" min="0" max="100" @bind="_assignment" /></label>
+        <label>وزن کوییز <input type="number" min="0" max="100" @bind="_quiz" /></label>
+        <button type="button" disabled="@Busy" @onclick="() => Load(_page)">به‌روزرسانی</button>
+    </div>
+    <p class="lms-muted">وزن‌ها فقط تا خروج از تب باقی می‌مانند. وزن صفر یا خالی و معیار بدون داده در محاسبه لحاظ نمی‌شوند.</p>
+    @if (!Valid(_content) || !Valid(_assignment) || !Valid(_quiz))
+    { <p role="alert">وزن‌ها باید بین صفر و صد باشند.</p> }
+    @if (Error is { } error) { <p role="alert">@error</p> }
+    @if (Busy) { <p>در حال دریافت…</p> }
+    else if (_rows.Length == 0 && Error is null) { <p>دانشجوی فعالی یافت نشد.</p> }
+    else if (_rows.Length > 0)
+    {
+        <div style="overflow:auto">
+        <table>
+            <thead><tr><th scope="col">دانشجو</th><th scope="col">تکالیف</th><th scope="col">محتوا</th><th scope="col">حضور آنلاین</th><th scope="col">کوییز</th><th scope="col">نتیجه از ۲۰</th></tr></thead>
+            <tbody>
+            @foreach (var row in _rows)
+            {
+                var mean = row.Tasks.Select(t => t.Score).Average();
+                <tr><th scope="row">@row.Name <bdi>@row.Number</bdi></th>
+                    <td>
+                        @if (mean is decimal score)
+                        { <meter min="0" max="20" low="8" high="14" optimum="20" value="@Invariant(score)">@Display(mean)</meter> }
+                        <details><summary>@Display(mean)</summary>
+                        @if (row.Tasks.Length == 0) { <p>تکلیف منتشرشده‌ای وجود ندارد.</p> }
+                        else
+                        {
+                            <ul>@foreach (var task in row.Tasks)
+                            { <li>@task.Title: @(task.Score is not null ? Display(task.Score) : task.Submitted ? "بدون نمرهٔ منتشرشده" : "تحویل‌نشده")</li> }</ul>
+                        }
+                    </details></td>
+                    <td>@Display(row.Content)</td><td>فاقد داده</td><td>متصل نشده</td><td>@Display(Weighted(row.Content, mean))</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+        <button type="button" disabled="@(_page <= 1)" @onclick="() => Load(_page - 1)">قبلی</button>
+        <span>صفحهٔ @_page</span>
+        <button type="button" disabled="@(!_more)" @onclick="() => Load(_page + 1)">بعدی</button>
+    }
+</section>
+
+@code {
+
+    [Parameter] public Guid OfferingId { get; set; }
+    private StudentEvaluationRow[] _rows = [];
+    private int _page = 1;
+    private bool _more;
+    private decimal? _content = 10, _assignment = 80, _quiz = 10;
+    protected override Task OnInitializedAsync() => Load(1);
+    private bool _disposed;
+
+    public void Dispose() => _disposed = true;
+
+    private Task Load(int page) => Run(async () =>
+    {
+        _rows = [];
+        var slice = await Get<LmsTableSlice<StudentEvaluationRow>>($"offerings/{OfferingId:D}/student-evaluation?page={page}");
+        if (_disposed) return;
+        _rows = slice.Rows;
+        _page = slice.Page;
+        _more = (long)slice.Page * slice.Size < slice.Total;
+    }, inlineErrors: true);
+    private static bool Valid(decimal? weight) => weight is null or (>= 0 and <= 100);
+    private decimal? Weighted(decimal? content, decimal? assignment)
+    {
+        if (!Valid(_content) || !Valid(_assignment) || !Valid(_quiz)) return null;
+        var cw = content.HasValue ? _content.GetValueOrDefault() : 0;
+        var aw = assignment.HasValue ? _assignment.GetValueOrDefault() : 0;
+        return cw + aw == 0 ? null : (cw * content.GetValueOrDefault() + aw * assignment.GetValueOrDefault()) / (cw + aw);
+    }
+    private static string Display(decimal? value) => value is decimal n ? $"{n:0.##} از ۲۰" : "فاقد داده";
+    private static string Invariant(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}

@@ -48,7 +48,7 @@
         <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
             @foreach (var tab in Sections)
             {
-                if (tab.Key == "review" && (View != "teacher" || !dd.CanReviewAssignments)) continue;
+                if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
                 <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
                    href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
             }
@@ -74,6 +74,11 @@
         {
             <LmsAssignmentWorkspace @key="Id" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
                                     CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@(View == "teacher" && dd.Lead && Can(LmsPermissions.Template))" />
+        }
+        else if (SelectedTab == "evaluation" && View == "teacher")
+        {
+            @if (dd.CanReviewAssignments)
+            { <LmsStudentEvaluation @key="Id" OfferingId="@Id" /> }
         }
         else if (SelectedTab == "review" && View == "teacher")
         {
@@ -198,10 +203,11 @@
     [SupplyParameterFromQuery(Name = "assessment")] public Guid? AssignmentId { get; set; }
     private static readonly (string Key, string Label)[] Sections =
         [("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"),
-         ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
+         ("evaluation", "ارزیابی دانشجویان"), ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
     private string SelectedTab => Tab switch
     {
         "online" or "assignments" or "discussion" => Tab,
+        "evaluation" when View == "teacher" => "evaluation",
         "review" when View == "teacher" => "review",
         _ => "content"
     };

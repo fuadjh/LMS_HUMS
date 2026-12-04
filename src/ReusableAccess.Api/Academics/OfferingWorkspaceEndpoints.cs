@@ -25,6 +25,11 @@ internal static class OfferingWorkspaceEndpoints
             Send(s, new ExtendOfferingAssignmentCommand(id, assessment, body), ct)).WithName("lms.assignment.extend");
         r.MapGet("/teaching/assignment-queue", (ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentQueueQuery(), ct)).WithName("lms.assignment.queue");
+        r.MapGet("/offerings/{id:guid}/student-evaluation", (Guid id, int? page, ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetStudentEvaluationQuery(id, new(page ?? 1, LmsTablePage.DefaultSize)), ct);
+        }).WithName("lms.student.evaluation");
         var review = r.MapGroup("/offerings/{id:guid}/assignment-review");
         review.AddEndpointFilter(async (context, next) =>
         {

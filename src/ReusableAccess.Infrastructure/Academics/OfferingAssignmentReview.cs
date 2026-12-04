@@ -9,6 +9,58 @@ namespace ReusableAccess.Infrastructure.Academics;
 
 internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, LmsGrading grading) : IOfferingAssignmentReview
 {
+    public async Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, CancellationToken ct)
+    {
+        await Authorize(offeringId, ct);
+        var roster = from e in data.Read<Enrollment>()
+                     join study in data.Read<StudyRecord>() on e.StudyRecordId equals study.Id
+                     join user in data.Read<ApplicationUser>() on study.StudentId equals user.Id
+                     where e.OfferingId == offeringId && e.Status == EnrollmentStatus.Active
+                     select new { e.Id, Name = user.DisplayName, study.Number };
+        var (actual, size, total) = await AcademicPaging.Bounds(roster, page, ct);
+        var students = await roster.OrderBy(x => x.Name).ThenBy(x => x.Id)
+            .Skip((actual - 1) * size).Take(size).ToArrayAsync(ct);
+        if (students.Length == 0) return new([], total, actual, size);
+        var ids = students.Select(x => x.Id).ToArray();
+        var now = data.Now;
+        var assessments = data.Read<Assessment>().Where(a => a.OfferingId == offeringId && a.Active &&
+            a.QuizSpec == null && a.PublishedUtc != null && a.PublishedUtc <= now &&
+            (a.OpensUtc == null || a.OpensUtc <= now));
+        var tasks = await assessments.OrderBy(a => a.Title).ThenBy(a => a.Id).Select(a => new { a.Id, a.Title }).ToArrayAsync(ct);
+        var attempts = await (from s in data.Read<Submission>()
+                              join a in assessments on s.AssessmentId equals a.Id
+                              where ids.Contains(s.EnrollmentId)
+                              select new { s.EnrollmentId, s.AssessmentId, s.Attempt, s.Id,
+                                  Limit = s.ScoreLimit ?? a.MaxScore,
+                                  Score = data.Read<AssessmentGrade>().Where(g => g.SubmissionId == s.Id && g.Published)
+                                      .OrderByDescending(g => g.Revision).Select(g => (decimal?)g.Score).FirstOrDefault() })
+            .ToArrayAsync(ct);
+        var byTask = attempts.ToLookup(x => (x.EnrollmentId, x.AssessmentId));
+        var lessons = from l in data.Read<Lesson>()
+                      join c in data.Read<Chapter>() on l.ChapterId equals c.Id
+                      where c.OfferingId == offeringId && c.Active && !c.Retired && l.Active &&
+                            c.PublishedUtc != null && c.PublishedUtc <= now &&
+                            (c.VisibleFromUtc == null || c.VisibleFromUtc <= now) &&
+                            (l.VisibleFromUtc == null || l.VisibleFromUtc <= now)
+                      select l.Id;
+        var lessonCount = await lessons.CountAsync(ct);
+        var progress = await data.Read<LessonProgress>().Where(p => ids.Contains(p.EnrollmentId) &&
+            p.ClearedUtc == null && lessons.Contains(p.LessonId)).Select(p => new { p.EnrollmentId, p.LessonId })
+            .Distinct().ToArrayAsync(ct);
+        var byStudent = progress.ToLookup(p => p.EnrollmentId);
+        var result = students.Select(s => new StudentEvaluationRow(s.Name, s.Number,
+            lessonCount == 0 ? null : 20m * byStudent[s.Id].Count() / lessonCount,
+            tasks.Select(a =>
+            {
+                var group = byTask[(s.Id, a.Id)];
+                var attempt = group.Where(x => x.Score != null && x.Limit > 0).OrderByDescending(x => x.Attempt)
+                    .ThenByDescending(x => x.Id).FirstOrDefault();
+                return new EvaluationTask(a.Title, attempt?.Score is decimal score && attempt.Limit > 0
+                    ? Math.Clamp(score * 20m / attempt.Limit, 0m, 20m) : null, group.Any());
+            }).ToArray())).ToArray();
+        return new(result, total, actual, size);
+    }
+
     private const int HistorySize = 20;
 
     private sealed class WorkRow
