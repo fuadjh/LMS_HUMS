@@ -11,8 +11,11 @@ internal static class OfferingWorkspaceEndpoints
     {
         r.MapGet("/offerings/{id:guid}/assignments", (Guid id, string view, ISender s, CancellationToken ct) =>
             Send(s, new GetOfferingAssignmentsQuery(id, view), ct)).WithName("lms.assignment.list");
-        r.MapGet("/offerings/{id:guid}/assignments/{assessment:guid}", (Guid id, Guid assessment, string view, ISender s, CancellationToken ct) =>
-            Send(s, new GetOfferingAssignmentQuery(id, assessment, view), ct)).WithName("lms.assignment.detail");
+        r.MapGet("/offerings/{id:guid}/assignments/{assessment:guid}", (Guid id, Guid assessment, string view, ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetOfferingAssignmentQuery(id, assessment, view), ct);
+        }).WithName("lms.assignment.detail");
         r.MapPost("/offerings/{id:guid}/assignments", (Guid id, AssessmentEdit body, ISender s, CancellationToken ct) =>
             Send(s, new SaveOfferingAssignmentCommand(id, body), ct))
             .WithMetadata(new RequestSizeLimitAttribute(750_000)).WithName("lms.assignment.save");

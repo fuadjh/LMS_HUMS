@@ -634,5 +634,6 @@ internal static class AcademicModel
             b.HasOne<Media>().WithMany().HasForeignKey(x => x.MediaId).OnDelete(DeleteBehavior.NoAction);
         });
         OfferingWorkspaceModel.Configure(model);
+        UploadModel.Configure(model);
     }
 }

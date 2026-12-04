@@ -34,8 +34,8 @@ else
                     <h2 class="mt-2">@assignment.Title</h2>
                 </div>
                 <div class="lms-row">
-                    <MudButton OnClick="Back" Disabled="@Busy">همهٔ تکالیف درس</MudButton>
-                    <MudButton OnClick="Refresh" Disabled="@Busy">به‌روزرسانی</MudButton>
+                    <MudButton OnClick="Back" Disabled="@(Busy || _answerTransfer || _promptTransfer)">همهٔ تکالیف درس</MudButton>
+                    <MudButton OnClick="Refresh" Disabled="@(Busy || _answerTransfer || _promptTransfer)">به‌روزرسانی</MudButton>
                     @if (View == "teacher" && CanUseTemplates && assignment.CanRead &&
                          !assignment.Summary.IsQuiz && !string.IsNullOrWhiteSpace(assignment.Prompt))
                     {
@@ -44,7 +44,10 @@ else
                             ذخیره در بانک الگوی تکلیف
                         </MudButton>
                     }
-                    @if (assignment.CanEdit) { <MudButton Disabled="@Busy" OnClick="() => StartEditor(assignment)">ویرایش پیش‌نویس</MudButton> }
+                    @if (assignment.CanEdit)
+                    {
+                        <MudButton Disabled="@Busy" OnClick="() => StartEditor(assignment)">@(assignment.Summary.IsQuiz ? "ویرایش پیش‌نویس" : "ویرایش پیش‌نویس و پیوست‌ها")</MudButton>
+                    }
                     @if (assignment.CanPublish) { <MudButton Disabled="@Busy" Color="Color.Primary" OnClick="AskPublish">انتشار</MudButton> }
                     @if (assignment.CanExtend) { <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="StartExtension">تمدید مهلت</MudButton> }
                 </div>
@@ -61,6 +64,16 @@ else
             </dl>
             @if (!assignment.CanRead) { <p class="lms-muted">صورت ارزیابی در حال حاضر در دسترس نیست؛ سابقهٔ مجاز از موعد مستقل است.</p> }
             @if (assignment.Prompt is not null) { <p class="lms-plain">@assignment.Prompt</p> }
+            @if (assignment.CanRead && assignment.PromptFiles.Length > 0)
+            {
+                <h3 class="mt-3">پیوست‌های صورت تکلیف</h3>
+                <ul>
+                    @foreach (var file in assignment.PromptFiles)
+                    {
+                        <li @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")"><bdi>@file.Name</bdi> · @Size(file.Bytes)</a></li>
+                    }
+                </ul>
+            }
             @if (!string.IsNullOrWhiteSpace(assignment.Rubric))
             { <details><summary>معیار تصحیح</summary><p class="lms-plain">@assignment.Rubric</p></details> }
             @if (assignment.Extensions.Length != 0)
@@ -99,13 +112,17 @@ else
                 }
                 else
                 {
-                    <label>متن پاسخ<textarea @bind="_answer" @bind:after="FreshRequest" maxlength="32000" disabled="@Busy"></textarea></label>
-                    @if (_home?.Permissions.Contains(LmsPermissions.SubmissionUpload) == true && _files.Count < 8)
-                    { <LmsUpload @key="assignment.Id" TargetId="@assignment.Id" Purpose="MediaPurpose.Submission" Uploaded="FileReady" /> }
-                    @foreach (var file in _files)
-                    { <p @key="file.Id">@file.Name · @Size(file.Bytes) <MudButton Disabled="@Busy" OnClick="() => Remove(file)">جداکردن</MudButton></p> }
+                    <label>متن پاسخ<textarea @bind="_answer" @bind:after="FreshRequest" maxlength="32000" disabled="@(Busy || _confirm)"></textarea></label>
+                    @if (assignment.UploadQuota is not null || _files.Length > 0)
+                    {
+                        <p class="lms-muted">بارگذاری فایل به‌تنهایی پاسخ را تحویل نمی‌دهد؛ در پایان «ثبت تلاش تازه» را بزنید.</p>
+                        <LmsAssignmentAttachments @key="assignment.Id" TargetId="@assignment.Id" Purpose="MediaPurpose.Submission"
+                                                  Quota="@assignment.UploadQuota" Files="@_files" Disabled="@(Busy || _confirm)"
+                                                  FilesChanged="files => AnswerFiles(assignment.Id, files)"
+                                                  TransferChanged="active => AnswerTransfer(assignment.Id, active)" />
+                    }
                 }
-                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _answerTransfer || _confirm)" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
             </section>
         }
         @if (assignment.CanReadWork)
@@ -127,7 +144,7 @@ else
     </div>
 }
 
-<LmsDialog @bind-Visible="_editing" Title="@(_fromTemplate ? "ساخت تکلیف از الگو" : "پیش‌نویس ارزیابی مستقل")" Error="@Error" Busy="@Busy"
+<LmsDialog @bind-Visible="_editing" Title="@(_fromTemplate ? "ساخت تکلیف از الگو" : "پیش‌نویس ارزیابی مستقل")" Error="@Error" Busy="@(Busy || _promptTransfer)"
            OnSave="SaveEditor" SaveText="ذخیرهٔ پیش‌نویس" Lead="تاریخ‌ها فقط به این تکلیف تعلق دارند؛ پیش از انتشار برای دانشجو نمایش داده نمی‌شود.">
     @if (_fromTemplate)
     {
@@ -135,6 +152,7 @@ else
         @if (_templateRows.Length > 24) { <MudButton Disabled="@Busy" OnClick="TemplatesNext">صفحهٔ بعد الگوها</MudButton> }
         @if (_templatePage > 1) { <MudButton Disabled="@Busy" OnClick="TemplatesPrevious">صفحهٔ قبل الگوها</MudButton> }
         <a class="lms-file" href="/lms/assignment-templates">بانک مستقل الگوها</a>
+        <p class="lms-muted">پیوست‌ها از الگو منتقل نمی‌شوند. پس از ساخت پیش‌نویس می‌توانید فایل را به همین تکلیف اضافه کنید.</p>
     }
     else
     {
@@ -145,7 +163,7 @@ else
             <label>سقف پایه<input type="number" step="0.01" min="0.01" max="1000" @bind="_maxScore" /></label>
             <label>تعداد تلاش<input type="number" min="1" max="20" @bind="_maxAttempts" /></label>
         </div>
-        <label class="lms-inline"><input type="checkbox" @bind="_isQuiz" /> آزمون چهارگزینه‌ای</label>
+        <label class="lms-inline"><input type="checkbox" @bind="_isQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label>
         @if (_isQuiz)
         {
             @foreach (var question in _questions)
@@ -159,7 +177,21 @@ else
                 </article>
             }
             <MudButton OnClick="AddQuestion" Disabled="@(Busy || _questions.Count >= 30)">سؤال تازه</MudButton>
+            @if (_promptFiles.Length > 0)
+            { <p class="lms-muted">برای تبدیل به آزمون، ابتدا گزینهٔ آزمون را بردارید و پیوست‌ها را جدا کنید.</p> }
         }
+        else if (_editId is { } editId && _detail is { } editable && editable.Id == editId)
+        {
+            <h3>پیوست‌های صورت تکلیف</h3>
+            <p class="lms-muted">برای اتصال فایل‌های بارگذاری‌شده یا اعمال جداسازی، دکمهٔ «ذخیرهٔ پیش‌نویس» را بزنید.</p>
+            @if (editable.UploadQuota is null)
+            { <p class="lms-muted">برای این پیش‌نویس در حال حاضر افزودن فایل تازه مجاز نیست.</p> }
+            <LmsAssignmentAttachments @key="editId" TargetId="@editId" Purpose="MediaPurpose.AssignmentPrompt" Quota="@editable.UploadQuota"
+                                      Files="@_promptFiles" SavedFiles="@editable.PromptFiles" Disabled="@Busy"
+                                      FilesChanged="files => PromptFiles(editId, files)" TransferChanged="active => PromptTransfer(editId, active)" />
+        }
+        else
+        { <p class="lms-muted">برای افزودن فایل صورت تکلیف ابتدا پیش‌نویس را ذخیره کنید؛ سپس «ویرایش پیش‌نویس و پیوست‌ها» را بزنید.</p> }
     }
     <div class="lms-grid">
         <PersianDateField Label="آغاز پذیرش (اختیاری)" @bind-Value="_opens" PreferredTime="@(new TimeOnly(8, 0))" Disabled="@Busy" />
@@ -215,7 +247,6 @@ else
     private AssessmentRow? _detail;
     private AttemptRow[] _work = [];
     private AttemptRow? _picked;
-    private LmsHome? _home;
     private AssignmentTemplateRow[] _templateRows = [];
     private int _templatePage = 1;
     private CatalogRow[] TemplateChoices => _templateRows.Take(24).Select(t => new CatalogRow(t.Id, $"{t.Title} · نسخه {Fa(t.Number)}")).ToArray();
@@ -227,7 +258,8 @@ else
     private decimal _maxScore, _penalty, _score;
     private int[] _answers = [];
     private Guid _requestId;
-    private readonly List<FileRow> _files = [];
+    private FileRow[] _files = [], _promptFiles = [];
+    private bool _answerTransfer, _promptTransfer;
     private Func<Task>? _confirmed;
     private sealed class QuestionEdit(string prompt, string[] choices, int correct)
     {
@@ -253,7 +285,7 @@ else
     {
         _detail = null;
         _editing = _extending = _confirm = _attemptOpen = false;
-        if (View == "student") _home = await Get<LmsHome>("me");
+        _answerTransfer = _promptTransfer = false;
         await Load();
         if (InitialAssignmentId is { } id) await LoadDetail(id, true);
     });
@@ -270,7 +302,7 @@ else
         _work = work;
         if (reset || _answers.Length != (candidate.Quiz?.Length ?? 0))
         {
-            _answer = ""; _files.Clear();
+            _answer = ""; _files = [];
             _answers = Enumerable.Repeat(-1, candidate.Quiz?.Length ?? 0).ToArray();
             FreshRequest();
         }
@@ -278,6 +310,7 @@ else
     private void StartEditor(AssessmentRow? a = null)
     {
         _fromTemplate = false; _editId = a?.Id; _revision = a?.Revision; _chosenTemplate = null;
+        _promptFiles = a?.PromptFiles ?? []; _promptTransfer = false;
         _title = a?.Title ?? ""; _prompt = a?.Prompt ?? ""; _rubric = a?.Rubric ?? "";
         _opens = DateInput(a?.Summary.OpensUtc); _due = DateInput(a?.Summary.DueUtc);
         _maxAttempts = a?.MaxAttempts ?? 1; _maxScore = a?.MaxScore ?? 20;
@@ -299,14 +332,18 @@ else
         _templateRows = await Get<AssignmentTemplateRow[]>($"assignment-templates?page={page}");
         _templatePage = page; _chosenTemplate = null;
     }
-    private Task SaveEditor() => Run(async () =>
+    private Task SaveEditor() => _promptTransfer ? Task.CompletedTask : Run(async () =>
     {
         if (_fromTemplate && !_chosenTemplate.HasValue) throw new ArgumentException("نسخهٔ الگو را انتخاب کنید.");
+        if (_isQuiz && _promptFiles.Length != 0) throw new ArgumentException("پیش از تبدیل تکلیف به آزمون، پیوست‌ها را جدا کنید.");
         if (_isQuiz && _questions.Count == 0) throw new ArgumentException("برای آزمون دست‌کم یک سؤال ثبت کنید.");
         var quiz = _isQuiz ? _questions.Select(q => new QuizQuestionRow(q.Prompt, q.Choices, q.Correct)).ToArray() : null;
         var due = AvailabilityDate(_due, true) ?? throw new ArgumentException("پایان مهلت اصلی را وارد کنید.");
         var id = await Post<Guid>(Root, new AssessmentEdit(_editId, _revision, _title, _prompt, _rubric,
-            AvailabilityDate(_opens), due, _maxAttempts, _maxScore, quiz, _chosenTemplate, _active));
+            AvailabilityDate(_opens), due, _maxAttempts, _maxScore, quiz, _chosenTemplate, _active)
+        {
+            PromptFileIds = _editId.HasValue ? _promptFiles.Select(f => f.Id).ToArray() : null
+        });
         _editing = false; await Load(); await LoadDetail(id, true);
     }, "پیش‌نویس مستقل ثبت شد.");
     private void AskPublish()
@@ -332,19 +369,30 @@ else
         _extending = false; await Load(); await LoadDetail(a.Id, false);
     }, "مهلت تمدید شد؛ سوابق قبلی تغییر نکردند.");
     private void FreshRequest() => _requestId = Guid.NewGuid();
-    private Task FileReady(FileRow file)
+    private void AnswerFiles(Guid id, FileRow[] files)
     {
-        if (_files.Count < 8 && !_files.Any(f => f.Id == file.Id)) { _files.Add(file); FreshRequest(); }
-        return Task.CompletedTask;
+        if (_detail?.Id == id && View == "student") { _files = files; FreshRequest(); }
     }
-    private void Remove(FileRow file) { _files.Remove(file); FreshRequest(); }
+    private void AnswerTransfer(Guid id, bool active)
+    {
+        if (_detail?.Id == id && View == "student") _answerTransfer = active;
+    }
+    private void PromptFiles(Guid id, FileRow[] files)
+    {
+        if (_editing && _editId == id) _promptFiles = files;
+    }
+    private void PromptTransfer(Guid id, bool active)
+    {
+        if (_editing && _editId == id) _promptTransfer = active;
+    }
     private void AskSubmit()
     {
-        if (_detail is not { CanSubmit: true } a) return;
+        if (_answerTransfer || _detail is not { CanSubmit: true } a) return;
+        var input = new AttemptInput(a.Summary.IsQuiz ? null : _answer,
+            _files.Select(f => f.Id).ToArray(), a.Summary.IsQuiz ? _answers.ToArray() : null, _requestId);
         Ask("ثبت پاسخ", "زمان و سقف این ارسال در سرور ثبت می‌شود؛ پاسخ‌های قبلی تغییر نمی‌کنند.", async () =>
         {
-            _ = await Post<Guid>($"assessments/{a.Id:D}/work", new AttemptInput(a.Summary.IsQuiz ? null : _answer,
-                _files.Select(f => f.Id).ToArray(), a.Summary.IsQuiz ? _answers : null, _requestId));
+            _ = await Post<Guid>($"assessments/{a.Id:D}/work", input);
             await LoadDetail(a.Id, true);
             Snack.Add("رسید پاسخ ثبت شد.", Severity.Success);
         });

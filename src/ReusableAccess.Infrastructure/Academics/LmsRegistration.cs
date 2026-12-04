@@ -55,6 +55,9 @@ public static class LmsRegistration
         services.AddScoped<LearningValidation>();
         services.AddScoped<ILearningQueries, LearningQueries>();
         services.AddScoped<ILearningCommands, LearningCommands>();
+        services.AddScoped<LmsUploadPolicies>();
+        services.AddScoped<ILmsUploadPolicies>(p => p.GetRequiredService<LmsUploadPolicies>());
+        services.AddScoped<LmsPrivateStorage>();
         services.AddScoped<LmsFiles>();
         services.AddScoped<ILmsFileTransport>(p => p.GetRequiredService<LmsFiles>());
         services.AddScoped<LmsSms>();

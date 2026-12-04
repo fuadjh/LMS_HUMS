@@ -3,8 +3,6 @@ using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using ReusableAccess.Application.Academics;
 using ReusableAccess.Application.Errors;
 using ReusableAccess.Contracts;
@@ -14,49 +12,20 @@ using ReusableAccess.Domain.Identity;
 namespace ReusableAccess.Infrastructure.Academics;
 
 internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments enrollments, LmsGrading grading,
-    IConfiguration config, IHostEnvironment environment, IHttpContextAccessor http) : ILmsFileTransport
+    LmsUploadPolicies policies, LmsPrivateStorage storage, IHttpContextAccessor http) : ILmsFileTransport
 {
-    private string Root
-    {
-        get
-        {
-            var set = config["Lms:PrivateFilesPath"];
-            if (string.IsNullOrWhiteSpace(set) && !environment.IsDevelopment()) throw new UseCaseException(503, "محل خصوصی فایل پیکربندی نشده است.");
-            if (!string.IsNullOrWhiteSpace(set) && !Path.IsPathFullyQualified(set)) throw new UseCaseException(503, "مسیر خصوصی باید مطلق باشد.");
-            var path = Path.GetFullPath(string.IsNullOrWhiteSpace(set) ? Path.Combine(environment.ContentRootPath, "App_Data", "Lms") : set);
-            var web = Path.Combine(environment.ContentRootPath, "wwwroot");
-            var relative = Path.GetRelativePath(web, path);
-            if (relative == "." || (!Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
-                throw new UseCaseException(503, "مخزن فایل باید خارج از پوشه عمومی باشد.");
-            return path;
-        }
-    }
-    private string FilePath(Guid id) => Path.Combine(Root, id.ToString("N") + ".blob");
-    private string TempPath(Guid id) => Path.Combine(Root, id.ToString("N") + ".part");
-    internal bool Exists(Guid id)
-    {
-        try { return File.Exists(FilePath(id)); }
-        catch (UseCaseException) { return false; }
-    }
+    internal bool Exists(Guid id) => storage.Exists(id);
     internal Stream Open(Media m)
     {
-        var path = FilePath(m.Id);
+        var path = storage.FilePath(m.Id);
         if (!File.Exists(path)) throw LmsError.Missing();
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
     }
-    internal static long Limit(MediaPurpose purpose) => purpose switch
-    {
-        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => UploadLimits.RosterBytes,
-        MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
-        MediaPurpose.CurriculumFile => UploadLimits.CurriculumFileBytes,
-        MediaPurpose.CurriculumCover => UploadLimits.CurriculumCoverBytes,
-        _ => UploadLimits.FileBytes
-    };
     internal static bool Allowed(MediaPurpose purpose, string ext) => purpose switch
     {
         MediaPurpose.InstructorAvatar or MediaPurpose.StudentAvatar or MediaPurpose.TemplateCover => ext is ".jpg" or ".jpeg" or ".png",
         MediaPurpose.LessonMaterial or MediaPurpose.TemplateMaterial => ext is ".mp4" or ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".xlsx",
-        MediaPurpose.Submission => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
+        MediaPurpose.Submission or MediaPurpose.AssignmentPrompt => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
         MediaPurpose.CurriculumCover => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
         MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ext == ".xlsx", _ => false
@@ -72,6 +41,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         var actorId = access.ActorId;
         if (await data.Read<UploadAttempt>().CountAsync(x => x.ActorId == actorId && x.CreatedUtc >= cutoff, ct) >= 80)
             throw new UseCaseException(429, "تعداد تلاش‌های ارسال در ساعت بیش از حد مجاز است.");
+        var limit = await policies.Limit(input.Purpose, ct);
         var c = http.HttpContext;
         var attempt = new UploadAttempt { ActorId = access.ActorId, TargetId = input.TargetId, Purpose = input.Purpose, Name = name, Extension = ext,
             ReportedBytes = input.Bytes, CreatedUtc = now, UpdatedUtc = now, State = UploadState.Pending,
@@ -79,9 +49,9 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         try
         {
             await Authorize(input.Purpose, input.TargetId, ct);
-            if (input.Bytes <= 0 || input.Bytes > Limit(input.Purpose)) { attempt.State = UploadState.Rejected; attempt.Code = "reported-size"; }
+            if (input.Bytes <= 0 || input.Bytes > limit) { attempt.State = UploadState.Rejected; attempt.Code = "reported-size"; }
             else if (!Allowed(input.Purpose, ext)) { attempt.State = UploadState.Rejected; attempt.Code = "file-type"; }
-            else _ = Root;
+            else _ = storage.Root;
         }
         catch (UseCaseException e)
         {
@@ -89,7 +59,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             attempt.Code = e.StatusCode switch { 401 or 403 or 404 => "access", 409 => "state", 503 => "storage-unconfigured", _ => "invalid" };
         }
         data.Db.Add(attempt);
-        return await data.Finish(tx, new UploadTicket(attempt.Id, attempt.State, attempt.Code, Limit(input.Purpose)), attempt.Id, ct);
+        return await data.Finish(tx, new UploadTicket(attempt.Id, attempt.State, attempt.Code, limit), attempt.Id, ct);
     }
 
     private async Task Authorize(MediaPurpose purpose, Guid targetId, CancellationToken ct)
@@ -132,6 +102,21 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 LmsData.Open(info.Term, data.Now);
                 if (!info.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
                 break;
+            case MediaPurpose.AssignmentPrompt:
+                var assignment = await grading.Find(targetId, ct);
+                await access.AsTeaching(assignment.Offering, LmsPermissions.Teach, ct);
+                await access.AsTeaching(assignment.Offering, LmsPermissions.Content, ct);
+                await access.AsTeaching(assignment.Offering, LmsPermissions.LessonUpload, ct);
+                LmsData.Open(assignment.Offering.Term, data.Now);
+                if (!assignment.Offering.Offering.Active || !assignment.Assessment.Active || assignment.Assessment.PublishedUtc is not null ||
+                    assignment.Assessment.QuizSpec is not null || await data.Read<Submission>().AnyAsync(x => x.AssessmentId == targetId, ct))
+                    throw LmsError.Conflict("فقط پیش‌نویس فعالِ تکلیف متنی، پیش از انتشار، پیوست صورت تکلیف می‌پذیرد.");
+                var stagingSince = data.Now.AddDays(-1);
+                if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId &&
+                    x.Purpose == MediaPurpose.AssignmentPrompt && x.CreatedUtc >= stagingSince &&
+                    !data.Read<AssignmentPromptFile>().Any(link => link.MediaId == x.Id), ct) >= 16)
+                    throw LmsError.Conflict("سقف فایل‌های موقت صورت تکلیف تکمیل شده است؛ فایل‌های استفاده‌نشده را کنار بگذارید.");
+                break;
             case MediaPurpose.Submission:
                 var i = await grading.Find(targetId, ct);
                 if (i.Assessment.QuizSpec is not null) throw LmsError.Invalid("آزمون پاسخ گزینه‌ای دارد و پیوست نمی‌پذیرد.");
@@ -139,7 +124,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 await access.AsStudent(LmsPermissions.Submit, ct);
                 var cutoff = data.Now.AddHours(-8);
                 if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == MediaPurpose.Submission && x.CreatedUtc >= cutoff &&
-                        !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id), ct) >= 8)
+                        !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id), ct) >= UploadLimits.AttachmentMaxFiles)
                     throw LmsError.Conflict("حداکثر ۸ فایل انتخاب‌شده و ثبت‌نشده؛ ابتدا تلاش را ثبت کنید.");
                 break;
             case MediaPurpose.OfferingRosterExcel:
@@ -185,16 +170,22 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         var errorCode = "transfer-error";
         try
         {
-            if (contentLength is { } len && (len <= 0 || len > Limit(attempt.Purpose) || len != attempt.ReportedBytes))
+            var limit = await policies.Limit(attempt.Purpose, ct);
+            if (attempt.ReportedBytes <= 0 || attempt.ReportedBytes > limit)
+            {
+                errorCode = "current-limit";
+                throw new UseCaseException(413, "فایل از سقف فعلی بارگذاری بزرگ‌تر است.");
+            }
+            if (contentLength is { } len && len != attempt.ReportedBytes)
             {
                 errorCode = "length-header";
-                throw new UseCaseException(413, "حجم بدنه با سقف یا حجم اعلامی سازگار نیست.");
+                throw new UseCaseException(413, "حجم بدنه با حجم اعلامی سازگار نیست.");
             }
             errorCode = "access-or-state";
             await Authorize(attempt.Purpose, attempt.TargetId, ct);
             errorCode = "storage-error";
-            Directory.CreateDirectory(Root);
-            temp = TempPath(trackingId);
+            Directory.CreateDirectory(storage.Root);
+            temp = storage.TempPath(trackingId);
             var buffer = ArrayPool<byte>.Shared.Rent(65536);
             try
             {
@@ -205,7 +196,11 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                     var n = await source.ReadAsync(buffer.AsMemory(0, 65536), ct);
                     if (n == 0) break;
                     received += n;
-                    if (received > Limit(attempt.Purpose)) { errorCode = "received-size"; throw new UseCaseException(413, "فایل بیش از حد مجاز دریافت شد."); }
+                    if (received > attempt.ReportedBytes || received > limit)
+                    {
+                        errorCode = "received-size";
+                        throw new UseCaseException(413, "حجم واقعی فایل بیش از حجم اعلامی یا سقف است.");
+                    }
                     errorCode = "storage-error";
                     await f.WriteAsync(buffer.AsMemory(0, n), ct);
                 }
@@ -225,7 +220,12 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             data.Db.ChangeTracker.Clear();
             await using var tx = await data.Transaction(ct);
             await access.Reload(ct);
+            errorCode = "access-or-state";
             await Authorize(attempt.Purpose, attempt.TargetId, ct);
+            errorCode = "current-limit";
+            if (received > await policies.Limit(attempt.Purpose, ct))
+                throw new UseCaseException(413, "سقف بارگذاری در زمان انتقال تغییر کرده است.");
+            errorCode = "commit-unconfirmed";
             var tracking = await data.Find<UploadAttempt>(trackingId, ct);
             if (tracking.State != UploadState.Receiving) throw LmsError.Conflict("این تلاش دیگر فعال نیست.");
             var media = new Media { Id = attempt.Id, Name = attempt.Name, Extension = attempt.Extension, Bytes = received,
@@ -244,21 +244,26 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             }
             tracking.UpdatedUtc = data.Now; tracking.State = UploadState.Stored; tracking.ReceivedBytes = received; tracking.Code = null;
             // Move once before committing DB references; an ambiguous crash can leave an orphan, not a false success.
-            File.Move(temp, FilePath(media.Id)); temp = null;
+            File.Move(temp, storage.FilePath(media.Id)); temp = null;
             return await data.Finish(tx, new FileRow(media.Id, media.Name, media.Bytes, media.Extension), media.Id, ct);
         }
         catch (Exception e) when (e is UseCaseException or IOException or UnauthorizedAccessException or OperationCanceledException or DbUpdateException)
         {
             var state = e switch
             {
+                BadHttpRequestException { StatusCode: 413 } => UploadState.Rejected,
                 OperationCanceledException => UploadState.Interrupted,
                 IOException when errorCode == "transfer-error" => UploadState.Interrupted,
                 UseCaseException => UploadState.Rejected,
                 _ => UploadState.Incomplete
             };
             if (temp is not null) TryDelete(temp);
-            await Fail(trackingId, state, e is OperationCanceledException ? "interrupted" : errorCode, received);
+            var reason = e is OperationCanceledException ? "interrupted" :
+                e is BadHttpRequestException { StatusCode: 413 } ? "received-size" : errorCode;
+            await Fail(trackingId, state, reason, received);
             if (e is UseCaseException) throw;
+            if (e is BadHttpRequestException { StatusCode: 413 })
+                throw new UseCaseException(413, "بدنه از سقف انتقال میزبان بزرگ‌تر است.");
             if (e is OperationCanceledException && ct.IsCancellationRequested) throw;
             throw new UseCaseException(503, "ذخیرهٔ فایل تأیید نشده است؛ وضعیت را با کد پیگیری بررسی کنید.");
         }
@@ -277,6 +282,31 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         catch (Exception) { /* the maintenance job expires an unresolved attempt; no claimed proxy rejection */ }
     }
 
+    public async Task<bool> DiscardStagedAsync(Guid id, CancellationToken ct)
+    {
+        await using (var tx = await data.Transaction(ct))
+        {
+            await access.Load(ct);
+            var actor = access.ActorId;
+            var log = await data.Db.Set<UploadAttempt>().SingleOrDefaultAsync(x => x.Id == id && x.ActorId == actor &&
+                (x.Purpose == MediaPurpose.AssignmentPrompt || x.Purpose == MediaPurpose.Submission), ct);
+            if (log is null) throw LmsError.Missing();
+            if (log.State == UploadState.Discarded) return true;
+            var media = await data.Db.Set<Media>().SingleOrDefaultAsync(x => x.Id == id && x.OwnerId == actor && x.Purpose == log.Purpose, ct);
+            if (media is null || log.State != UploadState.Stored) throw LmsError.Missing();
+            if (await data.Read<AssignmentPromptFile>().AnyAsync(x => x.MediaId == id, ct) ||
+                await data.Read<SubmissionFile>().AnyAsync(x => x.MediaId == id, ct))
+                throw LmsError.Conflict("فایل ثبت‌شده را نمی‌توان از مسیر حذف فایل موقت جدا کرد.");
+            data.Db.Remove(media);
+            log.State = UploadState.Discarded;
+            log.Code = "discarded";
+            log.UpdatedUtc = data.Now;
+            await data.Finish(tx, true, id, ct);
+        }
+        CleanStaged(id);
+        return true;
+    }
+
     public async Task<LmsDownload> DownloadAsync(Guid id, CancellationToken ct)
     {
         await access.Load(ct);
@@ -289,12 +319,28 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             case MediaPurpose.InstructorAvatar when m.OwnerId == user: await access.AsTeacher(LmsPermissions.OwnAvatar, ct); break;
             case MediaPurpose.OfferingRosterExcel:
                 throw LmsError.Missing(); // Staged personal identifiers are never served by the download route.
+            case MediaPurpose.AssignmentPrompt:
+            {
+                var info = await grading.Find(m.TargetId, ct);
+                if (info.Assessment.QuizSpec is not null || !await data.Read<AssignmentPromptFile>()
+                    .AnyAsync(x => x.MediaId == id && x.AssessmentId == m.TargetId, ct)) throw LmsError.Missing();
+                if (access.HasTeacher(LmsPermissions.Teach) && (info.Offering.Offering.LeadId == user ||
+                    await access.CoAssignment(info.Assessment.OfferingId, ct) is not null)) break;
+                var now = data.Now;
+                if (!access.HasStudent(LmsPermissions.Learn) || !AssignmentPolicies.Readable(now, info.Assessment) ||
+                    !LmsAccess.CanReadActivities(info.Offering, await access.OwnEnrollment(info.Assessment.OfferingId, ct),
+                        await access.ActiveStudy(ct), now)) throw LmsError.Missing();
+                break;
+            }
             case MediaPurpose.Submission:
             {
-                var links = await (from sf in data.Read<SubmissionFile>() join a in data.Read<Submission>() on sf.SubmissionId equals a.Id
-                                   join e in data.Read<Enrollment>() on a.EnrollmentId equals e.Id
+                var links = await (from sf in data.Read<SubmissionFile>() join s in data.Read<Submission>() on sf.SubmissionId equals s.Id
+                                   join assessment in data.Read<Assessment>() on s.AssessmentId equals assessment.Id
+                                   join e in data.Read<Enrollment>() on s.EnrollmentId equals e.Id
                                    join r in data.Read<StudyRecord>() on e.StudyRecordId equals r.Id
-                                   where sf.MediaId == id select new { r.StudentId, e.OfferingId }).ToArrayAsync(ct);
+                                   where sf.MediaId == id && s.AssessmentId == m.TargetId && r.StudentId == m.OwnerId &&
+                                         assessment.OfferingId == e.OfferingId
+                                   select new { r.StudentId, e.OfferingId }).ToArrayAsync(ct);
                 if (links.Any(x => x.StudentId == user) && access.HasStudent(LmsPermissions.Learn)) break;
                 if (links.Length != 1) throw LmsError.Missing();
                 await grading.GradeRead(await access.Offering(links[0].OfferingId, ct), ct);
@@ -340,7 +386,10 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             }
             default: throw LmsError.Missing();
         }
-        return new(Open(m), Mime(m.Extension), m.Name, m.CreatedUtc);
+        return new(Open(m), Mime(m.Extension), m.Name, m.CreatedUtc)
+        {
+            ForceAttachment = m.Purpose is MediaPurpose.AssignmentPrompt or MediaPurpose.Submission
+        };
     }
     private static string Mime(string ext) => ext switch
     {
@@ -404,7 +453,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             !z.Entries.Any(x => x.FullName.Contains("vbaProject", StringComparison.OrdinalIgnoreCase) ||
                 x.FullName.Contains("activeX", StringComparison.OrdinalIgnoreCase) || x.FullName.Contains("../", StringComparison.Ordinal));
     }
-    internal void CleanStaged(Guid id) { try { TryDelete(FilePath(id)); } catch (UseCaseException) { } }
-    internal void CleanTemp(Guid id) { try { TryDelete(TempPath(id)); } catch (UseCaseException) { } }
+    internal void CleanStaged(Guid id) { try { TryDelete(storage.FilePath(id)); } catch (UseCaseException) { } }
+    internal void CleanTemp(Guid id) { try { TryDelete(storage.TempPath(id)); } catch (UseCaseException) { } }
     private static void TryDelete(string file) { try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 }

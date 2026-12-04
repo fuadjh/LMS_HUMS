@@ -61,6 +61,7 @@ public abstract class LmsPage : ComponentBase
     protected static string UploadStateLabel(UploadState s) => s switch
     {
         UploadState.Stored => "ذخیره شد", UploadState.Pending => "در انتظار بدنه", UploadState.Receiving => "دریافت در جریان",
-        UploadState.Interrupted => "انتقال قطع شد", UploadState.Rejected => "رد شد", _ => "تکمیل تأیید نشد"
+        UploadState.Interrupted => "انتقال قطع شد", UploadState.Rejected => "رد شد",
+        UploadState.Discarded => "فایل موقت کنار گذاشته شد", _ => "تکمیل تأیید نشد"
     };
 }

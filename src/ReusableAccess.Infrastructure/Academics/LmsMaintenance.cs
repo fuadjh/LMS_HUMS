@@ -123,6 +123,7 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         {
             var unused = data.Db.Set<Media>().Where(m => m.CreatedUtc < oldest && (m.Purpose == MediaPurpose.RosterExcel || m.Purpose == MediaPurpose.OfferingRosterExcel ||
                 m.Purpose == MediaPurpose.Submission && !data.Read<SubmissionFile>().Any(f => f.MediaId == m.Id) ||
+                m.Purpose == MediaPurpose.AssignmentPrompt && !data.Read<AssignmentPromptFile>().Any(f => f.MediaId == m.Id) ||
                 (m.Purpose == MediaPurpose.CurriculumFile || m.Purpose == MediaPurpose.CurriculumCover) &&
                 !data.Read<LearningMaterial>().Any(r => r.MediaId == m.Id || r.CoverId == m.Id) &&
                 !data.Read<TemplateVersionMedia>().Any(r => r.MediaId == m.Id)));

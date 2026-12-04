@@ -14,11 +14,18 @@ public sealed record AssessmentRow(AssignmentSummary Summary, string? Prompt, st
     public string Title => Summary.Title;
     public decimal MaxScore => Summary.MaxScore;
     public int MaxAttempts => Summary.MaxAttempts;
+    public FileRow[] PromptFiles { get; init; } = [];
+    // The quota is present only for the permitted upload action in this view.
+    public AttachmentQuota? UploadQuota { get; init; }
 }
 public sealed record AssignmentExtensionRow(DateTimeOffset DeadlineUtc, decimal Penalty, DateTimeOffset RecordedUtc);
 public sealed record AssessmentEdit(Guid? Id, Guid? ExpectedRevision, string? Title, string? Prompt, string? Rubric,
     DateTimeOffset? OpensUtc, DateTimeOffset DueUtc, int MaxAttempts = 1, decimal MaxScore = 20,
-    QuizQuestionRow[]? Quiz = null, Guid? TemplateVersionId = null, bool Active = true);
+    QuizQuestionRow[]? Quiz = null, Guid? TemplateVersionId = null, bool Active = true)
+{
+    // Omitted/null leaves existing links alone; an empty array removes them from a draft explicitly.
+    public Guid[]? PromptFileIds { get; init; }
+}
 public sealed record PublishAssessmentInput(Guid Revision);
 public sealed record ExtendAssignmentInput(Guid Revision, DateTimeOffset DeadlineUtc, decimal Penalty);
 public sealed record AssignmentTemplateInput(Guid? PreviousVersionId, string Title, string Prompt, string? Rubric,

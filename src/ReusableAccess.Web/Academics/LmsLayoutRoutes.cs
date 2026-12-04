@@ -12,7 +12,7 @@ internal static class LmsLayoutRoutes
         if (type == typeof(LmsDashboard)) return Mode(Value(values, "Mode"));
         if (type == typeof(LmsOffering) || type == typeof(LmsOfferingList) || type == typeof(LmsCalendarPage) || type == typeof(LmsStudy))
             return Mode(Value(values, "View"));
-        if (type == typeof(LmsAdminCatalog) || type == typeof(LmsAdminCourses) || type == typeof(LmsAdminTeachers) || type == typeof(LmsAdminStudents) || type == typeof(LmsAdminRoles) || type == typeof(LmsAdminPeople) || type == typeof(LmsAdminGrants) || type == typeof(LmsOperationsPage))
+        if (type == typeof(LmsAdminCatalog) || type == typeof(LmsAdminCourses) || type == typeof(LmsAdminTeachers) || type == typeof(LmsAdminStudents) || type == typeof(LmsAdminRoles) || type == typeof(LmsAdminPeople) || type == typeof(LmsAdminGrants) || type == typeof(LmsOperationsPage) || type == typeof(LmsUploadSettings))
             return typeof(LmsAdminLayout);
         return type == typeof(LmsChat) || type == typeof(LmsTranscript) ? typeof(LmsStudentLayout) : typeof(LmsInstructorLayout);
     }

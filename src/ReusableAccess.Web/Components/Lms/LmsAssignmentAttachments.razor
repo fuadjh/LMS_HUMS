@@ -1,0 +1,66 @@
+@inject ConsoleApi Api
+@inject ISnackbar Snack
+
+<div class="mt-3">
+    @if (Quota is { } quota)
+    {
+        <p class="lms-muted">@LmsPage.Fa(Files.Length) از @LmsPage.Fa(quota.MaxFiles) فایل · @LmsPage.Size(Total) از @LmsPage.Size(quota.MaxTotalBytes) · سقف هر فایل: @LmsPage.Size(quota.MaxFileBytes)</p>
+        <LmsUpload TargetId="@TargetId" Purpose="@Purpose" MaxFileBytes="@Remaining(quota)"
+                   Disabled="@(Disabled || _changing || Files.Length >= quota.MaxFiles || Remaining(quota) <= 0)"
+                   Uploaded="Add" TransferChanged="Transfer" />
+    }
+    @foreach (var file in Files)
+    {
+        <div class="lms-row" @key="file.Id">
+            @if (IsSaved(file.Id))
+            { <a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")"><bdi>@file.Name</bdi></a> }
+            else
+            { <bdi>@file.Name</bdi> }
+            <span class="lms-muted">@LmsPage.Size(file.Bytes)</span>
+            <MudButton ButtonType="ButtonType.Button" Disabled="@(Disabled || _changing || _transferring)" OnClick="() => Remove(file)">جداکردن</MudButton>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid TargetId { get; set; }
+    [Parameter, EditorRequired] public MediaPurpose Purpose { get; set; }
+    [Parameter] public AttachmentQuota? Quota { get; set; }
+    [Parameter] public FileRow[] Files { get; set; } = [];
+    [Parameter] public FileRow[] SavedFiles { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<FileRow[]> FilesChanged { get; set; }
+    [Parameter] public EventCallback<bool> TransferChanged { get; set; }
+
+    private bool _changing, _transferring;
+    private long Total => Files.Sum(f => f.Bytes);
+    private long Remaining(AttachmentQuota quota) => Math.Max(0, Math.Min(quota.MaxFileBytes, quota.MaxTotalBytes - Total));
+    private bool IsSaved(Guid id) => SavedFiles.Any(f => f.Id == id);
+
+    private Task Transfer(bool active)
+    {
+        _transferring = active;
+        return TransferChanged.InvokeAsync(active);
+    }
+
+    private Task Add(FileRow file) => Files.Any(f => f.Id == file.Id)
+        ? Task.CompletedTask : FilesChanged.InvokeAsync([.. Files, file]);
+
+    private async Task Remove(FileRow file)
+    {
+        if (Disabled || _changing || _transferring) return;
+        _changing = true;
+        try
+        {
+            await TransferChanged.InvokeAsync(true);
+            if (!IsSaved(file.Id))
+            {
+                try { _ = await Api.PostAsync<bool>($"api/lms/uploads/{file.Id:D}/discard", new { }); }
+                catch (ConsoleApiException e) when (e.StatusCode == 404) { /* Already expired; remove it from this selection. */ }
+            }
+            await FilesChanged.InvokeAsync(Files.Where(f => f.Id != file.Id).ToArray());
+        }
+        catch (ConsoleApiException e) { Snack.Add(e.Message, Severity.Error); }
+        finally { _changing = false; await TransferChanged.InvokeAsync(false); }
+    }
+}

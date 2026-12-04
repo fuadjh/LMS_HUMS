@@ -1,0 +1,109 @@
+@page "/lms/admin/settings/uploads"
+@attribute [Authorize(Policy = "ConsoleAdmin")]
+@inherits LmsPage
+@inject IConfiguration Configuration
+
+<PageTitle>تنظیمات بارگذاری LMS</PageTitle>
+<div class="lms lms-admin">
+    <header class="lms-head">
+        <h1>تنظیمات بارگذاری</h1>
+        <p>ویژهٔ مدیر کل · سقف‌های تازه، دسترسی مجاز به فایل‌های قبلی را تغییر نمی‌دهند.</p>
+    </header>
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (_form is { } form && _policy is { } policy)
+    {
+        <EditForm Model="@form" OnValidSubmit="Save" FormName="lms-upload-policy">
+            <section class="lms-card">
+                <p class="lms-muted">همهٔ اندازه‌ها بر حسب مِبی‌بایت‌اند (هر MiB = ۱٬۰۴۸٬۵۷۶ بایت). سقف انتقال اعلام‌شدهٔ میزبان برای هر فایل: @Fa(MiB(policy.TransportBytes).ToString("0.##", CultureInfo.InvariantCulture)) MiB.</p>
+                <fieldset>
+                    <legend>محتوای آموزشی</legend>
+                    <label>سقف هر فایل محتوا (MiB)
+                        <InputNumber @bind-Value="form.Content" min="1" max="@InputCap(policy.TransportBytes)" step="any" dir="ltr" disabled="@Busy" />
+                    </label>
+                    <p class="lms-muted">شامل فایل اصلی محتوا، فایل درسک و فایل بانک الگوست. سقف کاور و اکسل همچنان جداست.</p>
+                </fieldset>
+                @QuotaEditor("پیوست صورت تکلیف استاد", form.Prompt, policy.TransportBytes)
+                @QuotaEditor("پیوست پاسخ دانشجو، برای هر تلاش", form.Submission, policy.TransportBytes)
+                <p class="lms-muted">نوع فایل‌های تکلیف: PDF، Word (DOCX)، Excel (XLSX)، JPG، PNG و MP4. سقف مجموع در زمان ذخیرهٔ پیوست‌ها یا ثبت پاسخ بررسی می‌شود.</p>
+                <div class="lms-row">
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy">ذخیرهٔ سقف‌ها</MudButton>
+                    <MudButton ButtonType="ButtonType.Button" Disabled="@Busy" OnClick="Reload">بازخوانی تنظیمات</MudButton>
+                </div>
+            </section>
+        </EditForm>
+    }
+    else if (!Busy)
+    {
+        <MudButton OnClick="Reload">تلاش مجدد برای دریافت تنظیمات</MudButton>
+    }
+</div>
+
+@code {
+    private LmsUploadPolicy? _policy;
+    private PolicyForm? _form;
+
+    private sealed class PolicyForm(LmsUploadPolicy policy)
+    {
+        public decimal? Content { get; set; } = MiB(policy.ContentFileBytes);
+        public QuotaForm Prompt { get; } = new(policy.Prompt);
+        public QuotaForm Submission { get; } = new(policy.Submission);
+    }
+    private sealed class QuotaForm(AttachmentQuota quota)
+    {
+        public int? Count { get; set; } = quota.MaxFiles;
+        public decimal? File { get; set; } = MiB(quota.MaxFileBytes);
+        public decimal? Total { get; set; } = MiB(quota.MaxTotalBytes);
+    }
+
+    private RenderFragment QuotaEditor(string heading, QuotaForm form, long transport) => @<fieldset class="mt-3">
+        <legend>@heading</legend>
+        <div class="lms-grid">
+            <label>حداکثر تعداد فایل
+                <InputNumber @bind-Value="form.Count" min="1" max="@UploadLimits.AttachmentMaxFiles" dir="ltr" disabled="@Busy" />
+            </label>
+            <label>سقف هر فایل (MiB)
+                <InputNumber @bind-Value="form.File" min="1" max="@InputCap(transport)" step="any" dir="ltr" disabled="@Busy" />
+            </label>
+            <label>سقف مجموع فایل‌ها (MiB)
+                <InputNumber @bind-Value="form.Total" min="1" max="@InputCap(UploadLimits.AttachmentMaxTotalBytes)" step="any" dir="ltr" disabled="@Busy" />
+            </label>
+        </div>
+    </fieldset>;
+
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Run(async () => Display(await Get<LmsUploadPolicy>("settings/uploads")), inlineErrors: true);
+
+    private void Display(LmsUploadPolicy policy)
+    {
+        var effective = policy.ConstrainTransport(UploadLimits.TransportCap(Configuration[UploadLimits.TransportKey]));
+        _policy = effective;
+        _form = new(effective);
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (_policy is not { } policy || _form is not { } form) return;
+        var input = new LmsUploadPolicyEdit(Bytes(form.Content, policy.TransportBytes),
+            MakeQuota(form.Prompt, policy.TransportBytes), MakeQuota(form.Submission, policy.TransportBytes), policy.Revision);
+        Display(await Post<LmsUploadPolicy>("settings/uploads", input));
+    }, "سقف‌های بارگذاری ذخیره شدند.", inlineErrors: true);
+
+    private static AttachmentQuota MakeQuota(QuotaForm form, long transport)
+    {
+        if (form.Count is not { } count || count is < 1 or > UploadLimits.AttachmentMaxFiles)
+            throw new ArgumentException("تعداد پیوست باید بین ۱ و ۸ باشد.");
+        var file = Bytes(form.File, transport);
+        var total = Bytes(form.Total, UploadLimits.AttachmentMaxTotalBytes);
+        if (total < file) throw new ArgumentException("سقف مجموع نباید کمتر از سقف یک فایل باشد.");
+        return new(count, file, total);
+    }
+    private static decimal MiB(long bytes) => bytes / (decimal)UploadLimits.MiB;
+    private static string InputCap(long bytes) => MiB(bytes).ToString(CultureInfo.InvariantCulture);
+    private static long Bytes(decimal? value, long cap)
+    {
+        if (value is not { } size || size < 1 || size > MiB(cap))
+            throw new ArgumentException("حجم باید دست‌کم ۱ مِبی‌بایت و در محدودهٔ مجاز باشد.");
+        return decimal.ToInt64(decimal.Round(size * UploadLimits.MiB, 0, MidpointRounding.AwayFromZero));
+    }
+}

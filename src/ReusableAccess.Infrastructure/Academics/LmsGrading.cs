@@ -11,7 +11,7 @@ using ReusableAccess.Infrastructure.Identity;
 namespace ReusableAccess.Infrastructure.Academics;
 
 internal sealed record AssessmentInfo(Assessment Assessment, OfferingInfo Offering);
-internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
+internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolicies policies, LmsPrivateStorage storage) : ILmsGrading
 {
     internal async Task<AssessmentInfo> Find(Guid assessmentId, CancellationToken ct)
     {
@@ -51,7 +51,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
         var enrollment = await access.ActiveEnrollment(a.OfferingId, ct);
         var attempts = Attempts(a.Id, enrollment.Id);
         var body = LmsError.Text(input.Text, 32000, true);
-        if (input.FileIds is { Length: > 8 } || input.Answers is { Length: > 30 } || input.RequestId == Guid.Empty)
+        if (input.FileIds is { Length: > UploadLimits.AttachmentMaxFiles } || input.Answers is { Length: > 30 } || input.RequestId == Guid.Empty)
             throw LmsError.Invalid("شناسهٔ درخواست یا تعداد فایل‌ها یا گزینه‌ها معتبر نیست.");
         var ids = (input.FileIds ?? []).Distinct().OrderBy(x => x).ToArray();
         var hash = input.RequestId.HasValue ? Convert.ToHexString(SHA256.HashData(
@@ -77,16 +77,20 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access) : ILmsGrading
             body = "پاسخ‌های آزمون ثبت و نمرهٔ خودکار اعلام شد.";
         }
         else if (body.Length == 0 && ids.Length == 0 || input.Answers is not null)
-            throw LmsError.Invalid("متن یا دست‌کم یک فایل لازم است؛ حداکثر ۸ فایل.");
+            throw LmsError.Invalid("متن پاسخ یا دست‌کم یک فایل لازم است.");
         var actor = access.ActorId;
         if (ids.Length != 0)
         {
             await access.AsStudent(LmsPermissions.SubmissionUpload, ct);
-            var count = await data.Read<Media>().CountAsync(x => ids.Contains(x.Id) && x.OwnerId == actor &&
-                x.TargetId == assessmentId && x.Purpose == MediaPurpose.Submission, ct);
-            if (count != ids.Length) throw LmsError.Missing();
+            var assets = await data.Read<Media>().Where(x => ids.Contains(x.Id) && x.OwnerId == actor &&
+                x.TargetId == assessmentId && x.Purpose == MediaPurpose.Submission).ToArrayAsync(ct);
+            if (assets.Length != ids.Length || assets.Any(x => !storage.Exists(x.Id))) throw LmsError.Missing();
             if (await data.Read<SubmissionFile>().AnyAsync(x => ids.Contains(x.MediaId), ct))
                 throw LmsError.Conflict("در هر تلاش فایل را جداگانه ارسال کنید.");
+            var quota = (await policies.Current(ct)).Submission;
+            if (!quota.Fits(assets.Length, assets.Sum(x => x.Bytes)) ||
+                assets.Any(x => !quota.AllowsFile(x.Bytes) || !LmsFiles.Allowed(MediaPurpose.Submission, x.Extension)))
+                throw LmsError.Invalid("تعداد، نوع، حجم فایل یا مجموع حجم پیوست‌های پاسخ از سقف فعلی مجاز خارج است.");
         }
         var number = (await attempts.MaxAsync(x => (int?)x.Attempt, ct) ?? 0) + 1;
         var limit = AssignmentPolicies.ScoreLimit(now, a);

@@ -33,18 +33,19 @@ public static class LmsBff
     }
     public static IEndpointRouteBuilder MapLmsBff(this IEndpointRouteBuilder app)
     {
+        var transportCap = UploadLimits.TransportCap(app.ServiceProvider.GetRequiredService<IConfiguration>()[UploadLimits.TransportKey]);
         var g = app.MapGroup("/bff/lms").RequireAuthorization();
         g.MapPut("/uploads/{id:guid}", async (Guid id, HttpContext c, IAntiforgery anti, IHttpClientFactory clients) =>
         {
             try { await anti.ValidateRequestAsync(c); }
             catch (AntiforgeryValidationException) { c.Response.StatusCode = 400; return; }
-            if (c.Request.ContentLength > UploadLimits.FileBytes) { c.Response.StatusCode = 413; return; }
+            if (c.Request.ContentLength > transportCap) { c.Response.StatusCode = 413; return; }
             using var req = new HttpRequestMessage(HttpMethod.Put, $"api/lms/uploads/{id:D}");
             req.Content = new StreamContent(c.Request.Body, 65536);
             req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             req.Content.Headers.ContentLength = c.Request.ContentLength;
             await Relay(c, req, clients);
-        }).WithMetadata(new RequestSizeLimitAttribute(UploadLimits.FileBytes));
+        }).WithMetadata(new RequestSizeLimitAttribute(transportCap));
         g.MapGet("/files/{id:guid}", async (Guid id, HttpContext c, IHttpClientFactory clients) =>
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"api/lms/files/{id:D}");
@@ -80,7 +81,12 @@ public static class LmsBff
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
         {
             if (c.Response.HasStarted) { c.Abort(); return; }
-            if (!c.RequestAborted.IsCancellationRequested) { c.Response.ContentLength = null; c.Response.StatusCode = 502; }
+            if (!c.RequestAborted.IsCancellationRequested)
+            {
+                c.Response.ContentLength = null;
+                c.Response.StatusCode = e.GetBaseException() is BadHttpRequestException { StatusCode: 413 }
+                    ? StatusCodes.Status413PayloadTooLarge : StatusCodes.Status502BadGateway;
+            }
         }
     }
 }

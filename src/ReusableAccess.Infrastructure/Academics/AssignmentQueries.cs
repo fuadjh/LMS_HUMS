@@ -5,7 +5,7 @@ using ReusableAccess.Domain.Academics;
 
 namespace ReusableAccess.Infrastructure.Academics;
 
-internal sealed class AssignmentQueries(LmsData data, LmsAccess access) : IAssignmentQueries
+internal sealed class AssignmentQueries(LmsData data, LmsAccess access, LmsUploadPolicies policies) : IAssignmentQueries
 {
     private sealed record Workspace(OfferingInfo Info, bool Teacher, bool SeesPublished, bool Lead, CoTeacher? Co,
         Enrollment? Own, bool CanSubmit, bool Writable);
@@ -81,12 +81,24 @@ internal sealed class AssignmentQueries(LmsData data, LmsAccess access) : IAssig
         var extensions = await data.Read<AssignmentExtension>().Where(e => e.AssessmentId == a.Id)
             .OrderByDescending(e => e.RecordedUtc).ThenByDescending(e => e.Id).Take(30)
             .Select(e => new AssignmentExtensionRow(e.DeadlineUtc, e.Penalty, e.RecordedUtc)).ToArrayAsync(ct);
+        FileRow[] promptFiles = [];
+        AttachmentQuota? quota = null;
+        if (a.QuizSpec is null)
+        {
+            if (readable)
+                promptFiles = await (from link in data.Read<AssignmentPromptFile>()
+                                     join media in data.Read<Media>() on link.MediaId equals media.Id
+                                     where link.AssessmentId == assessmentId && media.TargetId == assessmentId && media.Purpose == MediaPurpose.AssignmentPrompt
+                                     orderby media.Name, media.Id select new FileRow(media.Id, media.Name, media.Bytes, media.Extension)).ToArrayAsync(ct);
+            if (canEdit && a.Active && access.HasTeacher(LmsPermissions.LessonUpload)) quota = (await policies.Current(ct)).Prompt;
+            else if (canSubmit && access.HasStudent(LmsPermissions.SubmissionUpload)) quota = (await policies.Current(ct)).Submission;
+        }
         return new(Summary(status, a), readable ? a.Prompt : null, readable ? a.Rubric : null,
             readable ? AssessmentQuiz.Read(a, w.Teacher && w.Lead) : null, readable, canSubmit, canEdit, canPublish, canExtend,
             w.Teacher ? a.Revision : Guid.Empty,
             w.SeesPublished && AssignmentPolicies.CanSubmit(now, a, w.Info.Term) || w.Teacher && AssignmentPolicies.CanSubmit(now, a, w.Info.Term)
                 ? AssignmentPolicies.ScoreLimit(now, a) : null,
-            a.ExtensionPenalty, extensions, canReadWork);
+            a.ExtensionPenalty, extensions, canReadWork) { PromptFiles = promptFiles, UploadQuota = quota };
     }
 
     public async Task<AssignmentQueueRow[]> QueueAsync(CancellationToken ct)

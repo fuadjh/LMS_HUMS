@@ -5,7 +5,8 @@ using ReusableAccess.Domain.Academics;
 
 namespace ReusableAccess.Infrastructure.Academics;
 
-internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOfferings offerings) : IAssignmentCommands
+internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOfferings offerings,
+    LmsUploadPolicies policies, LmsPrivateStorage storage) : IAssignmentCommands
 {
     public async Task<Guid> SaveAsync(Guid offeringId, AssessmentEdit input, CancellationToken ct)
     {
@@ -51,8 +52,51 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
         a.ExtensionPenalty = null;
         a.Active = input.Active;
         a.Revision = Guid.NewGuid();
-        if (input.Id is null) data.Db.Add(a);
+        if (input.Id is null)
+        {
+            if (input.PromptFileIds is { Length: > 0 })
+                throw LmsError.Invalid("ابتدا پیش‌نویس را ذخیره کنید و سپس فایل صورت تکلیف را به همان تکلیف پیوست کنید.");
+            data.Db.Add(a);
+        }
+        else if (input.PromptFileIds is not null || a.QuizSpec is not null)
+        {
+            await SavePromptFiles(info, a, input.PromptFileIds, ct);
+        }
         return await data.Finish(tx, a.Id, a.Id, ct);
+    }
+
+    private async Task SavePromptFiles(OfferingInfo info, Assessment assessment, Guid[]? requested, CancellationToken ct)
+    {
+        if (requested is { Length: > UploadLimits.AttachmentMaxFiles } || requested is not null &&
+            (requested.Any(id => id == Guid.Empty) || requested.Distinct().Count() != requested.Length))
+            throw LmsError.Invalid("تعداد یا شناسهٔ پیوست‌ها معتبر نیست.");
+        var id = assessment.Id;
+        var linked = await data.Db.Set<AssignmentPromptFile>().Where(x => x.AssessmentId == id).ToArrayAsync(ct);
+        if (assessment.QuizSpec is not null && (requested?.Length ?? linked.Length) != 0)
+            throw LmsError.Invalid("آزمون چهارگزینه‌ای پیوست ندارد؛ ابتدا پیوست‌های پیش‌نویس را جدا کنید.");
+        if (requested is null) return;
+
+        var existing = linked.Select(x => x.MediaId).ToHashSet();
+        var additions = requested.Where(x => !existing.Contains(x)).ToArray();
+        if (additions.Length != 0)
+        {
+            if (!assessment.Active) throw LmsError.Conflict("فقط پیش‌نویس فعال تکلیف پیوست جدید می‌پذیرد.");
+            await access.AsTeaching(info, LmsPermissions.Teach, ct);
+            await access.AsTeaching(info, LmsPermissions.LessonUpload, ct);
+            var assets = await data.Read<Media>().Where(m => requested.Contains(m.Id) && m.TargetId == id &&
+                m.Purpose == MediaPurpose.AssignmentPrompt).ToArrayAsync(ct);
+            var byId = assets.ToDictionary(m => m.Id);
+            if (assets.Length != requested.Length || additions.Any(x => byId[x].OwnerId != access.ActorId || !storage.Exists(x)))
+                throw LmsError.Missing();
+            var quota = (await policies.Current(ct)).Prompt;
+            if (!quota.Fits(assets.Length, assets.Sum(m => m.Bytes)) ||
+                additions.Any(x => !quota.AllowsFile(byId[x].Bytes) || !LmsFiles.Allowed(MediaPurpose.AssignmentPrompt, byId[x].Extension)))
+                throw LmsError.Invalid("تعداد، نوع، حجم فایل یا مجموع حجم پیوست‌های صورت تکلیف از سقف فعلی مجاز خارج است.");
+        }
+        // A lower quota does not invalidate links already saved or prevent removing them from a draft.
+        var keep = requested.ToHashSet();
+        data.Db.RemoveRange(linked.Where(x => !keep.Contains(x.MediaId)));
+        data.Db.AddRange(additions.Select(x => new AssignmentPromptFile { AssessmentId = id, MediaId = x }));
     }
 
     public async Task<bool> PublishAsync(Guid offeringId, Guid assessmentId, PublishAssessmentInput input, CancellationToken ct)

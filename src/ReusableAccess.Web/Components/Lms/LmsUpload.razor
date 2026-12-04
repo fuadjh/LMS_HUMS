@@ -1,10 +1,11 @@
 @inject ConsoleApi Console
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
+@inject IConfiguration Configuration
 
 <div class="lms-card my-3">
     <label>انتخاب فایل <input @ref="_file" type="file" accept="@Accept" @onchange="ReadInfo" disabled="@(_busy || Disabled)" /></label>
-    <p class="lms-muted">سقف هر فایل: @LmsPage.Size(Limit) · @Accept</p>
+    <p class="lms-muted">@(Limit is { } limit ? $"سقف فعلی انتخاب فایل: {LmsPage.Size(limit)}" : "سقف فایل در سرور بررسی می‌شود") · <bdi dir="ltr">@Accept</bdi></p>
     @if (_info is not null) { <p class="lms-muted">@_info.Name · @LmsPage.Size(_info.Size)</p> }
     <div class="lms-row">
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_busy || _info is null || Disabled)" OnClick="Send">ارسال فایل</MudButton>
@@ -23,6 +24,7 @@
     [Parameter, EditorRequired] public Guid TargetId { get; set; }
     [Parameter, EditorRequired] public MediaPurpose Purpose { get; set; }
     [Parameter] public string? AcceptOverride { get; set; }
+    [Parameter] public long? MaxFileBytes { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback<FileRow> Uploaded { get; set; }
     [Parameter] public EventCallback<bool> TransferChanged { get; set; }
@@ -35,14 +37,10 @@
     private string? _note;
     private bool _busy;
     private Guid? _reported;
-    private long Limit => Purpose switch
-    {
-        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => UploadLimits.RosterBytes,
-        MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
-        MediaPurpose.CurriculumCover => UploadLimits.CurriculumCoverBytes,
-        MediaPurpose.CurriculumFile => UploadLimits.CurriculumFileBytes,
-        _ => UploadLimits.FileBytes
-    };
+    private LmsUploadPolicy? _policy;
+    private long? _ticketLimit;
+    private long WebCap => UploadLimits.TransportCap(Configuration[UploadLimits.TransportKey]);
+    private long? Limit => (MaxFileBytes ?? _ticketLimit ?? _policy?.Limit(Purpose)) is { } bytes ? Math.Min(bytes, WebCap) : null;
     private string Accept => AcceptOverride ?? (Purpose switch
     {
         MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ".xlsx",
@@ -51,6 +49,12 @@
         MediaPurpose.CurriculumFile => ".mp4,.webm,.pdf,.mp3,.wav,.ogg,.png,.jpg,.jpeg,.webp,.gif",
         _ => ".mp4,.pdf,.docx,.jpg,.jpeg,.png,.xlsx"
     });
+    protected override async Task OnInitializedAsync()
+    {
+        if (MaxFileBytes.HasValue) return;
+        try { _policy = await Console.GetAsync<LmsUploadPolicy>("api/lms/upload-limits"); }
+        catch (ConsoleApiException) { /* Ticket registration always checks the server limit again. */ }
+    }
     private async Task ReadInfo(ChangeEventArgs _)
     {
         _note = null; _tracking = null; _info = null;
@@ -59,17 +63,28 @@
     }
     private async Task Send()
     {
-        if (_busy || _info is null || Disabled) return;
+        if (_busy || _info is not { } selected || Disabled) return;
+        if (selected.Size <= 0 || selected.Size > WebCap || MaxFileBytes is { } remaining && selected.Size > remaining)
+        {
+            _note = "اندازهٔ فایل با محدودیت انتقال یا ظرفیت باقی‌مانده سازگار نیست؛ فایل دیگری انتخاب کنید.";
+            Snackbar.Add(_note, Severity.Error);
+            return;
+        }
         _busy = true; _tracking = null; _note = null;
         try
         {
             await TransferChanged.InvokeAsync(true);
-            var t = await Console.PostAsync<UploadTicket>("api/lms/uploads", new UploadStart(TargetId, Purpose, _info.Name, _info.Size));
+            var t = await Console.PostAsync<UploadTicket>("api/lms/uploads", new UploadStart(TargetId, Purpose, selected.Name, selected.Size));
             _tracking = t.TrackingId;
+            _ticketLimit = t.LimitBytes;
             if (t.State != UploadState.Pending)
             {
-                _note = t.Code switch { "reported-size" => "حجم اعلامی معتبر نیست یا بیش از سقف است.", "file-type" => "پسوند مجاز نیست.",
-                    "storage-unconfigured" => "محل فایل تنظیم نشده است.", _ => "دسترسی یا وضعیت این ارسال معتبر نیست." };
+                _note = t.Code switch
+                {
+                    "reported-size" => $"حجم مجاز نیست؛ سقف فعلی سرور: {LmsPage.Size(t.LimitBytes)}.",
+                    "file-type" => "پسوند فایل مجاز نیست.", "storage-unconfigured" => "محل فایل تنظیم نشده است.",
+                    "state" => "وضعیت تکلیف یا سقف فایل‌های موقت اجازهٔ ارسال نمی‌دهد.", _ => "دسترسی یا وضعیت این ارسال معتبر نیست."
+                };
                 Snackbar.Add(_note, Severity.Error); return;
             }
             using var transferTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(46));
@@ -107,19 +122,31 @@
         }
         _note = row.State switch
         {
-            UploadState.Rejected => $"ارسال پذیرفته نشد ({row.Code ?? "نامشخص"}).",
+            UploadState.Rejected => row.Code switch
+            {
+                "current-limit" or "received-size" => "حجم فایل با سقف فعلی بارگذاری سازگار نیست.",
+                "length-header" or "received-length" => "حجم واقعی و اعلامی فایل یکسان نیست.",
+                "signature" => "ساختار فایل با پسوند یا نوع مجاز سازگار نیست.",
+                _ => "ارسال پذیرفته نشد."
+            },
+            UploadState.Discarded => "فایل موقت کنار گذاشته شد.",
             UploadState.Interrupted => "قطع انتقال در برنامه ثبت شد.",
             _ => "اتمام ارسال هنوز تأیید نشده است؛ علت شبکه یا WAF معلوم نیست."
         };
         if (status is > 0) _note += $" HTTP {status}";
-        Snackbar.Add(_note, row.State == UploadState.Rejected ? Severity.Error : Severity.Warning);
+        if (row.State != UploadState.Discarded)
+            Snackbar.Add(_note, row.State == UploadState.Rejected ? Severity.Error : Severity.Warning);
     }
     private async Task Status()
     {
         if (_busy || Disabled || _tracking is not { } id) return;
         _busy = true;
-        try { await Show(await Console.GetAsync<UploadStatusRow>($"api/lms/uploads/{id:D}"), null); }
-        catch (ConsoleApiException e) { Snackbar.Add(e.Message, Severity.Error); }
-        finally { _busy = false; }
+        try
+        {
+            await TransferChanged.InvokeAsync(true);
+            await Show(await Console.GetAsync<UploadStatusRow>($"api/lms/uploads/{id:D}"), null);
+        }
+        catch (Exception e) when (e is ConsoleApiException or JSException) { Snackbar.Add(e.Message, Severity.Error); }
+        finally { _busy = false; await TransferChanged.InvokeAsync(false); }
     }
 }

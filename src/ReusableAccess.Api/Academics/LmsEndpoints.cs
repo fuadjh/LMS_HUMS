@@ -23,6 +23,7 @@ public static class LmsEndpoints
 
     public static IEndpointRouteBuilder MapUniversityLms(this IEndpointRouteBuilder app)
     {
+        var transportCap = UploadLimits.TransportCap(app.ServiceProvider.GetRequiredService<IConfiguration>()[UploadLimits.TransportKey]);
         var r = app.MapGroup("/api/lms").RequireAuthorization("AccessApi");
         r.MapGet("/me", (ISender s, CancellationToken ct) => Send(s, new GetLmsHomeQuery(), ct)).WithName("lms.me");
         r.MapGet("/catalog/{kind}", (string kind, ISender s, CancellationToken ct) => Send(s, new GetCatalogQuery(kind), ct)).WithName("lms.catalog.read");
@@ -73,7 +74,8 @@ public static class LmsEndpoints
         r.MapGet("/transcript", (ISender s, CancellationToken ct) => Send(s, new GetTranscriptQuery(), ct)).WithName("lms.transcript.read");
 
         r.MapGet("/assessments/{id:guid}/work", (Guid id, string view, ISender s, CancellationToken ct) => Send(s, new GetAssessmentWorkQuery(id, view), ct)).WithName("lms.grading.work");
-        r.MapPost("/assessments/{id:guid}/work", (Guid id, AttemptInput input, ISender s, CancellationToken ct) => Send(s, new SubmitAssessmentCommand(id, input), ct)).WithName("lms.assessment.submit");
+        r.MapPost("/assessments/{id:guid}/work", (Guid id, AttemptInput input, ISender s, CancellationToken ct) => Send(s, new SubmitAssessmentCommand(id, input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(250_000)).WithName("lms.assessment.submit");
         r.MapPost("/submissions/{id:guid}/grade", (Guid id, GradeEdit input, ISender s, CancellationToken ct) => Send(s, new SaveAssessmentGradeCommand(id, input), ct)).WithName("lms.grading.assessment");
         r.MapGet("/enrollments/{id:guid}/grade", (Guid id, ISender s, CancellationToken ct) => Send(s, new GetFinalGradesQuery(id), ct)).WithName("lms.grading.final-history");
         r.MapPost("/enrollments/{id:guid}/grade", (Guid id, GradeEdit input, ISender s, CancellationToken ct) => Send(s, new SaveFinalGradeCommand(id, input), ct)).WithName("lms.grading.final");
@@ -85,6 +87,20 @@ public static class LmsEndpoints
         r.MapGet("/chat", (Guid? recipientId, DateTimeOffset? beforeUtc, ISender s, CancellationToken ct) => Send(s, new GetCohortChatQuery(recipientId, beforeUtc), ct)).WithName("lms.chat.read");
         r.MapPost("/chat", (ChatPost input, ISender s, CancellationToken ct) => Send(s, new SendCohortMessageCommand(input), ct)).WithName("lms.chat.send");
 
+        r.MapGet("/upload-limits", (ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetLmsUploadPolicyQuery(), ct);
+        }).WithName("lms.upload.limits");
+        var limits = r.MapGroup("/settings/uploads").RequireAuthorization("PlatformAdmin");
+        limits.MapGet("", (ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetLmsUploadPolicyQuery(), ct);
+        }).WithName("lms.upload.settings.read");
+        limits.MapPost("", (LmsUploadPolicyEdit input, ISender s, CancellationToken ct) =>
+            Send(s, new SaveLmsUploadPolicyCommand(input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(4096)).WithName("lms.upload.settings.write");
         r.MapPost("/uploads", async (UploadStart input, ISender s, HttpContext context, CancellationToken ct) =>
         {
             var ticket = await s.Send(new StartLmsUploadCommand(input), ct);
@@ -92,18 +108,23 @@ public static class LmsEndpoints
             return Results.Ok(new { data = ticket });
         }).WithName("lms.upload.start").RequireRateLimiting("lms-sensitive");
         r.MapGet("/uploads/{id:guid}", (Guid id, ISender s, CancellationToken ct) => Send(s, new GetLmsUploadQuery(id), ct)).WithName("lms.upload.status");
+        r.MapPost("/uploads/{id:guid}/discard", (Guid id, ISender s, CancellationToken ct) =>
+            Send(s, new DiscardStagedAssignmentUploadCommand(id), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(1024)).WithName("lms.upload.discard");
         r.MapPut("/uploads/{id:guid}", async (Guid id, HttpContext c, ILmsFileTransport files, CancellationToken ct) =>
         {
             if (!string.Equals(c.Request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
                 return Results.Problem(statusCode: 415, title: "نوع بدنه باید application/octet-stream باشد.");
             return Results.Ok(new { data = await files.ReceiveAsync(id, c.Request.Body, c.Request.ContentLength, ct) });
-        }).WithMetadata(new RequestSizeLimitAttribute(UploadLimits.FileBytes)).WithName("lms.upload.transfer");
+        }).WithMetadata(new RequestSizeLimitAttribute(transportCap)).WithName("lms.upload.transfer");
         r.MapGet("/files/{id:guid}", async (Guid id, HttpContext c, ILmsFileTransport files, CancellationToken ct) =>
         {
+            c.Response.Headers.CacheControl = "private, no-store";
+            c.Response.Headers["X-Content-Type-Options"] = "nosniff";
             var file = await files.DownloadAsync(id, ct);
-            // Inline only recognized image/video; document downloads are attachments, not scriptable pages.
-            var inline = file.ContentType is "image/png" or "image/jpeg" or "image/webp" or "image/gif" or
-                "video/mp4" or "video/webm" or "audio/mpeg" or "audio/wav" or "audio/ogg";
+            // Assignment files are downloads even for media types shown inline in the curriculum.
+            var inline = !file.ForceAttachment && (file.ContentType is "image/png" or "image/jpeg" or "image/webp" or "image/gif" or
+                "video/mp4" or "video/webm" or "audio/mpeg" or "audio/wav" or "audio/ogg");
             return Results.File(file.Body, file.ContentType, inline ? null : file.Name,
                 lastModified: file.CreatedUtc, enableRangeProcessing: true);
         }).WithName("lms.file.read");
