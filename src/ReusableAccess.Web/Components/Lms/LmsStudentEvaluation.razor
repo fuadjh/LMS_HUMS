@@ -7,13 +7,13 @@
         <label>وزن محتوا <input type="number" min="0" max="100" @bind="_content" /></label>
         <label>وزن تکلیف <input type="number" min="0" max="100" @bind="_assignment" /></label>
         <label>وزن کوییز <input type="number" min="0" max="100" @bind="_quiz" /></label>
-        <button type="button" disabled="@Busy" @onclick="() => Load(_page)">به‌روزرسانی</button>
+        <button type="button" disabled="@Busy" @onclick="() => Load(_page)">بازخوانی صفحه</button>
     </div>
     <p class="lms-muted">وزن‌ها فقط تا خروج از تب باقی می‌مانند. وزن صفر یا خالی و معیار بدون داده در محاسبه لحاظ نمی‌شوند.</p>
     @if (!Valid(_content) || !Valid(_assignment) || !Valid(_quiz))
     { <p role="alert">وزن‌ها باید بین صفر و صد باشند.</p> }
     @if (Error is { } error) { <p role="alert">@error</p> }
-    @if (Busy) { <p>در حال دریافت…</p> }
+    @if (Busy) { <p role="status">در حال دریافت صفحه…</p> }
     else if (_rows.Length == 0 && Error is null) { <p>دانشجوی فعالی یافت نشد.</p> }
     else if (_rows.Length > 0)
     {
@@ -33,7 +33,7 @@
                         else
                         {
                             <ul>@foreach (var task in row.Tasks)
-                            { <li>@task.Title: @(task.Score is not null ? Display(task.Score) : task.Submitted ? "بدون نمرهٔ منتشرشده" : "تحویل‌نشده")</li> }</ul>
+                            { <li>@task.Title: @(task.Score is not null ? $"نمرهٔ منتشرشده: {Display(task.Score)}" : task.Submitted ? "تحویل‌شده؛ بدون نمرهٔ منتشرشده" : "تحویل‌نشده")</li> }</ul>
                         }
                     </details></td>
                     <td>@Display(row.Content)</td><td>فاقد داده</td><td>متصل نشده</td><td>@Display(Weighted(row.Content, mean))</td>
@@ -43,7 +43,7 @@
         </table>
         </div>
         <button type="button" disabled="@(_page <= 1)" @onclick="() => Load(_page - 1)">قبلی</button>
-        <span>صفحهٔ @_page</span>
+        <span role="status">صفحهٔ @Fa(_page) از @Fa(_lastPage)</span>
         <button type="button" disabled="@(!_more)" @onclick="() => Load(_page + 1)">بعدی</button>
     }
 </section>
@@ -54,21 +54,48 @@
     private StudentEvaluationRow[] _rows = [];
     private int _page = 1;
     private bool _more;
+    private long _lastPage = 1;
     private decimal? _content = 10, _assignment = 80, _quiz = 10;
     protected override Task OnInitializedAsync() => Load(1);
     private bool _disposed;
 
-    public void Dispose() => _disposed = true;
+    private readonly System.Threading.CancellationTokenSource _lifetime = new();
 
-    private Task Load(int page) => Run(async () =>
+    public void Dispose()
     {
-        _rows = [];
-        var slice = await Get<LmsTableSlice<StudentEvaluationRow>>($"offerings/{OfferingId:D}/student-evaluation?page={page}");
         if (_disposed) return;
-        _rows = slice.Rows;
-        _page = slice.Page;
-        _more = (long)slice.Page * slice.Size < slice.Total;
-    }, inlineErrors: true);
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private Task Load(int page)
+    {
+        if (_disposed || page < 1) return Task.CompletedTask;
+        var cancellationToken = _lifetime.Token;
+        return Run(async () =>
+        {
+            LmsTableSlice<StudentEvaluationRow> slice;
+            try
+            {
+                slice = await Get<LmsTableSlice<StudentEvaluationRow>>(
+                    $"offerings/{OfferingId:D}/student-evaluation?page={page}", cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception) when (_disposed)
+            {
+                return;
+            }
+            if (_disposed) return;
+            _rows = slice.Rows;
+            _page = slice.Page;
+            _lastPage = slice.Size > 0 ? Math.Max(1L, ((long)slice.Total + slice.Size - 1) / slice.Size) : 1L;
+            _more = slice.Page < _lastPage;
+        }, inlineErrors: true);
+    }
     private static bool Valid(decimal? weight) => weight is null or (>= 0 and <= 100);
     private decimal? Weighted(decimal? content, decimal? assignment)
     {
