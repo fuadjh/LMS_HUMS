@@ -102,3 +102,16 @@
 .ra-academic-tools input{width:100%}
 .ra-account-photo{width:42px;height:42px;object-fit:cover;border:1px solid var(--mud-palette-lines-default,#ded8ed);border-radius:14px}
 .ra-account-photo-menu{display:flex;align-items:center;gap:.55rem;margin-inline:.75rem}
+
+/* One navigation card, then the same breadcrumb and title card on every offering tab. */
+.ra-offer-bar { margin-block-end: .85rem; }
+.ra-offer-bar-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.4rem .9rem; }
+.ra-offer-bar-top > .lms-row { margin:0; }
+.lms .ra-offer-bar .ra-offer-tabs { border:0; border-block-start:1px solid var(--ws-line,#e4def0); border-radius:0; background:transparent;
+    padding:.65rem 0 0; margin:.65rem 0 0; backdrop-filter:none; }
+.ra-offer-heading { margin-block-end:.7rem; }
+.ra-offer-meta { color:var(--ws-muted,#51466a); padding:0 .5rem; margin-block:.6rem 1rem; font-size:.86rem; }
+.ra-offer-meta p { margin:.15rem 0; }
+.ra-offer-template-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.35rem 1rem; margin-block:.6rem 1rem; }
+.ra-offer-template-actions h2 { font-size:1.05rem; }
+.lms-dialog input.ra-title-color { inline-size:6rem; block-size:2.8rem; padding:.25rem; cursor:pointer; }

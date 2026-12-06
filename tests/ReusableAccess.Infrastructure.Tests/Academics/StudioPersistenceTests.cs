@@ -66,16 +66,17 @@ public sealed partial class LmsPersistenceTests
             }
 
             Assert.Equal(400, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
-                new CreateCourseTemplateCommand(new(course.Id, "نام بدون نیم‌سال", null))))).StatusCode);
-            const string firstContentName = "الگوی خصوصی · بهمن ۱۴۰۵";
-            var id = await As(professor.Id, new CreateCourseTemplateCommand(new(course.Id, firstContentName, null)));
+                new CreateCourseTemplateCommand(new(course.Id, " ", null))))).StatusCode);
+            const string firstContentName = "الگوی افزوده‌شده · بهمن‌ماه-۱۴۰۵";
+            var id = await As(professor.Id, new CreateCourseTemplateCommand(new(course.Id, "الگوی افزوده‌شده", null)));
             var header = await As(professor.Id, new GetCourseTemplateVersionQuery(id, null));
+            Assert.Equal(firstContentName, header.Template.Title);
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => As(colleague.Id, new GetCourseTemplateVersionQuery(id, null)))).StatusCode);
             var lessonKey = Guid.NewGuid();
             var oldTask = new StudioAssessment(Guid.NewGuid(), null, "صورت بایگانی‌شده", "این تکلیف نباید کپی شود",
                 null, 1, 20, false, null, null, null, null);
             var content = new StudioContent([new(Guid.NewGuid(), "فصل", 1, 1, 2,
-                [new(lessonKey, "درسک", "خلاصه", "بدنه", 1, 1, 2, [], null)], [oldTask])]);
+                [new(lessonKey, "درسک", "خلاصه", "بدنه", 1, 1, 2, [], null)], [oldTask], "خلاصهٔ فصل")]);
             var version = await As(professor.Id, new SaveCourseTemplateVersionCommand(id,
                 new(header.Template.Revision, header.Template.Title, null, content)));
             Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
@@ -122,7 +123,7 @@ public sealed partial class LmsPersistenceTests
             var afterLesson = await As(student.Id, new GetOfferingQuery(offer.Id, "student"));
             Assert.False(Assert.Single(Assert.Single(afterLesson.Chapters).Lessons).CanRead);
 
-            var template = await As(professor.Id, new SaveAssignmentTemplateCommand(new(null, "تکلیف · بهمن ۱۴۰۵", "پاسخ را بنویسید.", null, 4, 20)));
+            var template = await As(professor.Id, new SaveAssignmentTemplateCommand(new(null, "تکلیف", "پاسخ را بنویسید.", null, 4, 20)));
             Assert.Empty(await As(colleague.Id, new GetAssignmentTemplatesQuery(null, 1)));
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
                 new SaveOfferingAssignmentCommand(Guid.NewGuid(), new(null, null, null, null, null, OpensUtc: null, DueUtc: Day(5), TemplateVersionId: template))))).StatusCode);
@@ -135,16 +136,17 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => As(colleague.Id, sourceRequest))).StatusCode);
             Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => As(student.Id, sourceRequest))).StatusCode);
             Assert.Equal(400, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
-                new SaveAssignmentTemplateCommand(new(null, "نام بدون نیم‌سال", source.Prompt, source.Rubric))))).StatusCode);
+                new SaveAssignmentTemplateCommand(new(null, " ", source.Prompt, source.Rubric))))).StatusCode);
             var revised = await As(professor.Id, new SaveAssignmentTemplateCommand(
                 new(template, "تکلیف · مهر ۱۴۰۶", "صورت بازنگری‌شده", source.Rubric, source.MaxAttempts, source.MaxScore)));
             var separate = await As(professor.Id, new SaveAssignmentTemplateCommand(
-                new(null, "الگوی مستقل · مهر ۱۴۰۶", source.Prompt, source.Rubric, source.MaxAttempts, source.MaxScore)));
+                new(null, "الگوی مستقل", source.Prompt, source.Rubric, source.MaxAttempts, source.MaxScore)));
             var versions = await As(professor.Id, new GetAssignmentTemplatesQuery(null, 1));
             var previous = versions.Single(v => v.Id == template);
             var current = versions.Single(v => v.Id == revised);
             Assert.False(previous.IsLatest);
-            Assert.Equal("تکلیف · بهمن ۱۴۰۵", previous.Title);
+            Assert.Equal("تکلیف · بهمن‌ماه-۱۴۰۵", previous.Title);
+            Assert.Equal("تکلیف · بهمن‌ماه-۱۴۰۵", current.Title); // The caller cannot pick a different design semester.
             Assert.Equal(source.Prompt, previous.Prompt);
             Assert.True(current.IsLatest);
             Assert.Equal(previous.FamilyId, current.FamilyId);
@@ -211,8 +213,8 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
                 new GetAssignmentTemplateSourceQuery(next.Id, task)))).StatusCode);
 
-            const string revisedContentName = "الگوی خصوصی · مهر ۱۴۰۶";
-            var revisedContentId = await As(professor.Id, new SaveTemplateCommand(offer.Id, new(id, revisedContentName)));
+            const string revisedContentName = "نسخهٔ دیگر · بهمن‌ماه-۱۴۰۵";
+            var revisedContentId = await As(professor.Id, new SaveTemplateCommand(offer.Id, new(id, "نسخهٔ دیگر")));
             var revisedContent = await As(professor.Id, new GetCourseTemplateVersionQuery(id, revisedContentId));
             Assert.Equal(revisedContentName, revisedContent.Template.Title);
             Assert.Empty(Assert.Single(revisedContent.Content.Chapters).Assessments);
@@ -230,7 +232,15 @@ public sealed partial class LmsPersistenceTests
             var kept = await As(professor.Id, new SaveOfferingAssignmentCommand(next.Id,
                 new(null, null, "تکلیف موجود مقصد", "این تکلیف دست‌نخورده می‌ماند", null, null, Day(40))));
             var beforeRestore = await db.Set<Assessment>().AsNoTracking().SingleAsync(a => a.Id == kept);
-            Assert.True(await As(professor.Id, new ApplyTemplateCommand(next.Id, new(legacy.Id))));
+            var ready = await As(professor.Id, new GetOfferingQuery(next.Id, "teacher", false));
+            Assert.Equal(id, Assert.Single((await As(professor.Id, new GetOfferingTemplateOptionsQuery(next.Id, "", 1))).Rows).Id);
+            Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => As(colleague.Id,
+                new ApplyTemplateCommand(next.Id, new(legacy.Id, ready.Revision))))).StatusCode);
+            Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
+                new ApplyTemplateCommand(next.Id, new(legacy.Id, Guid.NewGuid()))))).StatusCode);
+            Assert.True(await As(professor.Id, new ApplyTemplateCommand(next.Id, new(legacy.Id, ready.Revision))));
+            Assert.Equal(id, (await As(professor.Id, new GetOfferingQuery(next.Id, "teacher", false))).RestoredTemplateId);
+            Assert.Empty((await As(professor.Id, new GetLearningCurriculumQuery(next.Id, "preview"))).Chapters);
             var afterRestore = await As(professor.Id, new GetOfferingAssignmentsQuery(next.Id, "teacher"));
             Assert.Equal(kept, Assert.Single(afterRestore.Rows).Id);
             var afterAssignment = await db.Set<Assessment>().AsNoTracking().SingleAsync(a => a.Id == kept);
@@ -243,6 +253,39 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(oldSnapshot, (await db.Set<TemplateVersion>().AsNoTracking().SingleAsync(v => v.Id == legacy.Id)).Snapshot);
             Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id,
                 new ApplyTemplateCommand(next.Id, new(legacy.Id))))).StatusCode);
+
+            var workspace = await As(professor.Id, new GetLearningTeacherQuery(next.Id));
+            var ch = Assert.Single(workspace.Chapters);
+            var l = Assert.Single(ch.Lessons);
+            var rev = (await As(professor.Id, new SaveLearningCommand(next.Id,
+                new(workspace.Revision, LearningEditKind.Introduce, Summary: "معرفی مقصد")))).Revision;
+            var material = Assert.Single((await As(professor.Id, new GetLearningLessonQuery(next.Id, "draft", l.Id))).Materials);
+            rev = (await As(professor.Id, new SaveLearningCommand(next.Id,
+                new(rev, LearningEditKind.Material, ch.Id, l.Id, material.Key, Title: "متن بازنگری‌شده", Summary: "شرح کامل",
+                    Body: "متن پس از بازنشانی", MaterialKind: LearningKind.Text)))).Revision;
+            var release = await As(professor.Id, new PublishLearningCommand(next.Id, new(rev)));
+            Assert.Equal(1, release.Version);
+            var headerBeforeUpdate = (await As(professor.Id, new GetCourseTemplateVersionQuery(id, legacy.Id))).Template;
+            var update = new SaveTemplateCommand(next.Id, new(id, "الگوی به‌روزشده", true, headerBeforeUpdate.Revision, release.Revision));
+            var fresh = await As(professor.Id, update);
+            var active = await As(professor.Id, new GetCourseTemplateVersionQuery(id, null));
+            Assert.Equal(fresh, active.VersionId);
+            Assert.Equal(3, active.Template.LatestNumber);
+            Assert.Equal(2, (await db.Set<TemplateVersion>().AsNoTracking().SingleAsync(v => v.Id == fresh)).Edition);
+            var restoredLesson = Assert.Single(Assert.Single(active.Content.Chapters).Lessons);
+            Assert.Equal(lessonKey, restoredLesson.Key);
+            Assert.Equal(1, restoredLesson.StartDay);
+            Assert.Equal("متن پس از بازنشانی", Assert.Single(restoredLesson.Materials!).Body);
+            Assert.Equal(oldSnapshot, (await db.Set<TemplateVersion>().AsNoTracking().SingleAsync(v => v.Id == legacy.Id)).Snapshot);
+            Assert.Equal(version.VersionId, (await db.Set<OfferingScheduleDraft>().AsNoTracking().SingleAsync(d => d.OfferingId == offer.Id)).TemplateVersionId);
+            Assert.Equal(legacy.Id, (await db.Set<Offering>().AsNoTracking().SingleAsync(o => o.Id == next.Id)).RestoredTemplateVersionId);
+            Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(professor.Id, update))).StatusCode);
+
+            var nextVersion = await As(professor.Id, new SaveTemplateCommand(next.Id,
+                new(id, "شمارهٔ تازه", false, active.Template.Revision, release.Revision)));
+            var latest = await db.Set<TemplateVersion>().AsNoTracking().SingleAsync(v => v.Id == nextVersion);
+            Assert.Equal(4, latest.Number);
+            Assert.Equal(1, latest.Edition);
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

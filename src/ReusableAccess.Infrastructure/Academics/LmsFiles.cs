@@ -26,7 +26,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         MediaPurpose.InstructorAvatar or MediaPurpose.StudentAvatar or MediaPurpose.TemplateCover => ext is ".jpg" or ".jpeg" or ".png",
         MediaPurpose.LessonMaterial or MediaPurpose.TemplateMaterial => ext is ".mp4" or ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".xlsx",
         MediaPurpose.Submission or MediaPurpose.AssignmentPrompt => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
-        MediaPurpose.CurriculumCover => LearningKinds.IsCover(ext),
+        MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
         MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ext == ".xlsx", _ => false
     };
@@ -102,6 +102,15 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 LmsData.Open(info.Term, data.Now);
                 if (!info.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
                 break;
+            case MediaPurpose.OfferingTitleImage:
+            {
+                var titleTarget = await access.Offering(targetId, ct);
+                await access.AsTeaching(titleTarget, LmsPermissions.LessonUpload, ct);
+                await access.AsTeaching(titleTarget, LmsPermissions.Content, ct);
+                LmsData.Open(titleTarget.Term, data.Now);
+                if (!titleTarget.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
+                break;
+            }
             case MediaPurpose.AssignmentPrompt:
                 var assignment = await grading.Find(targetId, ct);
                 await access.AsTeaching(assignment.Offering, LmsPermissions.Teach, ct);
@@ -212,7 +221,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             errorCode = "signature";
             if (!ValidSignature(temp, attempt.Extension) ||
                 (attempt.Purpose == MediaPurpose.TemplateCover && !CoverDimensions.Valid(temp, attempt.Extension)) ||
-                ((attempt.Purpose is MediaPurpose.CurriculumFile or MediaPurpose.CurriculumCover) &&
+                ((attempt.Purpose is MediaPurpose.CurriculumFile or MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage) &&
                  LearningKinds.FromExtension(attempt.Extension) == LearningKind.Image && !LearningImageEnvelope.Valid(temp, attempt.Extension)))
                 throw LmsError.Invalid("ساختار فایل یا ابعاد کاور با نوع مجاز سازگار نیست.");
             errorCode = "commit-unconfirmed";
@@ -319,6 +328,17 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             case MediaPurpose.InstructorAvatar when m.OwnerId == user: await access.AsTeacher(LmsPermissions.OwnAvatar, ct); break;
             case MediaPurpose.OfferingRosterExcel:
                 throw LmsError.Missing(); // Staged personal identifiers are never served by the download route.
+            case MediaPurpose.OfferingTitleImage:
+            {
+                var offering = await access.Offering(m.TargetId, ct);
+                if (offering.Offering.TitleCardImageId != id) throw LmsError.Missing();
+                if (access.HasTeacher(LmsPermissions.Teach) && (offering.Offering.LeadId == user ||
+                    await access.CoAssignment(m.TargetId, ct) is not null)) break;
+                if (!access.HasStudent(LmsPermissions.Learn) ||
+                    !LmsAccess.CanReadActivities(offering, await access.OwnEnrollment(m.TargetId, ct), await access.ActiveStudy(ct), data.Now))
+                    throw LmsError.Missing();
+                break;
+            }
             case MediaPurpose.AssignmentPrompt:
             {
                 var info = await grading.Find(m.TargetId, ct);

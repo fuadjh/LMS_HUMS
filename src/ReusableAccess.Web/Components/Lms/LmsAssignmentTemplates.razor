@@ -63,8 +63,8 @@
               Error="@Error" Busy="@Busy" OnValidSave="Save" Width="MaxWidth.Medium">
     <ChildContent Context="form">
         <div class="lms lms-teacher">
-            <label>نام الگو و نیم‌سال<InputText @bind-Value="form.Title" maxlength="180" placeholder="تمرین هفتهٔ اول · بهمن ۱۴۰۵" /></label>
-            <p class="lms-muted">نام را با نیم‌سال طراحی یا بازنگری تمام کنید؛ مانند «تمرین هفتهٔ اول · بهمن ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
+            <label>نام الگو<InputText @bind-Value="form.Title" maxlength="180" placeholder="تمرین هفتهٔ اول" /></label>
+            <p class="lms-muted">فقط نام الگو را وارد کنید؛ نیم‌سال بر اساس تاریخ روزِ تهران به‌طور خودکار افزوده می‌شود.</p>
             <label>صورت تکلیف<InputTextArea @bind-Value="form.Prompt" maxlength="16000" /></label>
             <label>معیار تصحیح<InputTextArea @bind-Value="form.Rubric" maxlength="8000" /></label>
             <div class="lms-grid">
@@ -151,7 +151,7 @@
         _form = new()
         {
             Previous = revise ? row?.Id : null,
-            Title = revise ? row?.Title ?? "" : TemplateSemesterTitle.BaseTitle(source?.Title ?? row?.Title ?? ""),
+            Title = TemplateSemesterTitle.BaseTitle(revise ? row?.Title ?? "" : source?.Title ?? row?.Title ?? ""),
             Prompt = source?.Prompt ?? row?.Prompt ?? "",
             Rubric = source is not null ? source.Rubric : row?.Rubric,
             MaxAttempts = source?.MaxAttempts ?? row?.MaxAttempts ?? 1,

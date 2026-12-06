@@ -35,6 +35,8 @@ public sealed record OfferingRow(Guid Id, Guid CourseId, Guid TermId, Guid LeadI
     public DateTimeOffset? EnrollmentOpensUtc { get; init; }
     public DateTimeOffset? EnrollmentClosesUtc { get; init; }
     public bool AllocationLocked { get; init; }
+    public string? TitleCardColor { get; init; }
+    public Guid? TitleCardImageId { get; init; }
 }
 public sealed record SectionEdit(Guid? Id, Guid? ParentId, string Title, int Position = 1,
     string? Body = null, DateTimeOffset? OpensUtc = null, DateTimeOffset? ClosesUtc = null, bool Active = true);
@@ -53,10 +55,19 @@ public sealed record OfferingDetails(OfferingRow Offering, ChapterRow[] Chapters
     public bool CanImportRoster { get; init; }
     public bool RosterEnrollmentOpen { get; init; }
     public bool CanReviewAssignments { get; init; }
+    public bool CanEditTitleStyle { get; init; }
+    public bool CanUploadTitleImage { get; init; }
+    public bool CanPreviewDraft { get; init; }
+    public string? TitleIntroduction { get; init; }
+    public string? DraftPreviewIntroduction { get; init; }
+    public Guid Revision { get; init; }
+    public Guid? RestoredTemplateId { get; init; }
 }
-public sealed record TemplateSave(Guid? TemplateId, string Title);
-public sealed record TemplateApply(Guid VersionId);
-public sealed record TemplateRow(Guid Id, Guid CourseId, Guid VersionId, int Version, string Title, DateTimeOffset CreatedUtc);
+public sealed record TemplateSave(Guid? TemplateId, string Title, bool UpdateCurrent = false,
+    Guid? ExpectedTemplateRevision = null, Guid? ExpectedOfferingRevision = null);
+public sealed record TemplateApply(Guid VersionId, Guid? ExpectedOfferingRevision = null);
+public sealed record TemplateRow(Guid Id, Guid CourseId, Guid VersionId, int Version, string Title, DateTimeOffset CreatedUtc, int Edition = 1);
+public sealed record OfferingTitleStyleEdit(Guid ExpectedRevision, string? Color, LearningCoverAction ImageAction, Guid? ImageId = null);
 public sealed record RemoveEnrollmentInput(string Reason);
 public sealed record EnrollmentHistoryRow(EnrollmentStatus Status, DateTimeOffset OccurredUtc, string? Reason);
 public sealed record EnrollmentChange(Guid Id, EnrollmentStatus Status, bool Changed, DateTimeOffset ChangedUtc);

@@ -145,7 +145,7 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
     {
         await using var tx = await data.Transaction(ct);
         await access.AsTeacher(LmsPermissions.Template, ct);
-        var title = StudioDocuments.RequireSemesterTitle(input.Title);
+        var title = StudioDocuments.StampTitle(input.Title, data.Now);
         ScoreAndAttempts(input.MaxScore, input.MaxAttempts);
         var id = Guid.NewGuid();
         var family = id;

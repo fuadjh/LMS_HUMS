@@ -1,10 +1,11 @@
 using ReusableAccess.Contracts;
+using ReusableAccess.Domain.Academics;
 
 namespace ReusableAccess.Web.Academics;
 
 internal sealed class StudioEditorModel(StudioTemplateDetails source)
 {
-    internal string Title { get; set; } = source.Template.Title;
+    internal string Title { get; set; } = TemplateSemesterTitle.BaseTitle(source.Template.Title);
     internal string? Description { get; set; } = source.Template.Description;
     internal List<StudioChapterForm> Chapters { get; } = source.Content.Chapters.OrderBy(c => c.Position).Select(c => new StudioChapterForm(c)).ToList();
     internal Dictionary<Guid, FileRow> Files { get; } = source.Files.ToDictionary(f => f.Id);

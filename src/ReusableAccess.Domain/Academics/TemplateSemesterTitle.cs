@@ -6,49 +6,55 @@ namespace ReusableAccess.Domain.Academics;
 public static class TemplateSemesterTitle
 {
     public const int MaxLength = 180;
-    public const string ValidationMessage =
-        "نام الگو را با نیم‌سال طراحی یا بازنگری تمام کنید؛ نمونه: پرستاری در عمل · مهر ۱۴۰۵.";
-
     private const string PersianDigits = "۰۱۲۳۴۵۶۷۸۹";
 
-    public static bool TryNormalize(string? value, out string title)
+    // Design semester, not the term of the offering/assignment built from the template.
+    public static string Label(DateTimeOffset now)
+    {
+        var tehran = JalaliTime.InTehran(now);
+        var calendar = new PersianCalendar();
+        var month = calendar.GetMonth(tehran);
+        var year = calendar.GetYear(tehran) - (month <= 3 ? 1 : 0);
+        var season = month switch { >= 7 and <= 10 => "مهرماه", >= 4 and <= 6 => "تابستان", _ => "بهمن‌ماه" };
+        return $"{season}-{new string(year.ToString("0000", CultureInfo.InvariantCulture).Select(c => PersianDigits[c - '0']).ToArray())}";
+    }
+
+    public static bool TryStamp(string? input, DateTimeOffset now, out string title)
     {
         title = "";
-        if (!TryParts(value, out var name, out var season, out var year)) return false;
-
-        var localizedYear = new string(year.Select(c => PersianDigits[c - '0']).ToArray());
-        var normalized = $"{name} · {season} {localizedYear}";
-        if (normalized.Length > MaxLength) return false;
-        title = normalized;
+        var name = input?.Trim() ?? "";
+        if (name.Length is 0 or > MaxLength || name.Any(char.IsControl)) return false;
+        name = BaseTitle(name);
+        if (name.Length == 0) return false;
+        var stamped = $"{name} · {Label(now)}";
+        if (stamped.Length > MaxLength) return false;
+        title = stamped;
         return true;
     }
 
-    // The semester qualifies the template; it is not part of a new assignment's title.
-    // Legacy names without a valid suffix are returned unchanged.
+    // Recognize previously saved names, without rewriting any history or stripping arbitrary hyphens.
+    // Used for editor inputs as well as the actual title of a new assignment made from a template.
     public static string BaseTitle(string value)
-        => TryParts(value, out var name, out _, out _) ? name : value;
-
-    private static bool TryParts(string? value, out string name, out string season, out string year)
     {
-        name = season = year = "";
-        var text = value?.Trim() ?? "";
-        if (text.Length is 0 or > MaxLength || text.Any(char.IsControl)) return false;
-        var separator = text.LastIndexOf('·');
-        if (separator <= 0) return false;
-
-        var stem = text[..separator].TrimEnd();
-        var term = IdentityRules.NormalizeDigits(text[(separator + 1)..])
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (stem.Length == 0 || term.Length != 2 ||
-            term[0] is not ("مهر" or "بهمن" or "تابستان") ||
-            term[1].Length != 4 || !term[1].All(char.IsAsciiDigit) ||
-            !int.TryParse(term[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ||
-            parsed is < 1300 or > 1600)
-            return false;
-
-        name = stem;
-        season = term[0];
-        year = term[1];
-        return true;
+        while (true)
+        {
+            var separator = value.LastIndexOf('·');
+            if (separator <= 0 || !IsSemester(value[(separator + 1)..])) return value;
+            var name = value[..separator].TrimEnd();
+            if (name.Length == 0) return value;
+            value = name;
+        }
     }
+
+    private static bool IsSemester(string suffix)
+    {
+        var text = IdentityRules.NormalizeDigits(suffix.Trim());
+        var split = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (split is ["مهر" or "بهمن" or "تابستان", var year]) return CalendarYear(year);
+        return text.Split('-') is ["مهرماه" or "مهر‌ماه" or "بهمن‌ماه" or "بهمنماه" or "تابستان", var stampedYear]
+            && CalendarYear(stampedYear);
+    }
+
+    private static bool CalendarYear(string year) => year.Length == 4 && year.All(char.IsAsciiDigit)
+        && int.TryParse(year, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value is >= 1300 and <= 1600;
 }

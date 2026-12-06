@@ -59,44 +59,50 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
             .Take(500).ToArrayAsync(ct);
     }
 
-    private IQueryable<StudioTemplateCard> Cards(string search, Guid? templateId = null) =>
+    private IQueryable<StudioTemplateCard> Cards(string search, Guid? templateId = null, Guid? courseId = null) =>
         from t in data.Read<CourseTemplate>()
         join c in data.Read<CatalogCourse>() on t.CourseId equals c.Id
         where t.Active && t.OwnerId == access.ActorId && (!templateId.HasValue || t.Id == templateId.Value)
+            && (!courseId.HasValue || t.CourseId == courseId.Value)
             && (search == "" || t.Title.Contains(search) || c.Title.Contains(search) || c.Code.Contains(search))
         // Sort on database scalar fields before projecting to StudioTemplateCard.
         orderby (t.UpdatedUtc ?? data.Read<TemplateVersion>()
             .Where(v => v.TemplateId == t.Id)
-            .OrderByDescending(v => v.Number)
+            .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
             .Select(v => (DateTimeOffset?)v.CreatedUtc)
             .FirstOrDefault()) descending, t.Id
         select new StudioTemplateCard(t.Id, t.CourseId, c.Title, t.Title, t.Description, t.Revision,
             data.Read<TemplateVersion>()
                 .Where(v => v.TemplateId == t.Id)
-                .OrderByDescending(v => v.Number)
+                .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
                 .Select(v => (Guid?)v.Id)
                 .FirstOrDefault(),
             data.Read<TemplateVersion>()
                 .Where(v => v.TemplateId == t.Id)
-                .OrderByDescending(v => v.Number)
+                .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
                 .Select(v => v.ChapterCount)
                 .FirstOrDefault(),
             data.Read<TemplateVersion>()
                 .Where(v => v.TemplateId == t.Id)
-                .OrderByDescending(v => v.Number)
+                .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
                 .Select(v => v.LessonCount)
                 .FirstOrDefault(),
             t.UpdatedUtc ?? data.Read<TemplateVersion>()
                 .Where(v => v.TemplateId == t.Id)
-                .OrderByDescending(v => v.Number)
+                .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
                 .Select(v => (DateTimeOffset?)v.CreatedUtc)
-                .FirstOrDefault());
+                .FirstOrDefault(),
+            data.Read<TemplateVersion>().Where(v => v.TemplateId == t.Id)
+                .OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition)
+                .Select(v => (int?)v.Number).FirstOrDefault());
 
-    public async Task<StudioBank> Bank(string? search, int page, CancellationToken ct)
+    public Task<StudioBank> Bank(string? search, int page, CancellationToken ct) => BankForCourse(null, search, page, ct);
+
+    internal async Task<StudioBank> BankForCourse(Guid? courseId, string? search, int page, CancellationToken ct)
     {
         await access.AsTeacher(LmsPermissions.Template, ct);
         var q = LmsError.Text(search, 80, true);
-        var rows = await Cards(q)
+        var rows = await Cards(q, courseId: courseId)
             .Skip(PageOffset(page)).Take(PageSize + 1).ToArrayAsync(ct);
         return new(rows.Take(PageSize).ToArray(), rows.Length > PageSize, flags.ScheduleEnabled);
     }
@@ -104,8 +110,8 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
     public async Task<StudioVersionList> Versions(Guid templateId, int page, CancellationToken ct)
     {
         _ = await Own(templateId, false, ct);
-        var rows = await data.Read<TemplateVersion>().Where(v => v.TemplateId == templateId).OrderByDescending(v => v.Number)
-            .Skip(PageOffset(page)).Take(PageSize + 1).Select(v => new StudioVersionHeader(v.Id, v.Number, v.CreatedUtc)).ToArrayAsync(ct);
+        var rows = await VersionsOf(templateId).Skip(PageOffset(page)).Take(PageSize + 1)
+            .Select(v => new StudioVersionHeader(v.Id, v.Number, v.CreatedUtc, v.Edition, v.DisplayTitle)).ToArrayAsync(ct);
         return new(rows.Take(PageSize).ToArray(), rows.Length > PageSize);
     }
 
@@ -133,7 +139,7 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
             CourseId = input.CourseId,
             OwnerId = access.ActorId,
             Active = true,
-            Title = StudioDocuments.RequireSemesterTitle(input.Title),
+            Title = StudioDocuments.StampTitle(input.Title, data.Now),
             Description = LmsError.Text(input.Description, 180, true),
             UpdatedUtc = data.Now
         };
@@ -149,10 +155,10 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
         var template = await Own(templateId, true, ct);
         RequireRevision(template.Revision, input.ExpectedRevision);
         await VerifyMedia(template, content, ct);
-        template.Title = StudioDocuments.RequireSemesterTitle(input.Title);
+        template.Title = StudioDocuments.StampTitle(input.Title, data.Now);
         template.Description = LmsError.Text(input.Description, 180, true);
-        var version = await Append(template, content, ct);
-        return await data.Finish(tx, new StudioVersionSaved(version.Id, version.Number, template.Revision), template.Id, ct);
+        var version = await Append(template, content, ct, input.UpdateCurrent);
+        return await data.Finish(tx, new StudioVersionSaved(version.Id, version.Number, template.Revision, version.Edition), template.Id, ct);
     }
 
     public async Task<bool> Archive(Guid templateId, StudioRevision input, CancellationToken ct)
@@ -166,13 +172,20 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
         return await data.Finish(tx, true, row.Id, ct);
     }
 
-    internal async Task<TemplateVersion> Append(CourseTemplate template, StudioContent content, CancellationToken ct)
+    private IOrderedQueryable<TemplateVersion> VersionsOf(Guid id) => data.Read<TemplateVersion>()
+        .Where(v => v.TemplateId == id).OrderByDescending(v => v.Number).ThenByDescending(v => v.Edition);
+
+    internal async Task<TemplateVersion> Append(CourseTemplate template, StudioContent content, CancellationToken ct, bool updateCurrent = false)
     {
-        var last = await data.Read<TemplateVersion>().Where(v => v.TemplateId == template.Id).MaxAsync(v => (int?)v.Number, ct) ?? 0;
+        var last = await VersionsOf(template.Id).Select(v => new { v.Number, v.Edition }).FirstOrDefaultAsync(ct);
+        if (updateCurrent && last is null) throw LmsError.Conflict("این الگو هنوز نسخه‌ای برای به‌روزرسانی ندارد.");
+        // A new physical snapshot keeps old schedule receipts, media and historical links pinned to what was used.
         var version = new TemplateVersion
         {
             TemplateId = template.Id,
-            Number = last + 1,
+            Number = updateCurrent ? last!.Number : checked((last?.Number ?? 0) + 1),
+            Edition = updateCurrent ? checked(last!.Edition + 1) : 1,
+            DisplayTitle = template.Title,
             CreatedUtc = data.Now,
             ChapterCount = content.Chapters.Length,
             LessonCount = content.Chapters.Sum(c => c.Lessons.Length),

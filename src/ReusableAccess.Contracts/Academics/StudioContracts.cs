@@ -12,16 +12,16 @@ public sealed record StudioAssessment(Guid Key, Guid? LessonKey, string Title, s
     int MaxAttempts, decimal MaxScore, bool IsQuiz, QuizQuestionRow[]? Quiz, int? StartDay, int? DueDay, int? EndDay);
 
 public sealed record StudioTemplateCard(Guid Id, Guid CourseId, string Course, string Title, string? Description, Guid Revision,
-    Guid? LatestVersion, int? ChapterCount, int? LessonCount, DateTimeOffset? UpdatedUtc);
+    Guid? LatestVersion, int? ChapterCount, int? LessonCount, DateTimeOffset? UpdatedUtc, int? LatestNumber = null);
 public sealed record StudioBank(StudioTemplateCard[] Rows, bool HasMore, bool ScheduleEnabled);
-public sealed record StudioVersionHeader(Guid Id, int Number, DateTimeOffset CreatedUtc);
+public sealed record StudioVersionHeader(Guid Id, int Number, DateTimeOffset CreatedUtc, int Edition = 1, string? Title = null);
 public sealed record StudioVersionList(StudioVersionHeader[] Rows, bool HasMore);
 public sealed record StudioTemplateDetails(StudioTemplateCard Template, Guid? VersionId, int Format,
     StudioContent Content, FileRow[] Files);
 public sealed record StudioCreateTemplate(Guid CourseId, string Title, string? Description);
-public sealed record StudioSaveVersion(Guid ExpectedRevision, string Title, string? Description, StudioContent Content);
+public sealed record StudioSaveVersion(Guid ExpectedRevision, string Title, string? Description, StudioContent Content, bool UpdateCurrent = false);
 public sealed record StudioRevision(Guid ExpectedRevision);
-public sealed record StudioVersionSaved(Guid VersionId, int Number, Guid Revision);
+public sealed record StudioVersionSaved(Guid VersionId, int Number, Guid Revision, int Edition = 1);
 
 public sealed record StudioTarget(Guid Id, Guid TermId, int Year, TermSeason Season, string Course, string Group,
     OfferingAudience Audience, Guid[] CohortIds, int EligibleStudents, int ActiveEnrollments, Guid Revision,

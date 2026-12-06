@@ -88,6 +88,27 @@ public sealed partial class LmsPersistenceTests
                 return file.ContentType;
             });
             var enrollment = await As(pupil.Id, new JoinOfferingCommand(o.Id));
+            var initialStyle = await As(lead.Id, new GetOfferingQuery(o.Id, "teacher", false));
+            Assert.True(initialStyle.CanEditTitleStyle);
+            Assert.True(initialStyle.CanUploadTitleImage);
+            var stylePng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGO8d+b/fwYGBgYmBigAADiXA6zjAuvhAAAAAElFTkSuQmCC");
+            var hero = await Upload(lead.Id, o.Id, MediaPurpose.OfferingTitleImage, "hero.png", stylePng);
+            Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => ReadFile(lead.Id, hero.Id))).StatusCode);
+            var style = new SaveOfferingTitleStyleCommand(o.Id, new(initialStyle.Revision, "#156756", LearningCoverAction.Replace, hero.Id));
+            Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => As(pupil.Id, style))).StatusCode);
+            Assert.Equal(400, (await Assert.ThrowsAsync<UseCaseException>(() => As(lead.Id, style with
+            { Input = style.Input with { Color = "red" } }))).StatusCode);
+            Assert.True(await As(lead.Id, style));
+            Assert.Equal(409, (await Assert.ThrowsAsync<UseCaseException>(() => As(lead.Id, style))).StatusCode);
+            Assert.Equal(hero.Id, (await As(pupil.Id, new GetOfferingQuery(o.Id, "student", false))).Offering.TitleCardImageId);
+            Assert.Null((await As(visitor.Id, new GetOfferingQuery(o.Id, "student", false))).Offering.TitleCardImageId);
+            Assert.Equal("image/png", await ReadFile(pupil.Id, hero.Id));
+            Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => ReadFile(visitor.Id, hero.Id))).StatusCode);
+            var styled = await As(lead.Id, new GetOfferingQuery(o.Id, "teacher", false));
+            Assert.Equal("#156756", styled.Offering.TitleCardColor);
+            Assert.True(await As(lead.Id, new SaveOfferingTitleStyleCommand(o.Id, new(styled.Revision, null, LearningCoverAction.Remove))));
+            Assert.Null((await As(pupil.Id, new GetOfferingQuery(o.Id, "student", false))).Offering.TitleCardImageId);
+            Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => ReadFile(pupil.Id, hero.Id))).StatusCode);
             var before = await As(pupil.Id, new GetLearningCurriculumQuery(o.Id, "student"));
             Assert.Equal(old.Id, Assert.Single(Assert.Single(before.Chapters).Lessons).Id);
             Assert.Null(Assert.Single(before.Chapters).Summary);
@@ -128,6 +149,8 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(release, await As(lead.Id, publishRequest));
             var current = await As(pupil.Id, new GetLearningCurriculumQuery(o.Id, "student"));
             Assert.Equal(1, current.CompletedLessons);
+            var evaluation = await As(lead.Id, new GetStudentEvaluationQuery(o.Id, new(1, LmsTablePage.DefaultSize)));
+            Assert.Equal(20m, Assert.Single(evaluation.Rows).Content);
             Assert.Equal(cover.Id, Assert.Single(Assert.Single(current.Chapters).Lessons).Thumbnail.CoverId);
             Assert.Equal("image/png", await ReadFile(pupil.Id, cover.Id));
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => ReadFile(visitor.Id, cover.Id))).StatusCode);

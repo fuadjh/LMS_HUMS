@@ -4,7 +4,7 @@ namespace ReusableAccess.Domain.Academics;
 public enum TermSeason { Mehr = 1, Bahman = 2, Summer = 3 }
 public enum OfferingAudience { General = 1, Common = 2, Specialized = 3 }
 public enum EnrollmentStatus { Active = 1, WithdrawnByStudent = 2, RemovedByAdmin = 3 }
-public enum MediaPurpose { InstructorAvatar = 1, StudentAvatar = 2, LessonMaterial = 3, Submission = 4, RosterExcel = 5, TemplateMaterial = 6, TemplateCover = 7, CurriculumFile = 8, CurriculumCover = 9, OfferingRosterExcel = 10, AssignmentPrompt = 11 }
+public enum MediaPurpose { InstructorAvatar = 1, StudentAvatar = 2, LessonMaterial = 3, Submission = 4, RosterExcel = 5, TemplateMaterial = 6, TemplateCover = 7, CurriculumFile = 8, CurriculumCover = 9, OfferingRosterExcel = 10, AssignmentPrompt = 11, OfferingTitleImage = 12 }
 public enum UploadState { Pending = 1, Receiving = 2, Stored = 3, Rejected = 4, Interrupted = 5, Incomplete = 6, Discarded = 7 }
 
 public sealed class Faculty
@@ -115,6 +115,9 @@ public sealed class Offering
 {
     public string? DraftIntroduction { get; set; }
     public string? PublishedIntroduction { get; set; }
+    public string? TitleCardColor { get; set; }
+    public Guid? TitleCardImageId { get; set; }
+    public Guid? RestoredTemplateVersionId { get; set; }
     public int CurriculumVersion { get; set; }
     public Guid? PublishedCurriculumToken { get; set; }
     public Guid? PublishedCurriculumScope { get; set; }
@@ -162,6 +165,8 @@ public sealed class CourseTemplate
 
 public sealed class TemplateVersion
 {
+    public int Edition { get; set; } = 1;
+    public string? DisplayTitle { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid TemplateId { get; set; }
     public int Number { get; set; }

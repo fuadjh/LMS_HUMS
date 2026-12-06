@@ -12,6 +12,8 @@ public interface ILmsOfferings
     Task<Guid> CoTeachAsync(Guid offeringId, CoTeacherEdit input, CancellationToken ct);
     Task<Guid> SaveSectionAsync(Guid offeringId, string kind, SectionEdit input, CancellationToken ct);
     Task<bool> PublishChapterAsync(Guid offeringId, Guid chapterId, CancellationToken ct);
+    Task<StudioBank> OfferingTemplateOptionsAsync(Guid offeringId, string? search, int page, CancellationToken ct);
+    Task<bool> SaveTitleStyleAsync(Guid offeringId, OfferingTitleStyleEdit input, CancellationToken ct);
     Task<TemplateRow[]> TemplatesAsync(CancellationToken ct);
     Task<Guid> SaveTemplateAsync(Guid offeringId, TemplateSave input, CancellationToken ct);
     Task<bool> ApplyTemplateAsync(Guid offeringId, TemplateApply input, CancellationToken ct);
@@ -79,4 +81,19 @@ public sealed class ApplyTemplateCommandHandler(ILmsOfferings feature) : IReques
 {
     public Task<bool> Handle(ApplyTemplateCommand request, CancellationToken ct)
         => feature.ApplyTemplateAsync(request.OfferingId, request.Input, ct);
+}
+
+public sealed record GetOfferingTemplateOptionsQuery(Guid OfferingId, string? Search, int Page) : IRequest<StudioBank>;
+public sealed record SaveOfferingTitleStyleCommand(Guid OfferingId, OfferingTitleStyleEdit Input) : IRequest<bool>, IConcurrencyConflictRequest;
+
+public sealed class GetOfferingTemplateOptionsHandler(ILmsOfferings feature) : IRequestHandler<GetOfferingTemplateOptionsQuery, StudioBank>
+{
+    public Task<StudioBank> Handle(GetOfferingTemplateOptionsQuery request, CancellationToken ct)
+        => feature.OfferingTemplateOptionsAsync(request.OfferingId, request.Search, request.Page, ct);
+}
+
+public sealed class SaveOfferingTitleStyleHandler(ILmsOfferings feature) : IRequestHandler<SaveOfferingTitleStyleCommand, bool>
+{
+    public Task<bool> Handle(SaveOfferingTitleStyleCommand request, CancellationToken ct)
+        => feature.SaveTitleStyleAsync(request.OfferingId, request.Input, ct);
 }

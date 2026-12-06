@@ -938,6 +938,7 @@ namespace ReusableAccess.Infrastructure.Persistence.Migrations
                 });
             AcademicLearningSchemaV4.Build(modelBuilder);
             AcademicUploadSchemaV5.Build(modelBuilder);
+            AcademicOfferingStyleSchemaV6.Build(modelBuilder);
 #pragma warning restore 612, 618
         }
     }

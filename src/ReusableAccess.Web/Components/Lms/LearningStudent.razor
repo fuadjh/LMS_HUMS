@@ -4,13 +4,13 @@
 
 <section class="learning-scope" aria-label="فضای یادگیری دوره" aria-busy="@(_loading ? "true" : "false")">
     <LearningHeader Offering="@(Offering ?? _offering)" Id="@OfferingId" View="@View" Title="@Title" Summary="@_course?.Summary" Draft="@Draft"
-                    Hero="@(LessonId is null && _course is not null)" ShowDraft="@ShowDraft" Status="@Status">
-        <Actions>
+                    Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
+        <Toolbar>
             @if (First is { } item)
             { <a class="course-btn mint" href="@LessonUrl(item.Id)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
             else if (View == "student" && _course?.VisibleLessons > 0)
             { <span class="course-btn mint"><LearningIcon Name="check" Size="15" />همه درس‌ها تکمیل شده‌اند</span> }
-        </Actions>
+        </Toolbar>
     </LearningHeader>
     @if (_loadError is not null)
     {
@@ -153,6 +153,7 @@
     [Parameter] public Guid? MaterialKey { get; set; }
     [Parameter] public bool Draft { get; set; }
     [Parameter] public bool ShowDraft { get; set; }
+    [Parameter] public bool Embedded { get; set; }
     private (Guid, string, Guid?, Guid?, bool)? _current;
     private CancellationTokenSource? _request;
     private OfferingRow? _offering;
@@ -161,7 +162,7 @@
     private LearningReadMaterial? _material;
     private ElementReference _heading;
     private string? _loadError;
-    private bool _loading, _focus;
+    private bool _loading, _focus, _canPreviewDraft;
     private string Title => _course?.Title ?? (Offering ?? _offering)?.Course ?? "فضای یادگیری";
     private string Status => Draft ? "پیش‌نمایش پیش‌نویس" : View == "preview" ? "پیش‌نمایش نسخهٔ منتشرشده" : "محتوای قابل مشاهده";
     private string CourseUrl => LearningUi.Offer(OfferingId, View is "student" or "preview" ? View : "student", Draft);
@@ -179,7 +180,7 @@
         _current = next;
         _request?.Cancel(); _request?.Dispose(); _request = new();
         var ct = _request.Token;
-        _course = null; _lesson = null; _material = null; _offering = null; _loadError = null;
+        _course = null; _lesson = null; _material = null; _offering = null; _loadError = null; _canPreviewDraft = false;
         _loading = true;
         try
         {
@@ -188,7 +189,7 @@
             if (Offering is null)
             {
                 var meta = await Get<OfferingDetails>($"offerings/{OfferingId:D}?view={View}&includeContent=false", ct);
-                ct.ThrowIfCancellationRequested(); _offering = meta.Offering;
+                ct.ThrowIfCancellationRequested(); _offering = meta.Offering; _canPreviewDraft = meta.CanPreviewDraft;
             }
             var root = $"offerings/{next.OfferingId:D}/learning";
             if (next.LessonId is not { } l)

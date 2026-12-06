@@ -6,7 +6,7 @@ using ReusableAccess.Infrastructure.Identity;
 
 namespace ReusableAccess.Infrastructure.Academics;
 
-internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, StudioTemplates studioTemplates, StudioMaterializer materializer) : ILmsOfferings
+internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, StudioTemplates studioTemplates, StudioMaterializer materializer, LmsPrivateStorage storage) : ILmsOfferings
 {
     internal IQueryable<OfferingInfo> Infos() => from o in data.Read<Offering>()
         join c in data.Read<CatalogCourse>() on o.CourseId equals c.Id
@@ -118,8 +118,21 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
         var canReleaseGrade = canCheckWork && access.HasTeacher(LmsPermissions.Release);
         var hasChapters = teacher && await data.Read<Chapter>().AnyAsync(c => c.OfferingId == offeringId, ct);
         var hasEnrollments = admin && await data.Read<Enrollment>().AnyAsync(e => e.OfferingId == offeringId, ct);
-        return new(Row(info, lead, targets, study, own, now, hasEnrollments), chapters, coTeachers,
-            teacher && writable && isLead && access.HasTeacher(LmsPermissions.Content),
+        var canEdit = teacher && writable && isLead && access.HasTeacher(LmsPermissions.Content);
+        var canPreviewDraft = (teacher || preview) && (isLead || co?.CanPublish == true && access.HasTeacher(LmsPermissions.Publish));
+        var canShowStyle = teacher || preview || view == "student" && canReadChapters;
+        var o = info.Offering;
+        Guid? restoredTemplate = null;
+        if (teacher && isLead && access.HasTeacher(LmsPermissions.Template) && o.RestoredTemplateVersionId is { } sourceId)
+        {
+            restoredTemplate = await (from v in data.Read<TemplateVersion>() join t in data.Read<CourseTemplate>() on v.TemplateId equals t.Id
+                                      where v.Id == sourceId && t.Active && t.OwnerId == access.ActorId && t.CourseId == o.CourseId
+                                      select (Guid?)t.Id).SingleOrDefaultAsync(ct);
+        }
+        var row = Row(info, lead, targets, study, own, now, hasEnrollments);
+        if (canShowStyle) row = row with { TitleCardColor = o.TitleCardColor, TitleCardImageId = o.TitleCardImageId };
+        return new(row, chapters, coTeachers,
+            canEdit,
             teacher && writable && (isLead || co?.CanPublish == true) && access.HasTeacher(LmsPermissions.Publish),
             writable && canDraftGrade, writable && canReleaseGrade,
             isLead, preview || !writable || (view == "student" && !LmsAccess.IsCurrentEnrollment(own, study)), hasChapters)
@@ -127,7 +140,15 @@ internal sealed partial class LmsOfferings(LmsData data, LmsAccess access, Studi
             CanAddToRoster = access.CanAddToRoster(info, view),
             CanImportRoster = access.CanAddToRoster(info, view, workbook: true),
             RosterEnrollmentOpen = (teacher || admin) && LmsAccess.RosterEnrollmentOpen(info, now),
-            CanReviewAssignments = canDraftGrade || canReleaseGrade
+            CanReviewAssignments = canDraftGrade || canReleaseGrade,
+            CanEditTitleStyle = canEdit,
+            CanUploadTitleImage = canEdit && access.HasTeacher(LmsPermissions.LessonUpload),
+            CanPreviewDraft = canPreviewDraft,
+            TitleIntroduction = teacher && canPreviewDraft ? o.DraftIntroduction ?? o.PublishedIntroduction
+                : canReadChapters ? o.PublishedIntroduction : null,
+            DraftPreviewIntroduction = preview && canPreviewDraft ? o.DraftIntroduction ?? o.PublishedIntroduction : null,
+            Revision = teacher && isLead ? o.Revision : Guid.Empty,
+            RestoredTemplateId = restoredTemplate
         };
     }
 

@@ -188,6 +188,13 @@ internal static class AcademicModel
             b.Property(x => x.CurriculumVersion).HasColumnType("int").HasDefaultValue(0);
             b.Property(x => x.PublishedCurriculumToken).HasColumnType("uniqueidentifier");
             b.Property(x => x.PublishedCurriculumScope).HasColumnType("uniqueidentifier");
+            b.Property(x => x.TitleCardColor).HasMaxLength(7).HasColumnType("nvarchar(7)");
+            b.Property(x => x.TitleCardImageId).HasColumnType("uniqueidentifier");
+            b.Property(x => x.RestoredTemplateVersionId).HasColumnType("uniqueidentifier");
+            b.HasIndex(x => x.TitleCardImageId);
+            b.HasIndex(x => x.RestoredTemplateVersionId);
+            b.HasOne<Media>().WithMany().HasForeignKey(x => x.TitleCardImageId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<TemplateVersion>().WithMany().HasForeignKey(x => x.RestoredTemplateVersionId).OnDelete(DeleteBehavior.NoAction);
         });
         model.Entity<OfferingCohort>(b =>
         {
@@ -243,7 +250,9 @@ internal static class AcademicModel
             b.Property(x => x.Number).HasColumnType("int");
             b.Property(x => x.CreatedUtc).HasColumnType("datetimeoffset");
             b.Property(x => x.Snapshot).HasColumnType("nvarchar(max)").IsRequired();
-            b.HasIndex(x => new { x.TemplateId, x.Number }).IsUnique();
+            b.Property(x => x.Edition).HasColumnType("int").HasDefaultValue(1);
+            b.Property(x => x.DisplayTitle).HasColumnType("nvarchar(180)").HasMaxLength(180);
+            b.HasIndex(x => new { x.TemplateId, x.Number, x.Edition }).IsUnique();
             b.HasOne<CourseTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.NoAction);
             b.Property(x => x.ChapterCount).HasColumnType("int");
             b.Property(x => x.LessonCount).HasColumnType("int");

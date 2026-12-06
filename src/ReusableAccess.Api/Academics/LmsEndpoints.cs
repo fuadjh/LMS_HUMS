@@ -55,6 +55,11 @@ public static class LmsEndpoints
         r.MapPost("/offerings/{id:guid}/co-teachers", (Guid id, CoTeacherEdit input, ISender s, CancellationToken ct) => Send(s, new SetCoTeacherCommand(id, input), ct)).WithName("lms.offering.co-teacher");
         r.MapPost("/offerings/{id:guid}/content/{kind}", (Guid id, string kind, SectionEdit input, ISender s, CancellationToken ct) => Send(s, new SaveSectionCommand(id, kind, input), ct)).WithName("lms.content.write");
         r.MapPost("/offerings/{id:guid}/chapters/{chapter:guid}/publish", (Guid id, Guid chapter, ISender s, CancellationToken ct) => Send(s, new PublishChapterCommand(id, chapter), ct)).WithName("lms.chapter.publish");
+        r.MapGet("/offerings/{id:guid}/template-options", (Guid id, string? search, int? page, ISender s, CancellationToken ct) =>
+            Send(s, new GetOfferingTemplateOptionsQuery(id, search, page ?? 1), ct)).WithName("lms.offering.template-options");
+        r.MapPost("/offerings/{id:guid}/title-style", (Guid id, OfferingTitleStyleEdit input, ISender s, CancellationToken ct) =>
+            Send(s, new SaveOfferingTitleStyleCommand(id, input), ct))
+            .WithMetadata(new RequestSizeLimitAttribute(4096)).WithName("lms.offering.title-style");
         r.MapGet("/templates", (ISender s, CancellationToken ct) => Send(s, new GetTemplatesQuery(), ct)).WithName("lms.template.read");
         r.MapPost("/offerings/{id:guid}/templates/save", (Guid id, TemplateSave input, ISender s, CancellationToken ct) => Send(s, new SaveTemplateCommand(id, input), ct)).WithName("lms.template.save");
         r.MapPost("/offerings/{id:guid}/templates/apply", (Guid id, TemplateApply input, ISender s, CancellationToken ct) => Send(s, new ApplyTemplateCommand(id, input), ct)).WithName("lms.template.apply");

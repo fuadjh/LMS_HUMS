@@ -42,7 +42,8 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
                             c.PublishedUtc != null && c.PublishedUtc <= now &&
                             (c.VisibleFromUtc == null || c.VisibleFromUtc <= now) &&
                             (l.VisibleFromUtc == null || l.VisibleFromUtc <= now)
-                      select l.Id;
+                      select l.StableLessonId ?? l.Id;
+        lessons = lessons.Distinct();
         var lessonCount = await lessons.CountAsync(ct);
         var progress = await data.Read<LessonProgress>().Where(p => ids.Contains(p.EnrollmentId) &&
             p.ClearedUtc == null && lessons.Contains(p.LessonId)).Select(p => new { p.EnrollmentId, p.LessonId })

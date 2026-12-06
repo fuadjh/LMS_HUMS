@@ -1,0 +1,144 @@
+@inherits LmsPage
+
+<section class="lms-card ra-offer-template-actions" aria-label="الگوهای محتوای آموزشی">
+    <div><h2>الگوی محتوای آموزشی</h2><p class="lms-muted">فقط فصل‌ها، درسک‌ها و منابع آموزشی؛ جدا از تکلیف و سوابق دانشجو.</p></div>
+    <div class="lms-row">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Open(false))" Disabled="@(Busy || !Details.HasChapters)">ذخیره در قالب</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => Open(true))" Disabled="@(Busy || !Details.TeacherEditor || Details.HasChapters)">بازیابی از قالب</MudButton>
+        @if (StudioEnabled && Details.TeacherEditor && !Details.HasChapters)
+        {
+            <MudButton Href="@($"/lms/templates?course={Details.Offering.CourseId:D}&target={Details.Offering.Id:D}")">کارگاه زمان‌بندی از قالب</MudButton>
+        }
+    </div>
+    @if (Details.TeacherEditor && Details.HasChapters) { <p class="lms-muted">برای حفظ محتوای موجود، بازیابی فقط در ارائهٔ بدون فصل فعال است.</p> }
+</section>
+<LmsDialog @bind-Visible="_open" Title="@(_restore ? "بازیابی از قالب" : "ذخیره در قالب")" Busy="@Busy" Error="@Error" OnSave="Save" SaveText="@ActionLabel">
+    <div class="lms-row">
+        <label>جست‌وجوی الگو <input type="search" maxlength="80" @bind="_search" disabled="@Busy" /></label>
+        <MudButton OnClick="Search" Disabled="@Busy">جست‌وجو</MudButton>
+    </div>
+    <LmsChoice Label="@(_restore ? "الگوی محتوا" : "الگوی مقصد")" Options="@Families" Value="@(_family?.Id)" ValueChanged="ChooseFamily"
+               EmptyText="@(_restore ? "الگو را انتخاب کنید" : "ساخت الگوی مستقل")" Disabled="@Busy" />
+    @if (_bankPage > 1 || _bank.HasMore)
+    {
+        <div class="lms-row">
+            <MudButton OnClick="@(() => FamilyPage(_bankPage - 1))" Disabled="@(Busy || _bankPage <= 1)">الگوهای قبلی</MudButton>
+            <span>صفحهٔ @Fa(_bankPage)</span>
+            <MudButton OnClick="@(() => FamilyPage(_bankPage + 1))" Disabled="@(Busy || !_bank.HasMore)">الگوهای بعدی</MudButton>
+        </div>
+    }
+    @if (_restore)
+    {
+        @if (_bank.Rows.Length == 0) { <p>الگویی از همین درس مطابق جست‌وجو پیدا نشد.</p> }
+        else if (_family is not null)
+        {
+            <LmsChoice Label="نسخه برای بازیابی" Options="@Versions" @bind-Value="_version" Disabled="@Busy" />
+            @if (_history.Rows.Length == 0) { <p>برای این الگو نسخه‌ای ذخیره نشده است.</p> }
+            @if (_versionPage > 1 || _history.HasMore)
+            {
+                <div class="lms-row">
+                    <MudButton OnClick="@(() => VersionPage(_versionPage - 1))" Disabled="@(Busy || _versionPage <= 1)">نسخه‌های قبلی</MudButton>
+                    <span>صفحهٔ @Fa(_versionPage)</span>
+                    <MudButton OnClick="@(() => VersionPage(_versionPage + 1))" Disabled="@(Busy || !_history.HasMore)">نسخه‌های بعدی</MudButton>
+                </div>
+            }
+        }
+        <p class="lms-muted">فصل‌های نسخهٔ انتخابی به‌صورت پیش‌نویس می‌آیند؛ انتشار و تنظیم زمان نمایش جداست. تکلیف‌های موجود تغییر نمی‌کنند.</p>
+    }
+    else
+    {
+        <label>نام الگو <input @bind="_name" maxlength="180" disabled="@Busy" /></label>
+        <p class="lms-muted">نیم‌سال بر اساس تاریخ روزِ تهران به‌طور خودکار افزوده می‌شود؛ فقط نام الگو را بنویسید.</p>
+        @if (_family is { LatestVersion: not null } current)
+        {
+            <label class="lms-inline"><input type="checkbox" @bind="_updateCurrent" disabled="@Busy" /> به‌روزرسانی نسخهٔ جاری (نسخهٔ @Fa(current.LatestNumber))</label>
+            <p class="lms-muted">اگر این گزینه خاموش باشد، شمارهٔ تازه ساخته می‌شود. به‌روزرسانی شمارهٔ جاری را نگه می‌دارد و بازنگری قبلی را پاک نمی‌کند.</p>
+        }
+        <p class="lms-muted">نمای کاریِ ذخیره‌شدهٔ استاد، شامل تغییرات پیش‌نویس، در قالب کپی می‌شود؛ ذخیره در قالب به معنی انتشار درس نیست.</p>
+    }
+</LmsDialog>
+
+@code {
+    [Parameter, EditorRequired] public OfferingDetails Details { get; set; } = default!;
+    [Parameter] public bool StudioEnabled { get; set; }
+    [Parameter] public EventCallback Restored { get; set; }
+    private string Root => $"offerings/{Details.Offering.Id:D}";
+    private bool _open, _restore, _updateCurrent;
+    private string _name = "", _search = "", _query = "";
+    private Guid? _version;
+    private Guid _offeringRevision;
+    private StudioTemplateCard? _family;
+    private StudioBank _bank = new([], false, false);
+    private StudioVersionList _history = new([], false);
+    private int _bankPage = 1, _versionPage = 1;
+    private string ActionLabel => _restore ? "بازیابی به‌صورت پیش‌نویس" : _updateCurrent ? "به‌روزرسانی نسخهٔ جاری" : "ثبت نسخهٔ تازه";
+    private CatalogRow[] Families => _bank.Rows.Select(x => new CatalogRow(x.Id, x.Title)).ToArray();
+    private CatalogRow[] Versions => _history.Rows.Select(v => new CatalogRow(v.Id,
+        $"نسخهٔ {Fa(v.Number)}، بازنگری {Fa(v.Edition)} · {v.Title ?? "عنوان نسخهٔ قدیمی ثبت نشده"} · {DateText(v.CreatedUtc)}")).ToArray();
+
+    private Task Open(bool restore) => Run(async () =>
+    {
+        _restore = restore;
+        _search = _query = "";
+        _name = ""; _family = null; _version = null; _updateCurrent = false;
+        _history = new([], false);
+        var state = await Get<OfferingDetails>($"{Root}?view=teacher&includeContent=false");
+        if (restore && (!state.TeacherEditor || state.HasChapters))
+            throw new ArgumentException("بازیابی فقط برای ارائهٔ قابل‌ویرایش و بدون فصل مجاز است.");
+        if (!restore && !state.HasChapters) throw new ArgumentException("ارائه فصلی برای ذخیره در قالب ندارد.");
+        _offeringRevision = state.Revision;
+        await LoadFamilies(1);
+        if (!restore && state.RestoredTemplateId is { } source && _bank.Rows.FirstOrDefault(row => row.Id == source) is { } family)
+        {
+            _family = family;
+            _name = TemplateSemesterTitle.BaseTitle(family.Title);
+        }
+        _open = true;
+    });
+    private Task Search() => Run(async () => { _query = _search; await LoadFamilies(1); }, inlineErrors: true);
+    private Task FamilyPage(int page) => Run(() => LoadFamilies(page), inlineErrors: true);
+    private async Task LoadFamilies(int page)
+    {
+        _bank = await Get<StudioBank>($"{Root}/template-options?page={page}&search={Q(_query)}");
+        _bankPage = page;
+        _family = null; _version = null; _updateCurrent = false;
+        _history = new([], false);
+        _versionPage = 1;
+    }
+    private Task ChooseFamily(Guid? id) => Run(async () =>
+    {
+        _family = _bank.Rows.FirstOrDefault(row => row.Id == id);
+        _version = null; _updateCurrent = false;
+        _history = new([], false);
+        _versionPage = 1;
+        if (_restore) await LoadVersions(1);
+        else _name = _family is null ? "" : TemplateSemesterTitle.BaseTitle(_family.Title);
+    }, inlineErrors: true);
+    private Task VersionPage(int page) => Run(() => LoadVersions(page), inlineErrors: true);
+    private async Task LoadVersions(int page)
+    {
+        if (_family is not { } family) return;
+        _history = await Get<StudioVersionList>($"template-bank/{family.Id:D}/versions?page={page}");
+        _version = null;
+        _versionPage = page;
+    }
+    private Task Save() => Run(async () =>
+    {
+        if (!_open) return;
+        if (_restore)
+        {
+            if (_version is not { } version || !_history.Rows.Any(r => r.Id == version))
+                throw new ArgumentException("ابتدا نسخهٔ الگو را انتخاب کنید.");
+            _ = await Post<bool>($"{Root}/templates/apply", new TemplateApply(version, _offeringRevision));
+            _open = false;
+            Snack.Add("پیش‌نویس بازیابی شد؛ می‌توانید آن را ویرایش و جداگانه منتشر کنید.", Severity.Success);
+            await Restored.InvokeAsync();
+        }
+        else
+        {
+            _ = await Post<Guid>($"{Root}/templates/save", new TemplateSave(_family?.Id, _name, _updateCurrent, _family?.Revision, _offeringRevision));
+            _open = false;
+            Snack.Add(_updateCurrent ? "نسخهٔ جاری به‌روزرسانی شد." : "نسخهٔ تازهٔ قالب ذخیره شد.", Severity.Success);
+        }
+    }, inlineErrors: true);
+}

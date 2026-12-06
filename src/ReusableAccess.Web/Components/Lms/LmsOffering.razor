@@ -5,54 +5,49 @@
 
 <PageTitle>@(_details?.Offering.Course ?? "ارائهٔ درس")</PageTitle>
 <div class="@Panel">
-    @if (!LearningTab || _details is null || AwaitingTerm)
-    {
-    <header class="lms-head">
-        <h1>@(_details?.Offering.Course ?? "ارائهٔ درس")</h1>
-        @if (_details is { } d) { <p>گروه @Fa(d.Offering.Group) · @Fa(d.Offering.Term) · استاد مسئول @d.Offering.Lead</p> }
-        <a href="@($"/lms/offerings/{(View == "preview" ? "teacher" : View)}")" style="color:white">بازگشت به ارائه‌ها</a>
-    </header>
-    }
-    @if (Busy || _loading) { <MudProgressLinear Indeterminate="true" /> }
-    @if ((_routeError ?? Error) is { } error && !_confirm && !_gradeOpen && !_rosterOpen && !_templates && !_teachers)
-    { <MudAlert Severity="Severity.Error">@error</MudAlert> }
     @if (_details is { } dd)
     {
         var o = dd.Offering;
-        <div class="lms-card">
-            <div class="lms-row"><span class="lms-pill">@Audience(o.Audience)</span>
-                @if (View == "student") { <span class="lms-pill lms-ok">@State(o.Status)</span> }
-                @if (dd.ReadOnly) { <span class="lms-pill lms-warn">فقط‌خواندنی</span> }
-                @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
+        <section class="lms-card ra-offer-bar" aria-label="ناوبری و اقدامات ارائه">
+            <div class="ra-offer-bar-top">
+                <div class="lms-row"><span class="lms-pill">@Audience(o.Audience)</span>
+                    @if (View == "student") { <span class="lms-pill lms-ok">@State(o.Status)</span> }
+                    @if (dd.ReadOnly) { <span class="lms-pill lms-warn">فقط‌خواندنی</span> }
+                    @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
+                </div>
+                <div class="lms-row">
+                    @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
+                    @if (o.CanWithdraw) { <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="AskExit">خروج در حذف‌واضافه</MudButton> }
+                    @if (View == "teacher") { <MudButton Href="@(LearningUi.Offer(Id, "preview"))">پیش‌نمایش دانشجو</MudButton> }
+                    @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">دانشجویان درس</MudButton> }
+                    @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
+                </div>
             </div>
-            @if (View == "preview") { <p>@(IsDraft ? "پیش‌نمایش پیش‌نویس فقط برای مدرس مجاز؛ پیشرفت ثبت نمی‌شود." : "پیش‌نمایش: زمان‌بندی و وضعیت انتشار رعایت می‌شود و هیچ فعالیت آموزشی ثبت نمی‌شود.")</p> }
-            <p class="lms-muted">شروع نیم‌سال: <bdi>@DateText(o.TermStartsUtc)</bdi> · اخذ درس از <bdi>@DateText(o.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(o.EnrollmentClosesUtc)</bdi></p>
-            @if (View == "student") { <p class="lms-muted">پایان حذف‌واضافه: <bdi>@DateText(o.DropClosesUtc)</bdi></p> }
-            <div class="lms-row">
-                @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
-                @if (o.CanWithdraw) { <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="AskExit">خروج در حذف‌واضافه</MudButton> }
-                @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">فهرست ثبت‌نام‌ها</MudButton> }
-                @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
-                @if (View == "teacher")
+            <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
+                @foreach (var tab in Sections)
                 {
-                    <MudButton Href="@($"/lms/offer/{Id:D}/preview")">پیش‌نمایش دانشجو</MudButton>
-                    @if (dd.TeacherEditor && _home?.ScheduleStudioEnabled == true && Can(LmsPermissions.Template) &&
-                         SelectedTab == "content" && !dd.HasChapters)
-                    {
-                        <MudButton Variant="Variant.Outlined" Href="@($"/lms/templates?course={o.CourseId:D}&target={Id:D}")">تنظیم تقویم از بانک الگو</MudButton>
-                    }
-                    @if (SelectedTab == "content" && dd.Lead && Can(LmsPermissions.Template)) { <MudButton OnClick="Templates">قالب خصوصی</MudButton> }
+                    if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
+                    <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
+                       href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
                 }
-            </div>
+            </nav>
+        </section>
+        <div class="learning-scope ra-offer-heading">
+            <LearningHeader Offering="@o" Id="@Id" View="@View" Title="@o.Course" SectionLabel="@SelectedLabel"
+                            Summary="@(IsDraft ? dd.DraftPreviewIntroduction : dd.TitleIntroduction)" Hero="true" ShowSwitch="false">
+                <Actions>
+                    @if (dd.CanEditTitleStyle) { <LmsTitleStyleEditor @key="Id" Details="@dd" Changed="ReloadLearning" /> }
+                </Actions>
+            </LearningHeader>
         </div>
-        <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
-            @foreach (var tab in Sections)
-            {
-                if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
-                <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
-                   href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
-            }
-        </nav>
+        @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+        @if (Error is { } error && !_confirm && !_gradeOpen && !_rosterOpen && !_teachers && !_history)
+        { <MudAlert Severity="Severity.Error">@error</MudAlert> }
+        <section class="ra-offer-meta" aria-label="زمان‌بندی ارائه">
+            @if (View == "preview") { <p>@(IsDraft ? "پیش‌نمایش پیش‌نویس فقط برای مدرس مجاز؛ پیشرفت ثبت نمی‌شود." : "پیش‌نمایش: زمان‌بندی و وضعیت انتشار رعایت می‌شود و هیچ فعالیت آموزشی ثبت نمی‌شود.")</p> }
+            <p>شروع نیم‌سال: <bdi>@DateText(o.TermStartsUtc)</bdi> · اخذ درس از <bdi>@DateText(o.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(o.EnrollmentClosesUtc)</bdi></p>
+            @if (View == "student") { <p>پایان حذف‌واضافه: <bdi>@DateText(o.DropClosesUtc)</bdi></p> }
+        </section>
         @if (AwaitingTerm)
         {
             <section class="lms-card" role="status">
@@ -96,19 +91,29 @@
         }
         else if (View == "teacher")
         {
-            <LearningTeacher @key="Id" Offering="@o" Step="@LearningStep" SelectedLesson="@SelectedLesson" />
+            @if (dd.Lead && Can(LmsPermissions.Template))
+            {
+                <LmsContentTemplates @key="(Id, View)" Details="@dd" Restored="ReloadLearning" StudioEnabled="@(_home?.ScheduleStudioEnabled == true)" />
+            }
+            <LearningTeacher @key="Id" Offering="@o" Step="@LearningStep" SelectedLesson="@SelectedLesson" RefreshToken="@_learningRefresh" Changed="ReloadHeader" />
         }
         else
         {
-            <LearningStudent @key="(Id, View)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" />
+            <LearningStudent @key="(Id, View)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" Embedded="true" ShowDraft="@dd.CanPreviewDraft" />
         }
+    }
+    else
+    {
+        <h1>ارائهٔ درس</h1>
+        @if (_loading) { <MudProgressLinear Indeterminate="true" /> }
+        @if (_routeError is { } routeError) { <MudAlert Severity="Severity.Error">@routeError</MudAlert> }
     }
 </div>
 
 <LmsDialog @bind-Visible="_confirm" Title="@_confirmTitle" Lead="@_confirmImpact" Busy="@Busy" Error="@Error" OnSave="Confirm" SaveText="تأیید عملیات">
     @if (_reasonNeeded) { <label>دلیل حذف مدیریتی<textarea @bind="_reason" maxlength="500"></textarea></label> }
 </LmsDialog>
-<LmsDialog @bind-Visible="_rosterOpen" Title="فهرست ثبت‌نام‌ها" Busy="@Busy" Error="@Error" Lead="خروج از درس صرفاً وضعیت ثبت‌نام را تغییر می‌دهد.">
+<LmsDialog @bind-Visible="_rosterOpen" Title="دانشجویان درس" Busy="@Busy" Error="@Error" Lead="خروج از درس صرفاً وضعیت ثبت‌نام را تغییر می‌دهد.">
     @if (_rosterOpen && _details is { CanAddToRoster: true } rosterDetails)
     {
         @if (rosterDetails.RosterEnrollmentOpen)
@@ -120,7 +125,7 @@
     }
     <label>جستجو در فهرست<input @bind="_rosterSearch" @bind:event="oninput" /></label>
     <AppDataTable TRow="RosterRow" Items="@(_roster.Where(x => $"{x.Name} {x.Number}".Contains(_rosterSearch, StringComparison.OrdinalIgnoreCase)).ToArray())"
-                  RowKey="@(r => r.EnrollmentId)" Caption="ثبت‌نام‌های ارائه" FilterKey="@_rosterSearch" Loading="@Busy">
+                  RowKey="@(r => r.EnrollmentId)" Caption="دانشجویان درس و وضعیت ثبت‌نام" FilterKey="@_rosterSearch" Loading="@Busy">
         <Columns><th scope="col">نام</th><th scope="col">پرونده</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></Columns>
         <RowCells Context="r"><td>@r.Name</td><td>@r.StudyLabel · @r.Number</td><td>@State(r.Status)</td><td>
             @if (View == "admin") { <MudButton OnClick="() => History(r)">تاریخچهٔ وضعیت</MudButton> }
@@ -143,20 +148,6 @@
         <label class="lms-inline"><input type="checkbox" @bind="_coPublish" /> انتشار محتوای استاد مسئول با مجوز نقش</label>
         <label class="lms-inline"><input type="checkbox" @bind="_coActive" /> فعال باشد</label>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveCo" Disabled="@Busy">ثبت تخصیص</MudButton>
-    }
-</LmsDialog>
-<LmsDialog @bind-Visible="_templates" Title="قالب خصوصی و نسخه‌ها" Error="@Error" Busy="@Busy" Lead="فقط ساختار و محتوا ذخیره می‌شود. تکلیف و سابقهٔ دانشجو در ذخیره و بازنشانی الگوی محتوا نادیده گرفته می‌شوند.">
-    <LmsChoice Label="الگوی موجود یا الگوی جدید" Options="@TemplateOptions" Value="@_template"
-               ValueChanged="ChooseContentTemplate" EmptyText="الگوی جدید" Disabled="@Busy" />
-    <label>نام الگو و نیم‌سال<input @bind="_templateName" maxlength="180" disabled="@Busy"
-                                  placeholder="پرستاری در عمل · مهر ۱۴۰۵" /></label>
-    <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
-    <MudButton OnClick="SaveTemplate" Disabled="@Busy">ذخیرهٔ نسخهٔ تازه</MudButton>
-    @if (_details is { } ts && !ts.ReadOnly && !ts.HasChapters)
-    {
-        <LmsChoice Label="نسخه برای بازنشانی در ارائهٔ بدون فصل" Options="@VersionOptions" @bind-Value="_version" Disabled="@Busy" />
-        <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="AskApply"
-                   Disabled="@(Busy || !_version.HasValue)">بازنشانی محتوا</MudButton>
     }
 </LmsDialog>
 <LmsDialog @bind-Visible="_gradeOpen" Title="نمرهٔ پایانی غیررسمی" Busy="@Busy" Error="@Error" Lead="پیش‌نویس برای دانشجو مخفی است. انتشار، نتیجه را فقط برای همان دانشجو قابل‌مشاهده می‌کند.">
@@ -186,16 +177,13 @@
     private RosterRow[] _roster = [];
     private EnrollmentHistoryRow[] _enrollmentHistory = [];
     private bool _history;
-    private TemplateRow[] _versions = [];
     private CatalogRow[] _teacherOptions = [];
-    private CatalogRow[] TemplateOptions => _versions.GroupBy(x => x.Id).Select(x => new CatalogRow(x.Key, x.First().Title)).ToArray();
-    private CatalogRow[] VersionOptions => _versions.Select(x => new CatalogRow(x.VersionId, $"{x.Title} · نسخه {Fa(x.Version)}")).ToArray();
-    private bool _confirm, _rosterOpen, _gradeOpen, _templates, _teachers;
+    private bool _confirm, _rosterOpen, _gradeOpen, _teachers;
     private bool _reasonNeeded, _coGrade, _coPublish, _coActive;
-    private Guid? _template, _version, _coId;
+    private Guid? _coId;
     private Guid _gradedId;
     private decimal _score;
-    private string _confirmTitle = "", _confirmImpact = "", _reason = "", _feedback = "", _gradedName = "", _rosterSearch = "", _templateName = "";
+    private string _confirmTitle = "", _confirmImpact = "", _reason = "", _feedback = "", _gradedName = "", _rosterSearch = "";
     private GradeRow[] _gradeHistory = [];
     private Func<Task>? _saveConfirmed;
     private bool Can(string permission) => _home?.Permissions.Contains(permission) == true;
@@ -215,7 +203,8 @@
     [SupplyParameterFromQuery(Name = "lesson")] public Guid? SelectedLesson { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public bool? DraftPreview { get; set; }
     private bool IsDraft => View == "preview" && DraftPreview == true && SelectedTab == "content";
-    private bool LearningTab => SelectedTab == "content" && View is ("student" or "teacher" or "preview");
+    private string SelectedLabel => Sections.First(t => t.Key == SelectedTab).Label;
+    private int _learningRefresh;
     private bool AwaitingTerm => View is ("student" or "preview") && !IsDraft &&
         _details?.Offering.TermStartsUtc is { } start && DateTimeOffset.UtcNow < start;
     private (Guid Id, string View, string Tab)? _route;
@@ -229,7 +218,7 @@
         _route = route;
         _read?.Cancel(); _read?.Dispose(); _read = new();
         var ct = _read.Token;
-        _details = null; _confirm = _rosterOpen = _gradeOpen = _templates = _teachers = _history = false;
+        _details = null; _confirm = _rosterOpen = _gradeOpen = _teachers = _history = false;
         _loading = true; _routeError = null; ClearError();
         try
         {
@@ -308,26 +297,15 @@
         _ = await Post<Guid>($"{Root}/co-teachers", new CoTeacherEdit(id, _coGrade, _coPublish, _coActive));
         Snack.Add("تخصیص ثبت شد.", Severity.Success); await Load();
     });
-    private Task Templates() => Run(async () => { await LoadTemplates(); _template = _version = null; _templateName = ""; _templates = true; });
-    private async Task LoadTemplates() => _versions = (await Get<TemplateRow[]>("templates")).Where(t => t.CourseId == _details?.Offering.CourseId).ToArray();
-    private void ChooseContentTemplate(Guid? templateId)
+    private Task ReloadHeader() => Run(async () =>
     {
-        _template = templateId;
-        _templateName = templateId is { } id ? TemplateOptions.FirstOrDefault(x => x.Id == id)?.Title ?? "" : "";
-        ClearError();
-    }
-    private Task SaveTemplate() => Run(async () =>
+        try { await Load(_read?.Token ?? default); }
+        catch (OperationCanceledException) { /* Route changed while refreshing metadata. */ }
+    });
+    private Task ReloadLearning()
     {
-        _ = await Post<Guid>($"{Root}/templates/save", new TemplateSave(_template, _templateName));
-        Snack.Add("نسخهٔ محتوا ذخیره شد؛ تکلیف‌ها وارد الگو نشدند.", Severity.Success);
-        await LoadTemplates();
-    }, inlineErrors: true);
-    private void AskApply()
-    {
-        if (_version is not { } v) { Snack.Add("نسخه را انتخاب کنید.", Severity.Warning); return; }
-        _templates = false;
-        Ask("استفاده از قالب", "فقط محتوای پیش‌نویس کپی می‌شود. تکلیف‌های مقصد دست‌نخورده می‌مانند و هیچ تکلیفی از الگو منتقل نمی‌شود.", async () =>
-        { _ = await Post<bool>($"{Root}/templates/apply", new TemplateApply(v)); Snack.Add("نسخه در ارائهٔ خالی استفاده شد.", Severity.Success); await Load(); });
+        _learningRefresh++;
+        return ReloadHeader();
     }
     private Task OpenFinal(RosterRow r) => Run(async () =>
     {

@@ -22,10 +22,10 @@
                 @if (_dirty) { <span class="lms-pill lms-warn" role="status">تغییر ذخیره‌نشده</span> }
             </div>
             <div class="lms-grid">
-                <label>نام الگو و نیم‌سال<input @bind="model.Title" maxlength="180" placeholder="پرستاری در عمل · مهر ۱۴۰۵" disabled="@Busy" /></label>
+                <label>نام الگو<input @bind="model.Title" maxlength="180" placeholder="پرستاری در عمل" disabled="@Busy" /></label>
                 <label>توضیح کوتاه<input @bind="model.Description" maxlength="180" disabled="@Busy" /></label>
             </div>
-            <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
+            <p class="lms-muted">فقط نام الگو را وارد کنید؛ نیم‌سال بر اساس تاریخ روزِ تهران به‌طور خودکار افزوده می‌شود.</p>
             <p class="lms-muted">تکلیف‌ها در ذخیره و بازنشانی الگوی محتوا نادیده گرفته می‌شوند. برای آن‌ها از بانک مستقل الگوی تکلیف استفاده کنید.</p>
             <details>
                 <summary>تاریخچهٔ نسخه‌ها</summary>
@@ -33,7 +33,9 @@
                     <a href="@($"/lms/templates/{TemplateId:D}")">آخرین نسخه</a>
                     @foreach (var version in _versions.Rows)
                     {
-                        <a href="@($"/lms/templates/{TemplateId:D}?version={version.Id:D}")">نسخهٔ @Fa(version.Number) (<bdi>@DateText(version.CreatedUtc)</bdi>)</a>
+                        <a href="@($"/lms/templates/{TemplateId:D}?version={version.Id:D}")">
+                            نسخهٔ @Fa(version.Number)، بازنگری @Fa(version.Edition) @version.Title (<bdi>@DateText(version.CreatedUtc)</bdi>)
+                        </a>
                     }
                 </div>
                 <MudButton Disabled="@(Busy || _versionPage <= 1)" OnClick="VersionBack">صفحهٔ قبل</MudButton>
@@ -42,7 +44,11 @@
         </section>
         <div class="lms-row">
             <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="AddChapter">افزودن فصل</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="Save">ذخیرهٔ نسخهٔ تازه</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="@(() => Save(false))">ذخیرهٔ نسخهٔ تازه</MudButton>
+            @if (detail.VersionId.HasValue && detail.VersionId == detail.Template.LatestVersion)
+            {
+                <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="@(() => Save(true))">به‌روزرسانی نسخهٔ جاری</MudButton>
+            }
         </div>
         @foreach (var chapter in model.Chapters)
         {
@@ -137,7 +143,11 @@
             </details>
         }
         <div class="lms-row">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="Save">ذخیرهٔ نسخهٔ تازه</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="@(() => Save(false))">ذخیرهٔ نسخهٔ تازه</MudButton>
+            @if (detail.VersionId.HasValue && detail.VersionId == detail.Template.LatestVersion)
+            {
+                <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="@(() => Save(true))">به‌روزرسانی نسخهٔ جاری</MudButton>
+            }
             @if (!_dirty && _schedule && detail.VersionId is { } id)
             {
                 <MudButton Href="@($"/lms/templates/{TemplateId:D}/schedule/{id:D}")">زمان‌بندی همین نسخه</MudButton>
@@ -185,17 +195,17 @@
     private async Task LoadVersions() => _versions = await Get<StudioVersionList>($"{Root}/versions?page={_versionPage}");
     private Task VersionNext() { _versionPage++; return Run(LoadVersions); }
     private Task VersionBack() { _versionPage--; return Run(LoadVersions); }
-    private async Task Save()
+    private async Task Save(bool updateCurrent)
     {
         var navigate = false;
         await Run(async () =>
         {
             if (_model is not { } model || _detail is not { } detail) return;
-            var saved = await Post<StudioVersionSaved>($"{Root}/versions", new StudioSaveVersion(detail.Template.Revision, model.Title, model.Description, model.Content()));
+            var saved = await Post<StudioVersionSaved>($"{Root}/versions", new StudioSaveVersion(detail.Template.Revision, model.Title, model.Description, model.Content(), updateCurrent));
             _dirty = false;
             await Load(saved.VersionId);
             navigate = Version.HasValue;
-        }, "نسخهٔ تازه ذخیره شد.");
+        }, updateCurrent ? "نسخهٔ جاری به‌روزرسانی شد؛ بازنگری قبلی حفظ شد." : "نسخهٔ تازه ذخیره شد.");
         if (navigate) Navigation.NavigateTo($"/lms/templates/{TemplateId:D}", replace: true);
     }
 

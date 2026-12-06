@@ -59,8 +59,8 @@
     <ChildContent Context="form">
         <div class="lms lms-teacher">
             <LmsChoice Label="درس کاتالوگ" Options="@_courses" @bind-Value="form.CourseId" Disabled="@Busy" />
-            <label>نام الگو و نیم‌سال<InputText @bind-Value="form.Title" maxlength="180" placeholder="پرستاری در عمل · مهر ۱۴۰۵" /></label>
-            <p class="lms-muted">نیم‌سال طراحی یا بازنگری را در نام بنویسید؛ نمونه: «پرستاری در عمل · مهر ۱۴۰۵». فصل‌های مجاز: مهر، بهمن و تابستان.</p>
+            <label>نام الگو<InputText @bind-Value="form.Title" maxlength="180" placeholder="پرستاری در عمل" /></label>
+            <p class="lms-muted">فقط نام الگو را وارد کنید؛ نیم‌سال بر اساس تاریخ روزِ تهران به‌طور خودکار افزوده می‌شود.</p>
             <label>توضیح کوتاه<InputTextArea @bind-Value="form.Description" maxlength="180" /></label>
             <p class="lms-muted">این کار هیچ ارائه، ثبت‌نام یا تاریخ رسمی ایجاد نمی‌کند.</p>
         </div>

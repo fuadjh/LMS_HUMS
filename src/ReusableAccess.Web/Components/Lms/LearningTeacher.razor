@@ -4,10 +4,8 @@
 @inject IJSRuntime JS
 
 <section class="learning-scope" aria-label="ویرایش دوره" aria-busy="@(_loading || Busy ? "true" : "false")">
-    <LearningHeader Offering="@Offering" Id="@Offering.Id" View="teacher" Title="@(_workspace?.Title ?? Offering.Course)" Summary="@_workspace?.Summary"
-                    Hero="true" ShowDraft="@(_workspace?.CanPreviewDraft == true)" Status="@PublicationLabel">
-        <Actions><a class="course-btn mint" href="@LearningUi.Offer(Offering.Id, "preview")"><LearningIcon Name="arrow" Size="15" />مشاهده نسخهٔ منتشرشده</a></Actions>
-    </LearningHeader>
+    <LearningHeader Id="@Offering.Id" View="teacher" ShowChrome="false"
+                    ShowDraft="@(_workspace?.CanPreviewDraft == true)" Status="@PublicationLabel" />
     @if (_loadError is not null || Error is not null && !_editor && !_confirm)
     {
         <p class="learning-toast" role="alert">@(_loadError ?? Error)</p>
@@ -237,6 +235,8 @@
     [Parameter, EditorRequired] public OfferingRow Offering { get; set; } = default!;
     [Parameter] public string? Step { get; set; }
     [Parameter] public Guid? SelectedLesson { get; set; }
+    [Parameter] public int RefreshToken { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
     private static readonly (string Key, string Label)[] Steps = [("structure", "ساختار دوره"), ("materials", "محتوای درس‌ها"), ("publish", "کنترل و انتشار")];
     private string Active => Step is "materials" or "publish" ? Step : "structure";
     private string Root => $"offerings/{Offering.Id:D}/learning";
@@ -249,7 +249,7 @@
     private LearningIssue[] Issues => (_workspace?.Issues ?? []).Where(i => _publishChapter is null || i.ChapterId is null || i.ChapterId == _publishChapter).ToArray();
     private readonly string _formId = "learning-editor-" + Guid.NewGuid().ToString("N");
     private ElementReference _heading;
-    private (Guid Id, string Step, Guid? Lesson)? _route;
+    private (Guid Id, string Step, Guid? Lesson, int Reload)? _route;
     private Guid? _publishChapter;
     private LearningTeacherView? _workspace;
     private LearningLessonView? _lesson;
@@ -291,7 +291,7 @@
     private void Move(string step, Guid? lesson = null) => Navigation.NavigateTo(StepUrl(step, lesson));
     protected override Task OnParametersSetAsync()
     {
-        var route = (Offering.Id, Active, SelectedLesson);
+        var route = (Offering.Id, Active, SelectedLesson, RefreshToken);
         if (_route == route) return Task.CompletedTask;
         var clear = _route?.Id != route.Id;
         _route = route;
@@ -351,6 +351,7 @@
      _editor = false;
      Snack.Add("پیش‌نویس ذخیره شد.", Severity.Success);
      await Refresh(true);
+     await Changed.InvokeAsync();
  });
     private Task Retry() { ClearError(); return Refresh(true); }
     private Task CloseEditor(bool open) { _editor = open; return Task.CompletedTask; }
@@ -366,6 +367,7 @@
         if (_workspace is not { CanEdit: true } model) return;
         _ = await Post<LearningSaved>($"{Root}/draft", new LearningEdit(model.Revision, LearningEditKind.Feature, chapter, lesson, key));
         await Refresh();
+        await Changed.InvokeAsync();
     });
     private void AskPublish()
     {
@@ -380,6 +382,7 @@
     {
         if (_confirmed is { } action) await action();
         _confirm = false; _confirmed = null; await Refresh(true);
+        await Changed.InvokeAsync();
     });
     private async Task ConfirmNavigation(LocationChangingContext ctx)
     {

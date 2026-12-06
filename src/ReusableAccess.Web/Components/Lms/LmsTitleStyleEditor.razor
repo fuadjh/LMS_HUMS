@@ -1,0 +1,55 @@
+@inherits LmsPage
+
+<button type="button" class="course-btn mint" disabled="@Busy" @onclick="Open">ویرایش رنگ و تصویر کارت عنوان</button>
+<LmsDialog @bind-Visible="_open" Title="ظاهر کارت عنوان این ارائه" Lead="ظاهر فقط برای همین گروه ذخیره می‌شود و بخشی از قالب محتوا نیست. پس از ثبت، در نماهای مجاز دیده می‌شود."
+           Error="@Error" Busy="@(Busy || _uploading)" OnSave="Save" SaveText="ثبت ظاهر کارت">
+    <label>رنگ زمینه <input class="ra-title-color" type="color" @bind="_color" @bind:after="UseColor" disabled="@(Busy || _uploading)" /></label>
+    <label class="lms-inline"><input type="checkbox" @bind="_defaultColor" disabled="@(Busy || _uploading)" /> رنگ پیش‌فرض</label>
+    @if (Details.CanUploadTitleImage)
+    {
+        <LmsUpload @key="_uploadKey" TargetId="@Details.Offering.Id" Purpose="MediaPurpose.OfferingTitleImage" Disabled="@Busy"
+                   Uploaded="Uploaded" TransferChanged="TransferChanged" SelectionChanged="SelectionChanged" />
+        @if (_file is not null) { <p role="status">تصویر آمادهٔ ثبت: <bdi>@_file.Name</bdi></p> }
+    }
+    @if (_file is null && Details.Offering.TitleCardImageId.HasValue)
+    {
+        <label class="lms-inline"><input type="checkbox" @bind="_remove" disabled="@(Busy || _uploading)" /> بازگشت به تصویر پیش‌فرض</label>
+    }
+    <p class="lms-muted">تصویر سمت چپ است و زمینه به‌سمت راست تیره می‌شود تا عنوان خوانا بماند.</p>
+</LmsDialog>
+
+@code {
+    [Parameter, EditorRequired] public OfferingDetails Details { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private bool _open, _defaultColor, _remove, _uploading, _pendingFile;
+    private string _color = OfferingTitleStyle.DefaultColor;
+    private FileRow? _file;
+    private Guid _revision, _uploadKey;
+    private void Open()
+    {
+        if (!Details.CanEditTitleStyle || Busy) return;
+        var color = Details.Offering.TitleCardColor;
+        _defaultColor = !OfferingTitleStyle.IsColor(color);
+        _color = _defaultColor ? OfferingTitleStyle.DefaultColor : color!;
+        _revision = Details.Revision;
+        _file = null;
+        _uploadKey = Guid.NewGuid();
+        _remove = _uploading = _pendingFile = false;
+        ClearError();
+        _open = true;
+    }
+    private void UseColor() => _defaultColor = false;
+    private void Uploaded(FileRow file) { _file = file; _remove = _pendingFile = false; }
+    private void SelectionChanged() { _file = null; _pendingFile = true; }
+    private void TransferChanged(bool value) => _uploading = value;
+    private Task Save() => Run(async () =>
+    {
+        if (_uploading || !_open || !Details.CanEditTitleStyle) return;
+        if (_pendingFile) throw new ArgumentException("ابتدا «ارسال فایل» را بزنید، یا پنجره را ببندید و بدون تصویر تازه دوباره باز کنید.");
+        var action = _file is not null ? LearningCoverAction.Replace : _remove ? LearningCoverAction.Remove : LearningCoverAction.Keep;
+        _ = await Post<bool>($"offerings/{Details.Offering.Id:D}/title-style", new OfferingTitleStyleEdit(_revision, _defaultColor ? null : _color, action, _file?.Id));
+        _open = false;
+        Snack.Add("ظاهر کارت عنوان ذخیره شد.", Severity.Success);
+        await Changed.InvokeAsync();
+    }, inlineErrors: true);
+}

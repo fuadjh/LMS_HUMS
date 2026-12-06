@@ -15,9 +15,9 @@ internal static class StudioDocuments
     private sealed record V1Chapter(string Title, int Position, V1Lesson[] Lessons, V1Assessment[]? Assessments);
     private sealed record V1Document(int Format, V1Chapter[] Chapters);
 
-    internal static string RequireSemesterTitle(string? title)
-        => TemplateSemesterTitle.TryNormalize(title, out var normalized)
-            ? normalized : throw LmsError.Invalid(TemplateSemesterTitle.ValidationMessage);
+    internal static string StampTitle(string? title, DateTimeOffset now)
+        => TemplateSemesterTitle.TryStamp(title, now, out var stamped) ? stamped
+            : throw LmsError.Invalid("یک نام معتبر وارد کنید؛ نام همراه با برچسب خودکار نیم‌سال نباید از ۱۸۰ کاراکتر بیشتر شود.");
 
     // The historical snapshot remains immutable. This projection is used for all newly stored and applied content.
     internal static StudioContent WithoutAssessments(StudioContent content)
