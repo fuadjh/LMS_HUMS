@@ -1,0 +1,118 @@
+@using ReusableAccess.Contracts
+@using ReusableAccess.Web.Academics
+@inject NavigationManager Navigation
+
+@{
+    var metadata = Document.Metadata;
+    var theory = Document.Topics.Where(t => t.Kind == "theory").ToLookup(t => t.ParentId ?? "", StringComparer.Ordinal);
+    var practice = Document.Topics.Where(t => t.Kind == "practice").ToLookup(t => t.ParentId ?? "", StringComparer.Ordinal);
+}
+<div class="syllabus" dir="rtl">
+    <div class="syllabus-meta">
+        <span>کد درس: <bdi>@LmsPage.Fa(metadata.Code)</bdi> · @metadata.UnitType</span>
+        @if (Version is { } v)
+        {
+            <span>نسخهٔ @LmsPage.Fa(v.Number) · @(v.PublishedUtc is null ? "پیش‌نویس" : $"انتشار: {LmsPage.DateText(v.PublishedUtc)}")</span>
+        }
+    </div>
+
+    <dl class="syllabus-stats" aria-label="مشخصات درس">
+        <div><dt>مجموع واحد</dt><dd>@LmsPage.Fa(metadata.TheoryCredits + metadata.PracticeCredits) واحد</dd></div>
+        <div><dt>نظری</dt><dd>@LmsPage.Fa(metadata.TheoryCredits) واحد · @LmsPage.Fa(metadata.TheoryHours) ساعت</dd></div>
+        <div><dt>عملی</dt><dd>@LmsPage.Fa(metadata.PracticeCredits) واحد · @LmsPage.Fa(metadata.PracticeHours) ساعت</dd></div>
+        <div><dt>پیش‌نیاز / هم‌زمان</dt><dd>@metadata.Prerequisites / @metadata.Concurrent</dd></div>
+    </dl>
+
+    <nav class="syllabus-nav" aria-label="دسترسی سریع در کریکولوم">
+        <a href="@Jump("overview")">هدف و شرح</a>
+        @if (theory.Count > 0) { <a href="@Jump("theory")">سرفصل‌های نظری</a> }
+        @if (practice.Count > 0) { <a href="@Jump("practice")">بخش عملی</a> }
+        <a href="@Jump("methods")">تدریس و ارزشیابی</a>
+        <a href="@Jump("references")">منابع</a>
+    </nav>
+
+    <section id="@SectionId("overview")" class="syllabus-grid" aria-label="هدف و شرح درس">
+        <article class="syllabus-section"><h2>هدف کلی درس</h2><p class="syllabus-copy">@metadata.Goal</p></article>
+        <article class="syllabus-section"><h2>شرح درس</h2><p class="syllabus-copy">@metadata.Description</p></article>
+    </section>
+
+    @if (theory.Count > 0)
+    {
+        <section id="@SectionId("theory")" class="syllabus-section">
+            <div class="syllabus-section-title"><h2>سرفصل‌های نظری</h2><span>@LmsPage.Fa(metadata.TheoryHours) ساعت</span></div>
+            <p>برای مشاهدهٔ زیرسرفصل‌ها، عنوان مربوط را باز کنید.</p>
+            @Outline(theory, "", 0)
+        </section>
+    }
+    @if (practice.Count > 0)
+    {
+        <section id="@SectionId("practice")" class="syllabus-section syllabus-practice">
+            <div class="syllabus-section-title"><h2>بخش عملی</h2><span>@LmsPage.Fa(metadata.PracticeHours) ساعت</span></div>
+            @Outline(practice, "", 0)
+        </section>
+    }
+
+    <section id="@SectionId("methods")" class="syllabus-grid" aria-label="تدریس و ارزشیابی">
+        <article class="syllabus-section"><h2>روش تدریس</h2>@ItemList(Document.Methods)</article>
+        <article class="syllabus-section"><h2>ارزشیابی</h2>@ItemList(Document.Assessments)</article>
+    </section>
+    <section id="@SectionId("references")" class="syllabus-section">
+        <h2>منابع درس</h2>
+        @ItemList(Document.References, numbered: true)
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SyllabusDocument Document { get; set; } = default!;
+    [Parameter] public SyllabusVersionInfo? Version { get; set; }
+
+    private readonly string _prefix = $"syllabus-{Guid.NewGuid():N}";
+    private string SectionId(string name) => $"{_prefix}-{name}";
+    private string Jump(string name) => new Uri(Navigation.Uri).GetLeftPart(UriPartial.Query) + "#" + SectionId(name);
+
+    private RenderFragment Outline(ILookup<string, SyllabusTopic> tree, string parent, int depth) => @<ol class="syllabus-outline">
+        @foreach (var topic in tree[parent].OrderBy(t => t.Order))
+        {
+            <li @key="topic.Id">
+                @if (depth < 7 && tree.Contains(topic.Id))
+                {
+                    <details>
+                        <summary>@TopicTitle(topic)</summary>
+                        @TopicDescription(topic)
+                        @Outline(tree, topic.Id, depth + 1)
+                    </details>
+                }
+                else
+                {
+                    @TopicTitle(topic)
+                    @TopicDescription(topic)
+                }
+            </li>
+        }
+    </ol>;
+
+    private RenderFragment TopicTitle(SyllabusTopic topic) => @<span>
+        <strong>@topic.Title</strong>
+        @if (topic.Hours is { } hours) { <small> · @LmsPage.Fa(hours) ساعت</small> }
+    </span>;
+
+    private RenderFragment TopicDescription(SyllabusTopic topic) => @<text>
+        @if (!string.IsNullOrWhiteSpace(topic.Description)) { <p class="syllabus-copy">@topic.Description</p> }
+    </text>;
+
+    private RenderFragment ItemList(SyllabusListItem[] items, bool numbered = false) => @<text>
+        @if (items.Length == 0) { <p>در این نسخه درج نشده است.</p> }
+        else if (numbered)
+        {
+            <ol class="syllabus-list">
+                @foreach (var item in items) { <li><strong>@item.Kind:</strong> <bdi dir="auto">@item.Text</bdi></li> }
+            </ol>
+        }
+        else
+        {
+            <ul class="syllabus-list">
+                @foreach (var item in items) { <li><strong>@item.Kind:</strong> <bdi dir="auto">@item.Text</bdi></li> }
+            </ul>
+        }
+    </text>;
+}

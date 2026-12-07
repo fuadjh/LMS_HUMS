@@ -1,0 +1,17 @@
+@inherits LmsPage
+
+@if (Error is { } error) { <p class="lms-card" role="alert">@error</p> }
+else if (Busy) { <p class="lms-card" role="status">در حال دریافت کریکولوم آموزشی…</p> }
+else if (_view?.Current is { } current)
+{
+    <LmsSyllabusDocument Document="@current.Document" Version="@current.Version" />
+}
+else if (_view is not null) { <p class="lms-card" role="status">هنوز نسخه‌ای از کریکولوم این درس منتشر نشده است.</p> }
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter, EditorRequired] public string View { get; set; } = "student";
+    private SyllabusPublished? _view;
+    protected override Task OnInitializedAsync() => Run(async () =>
+        _view = await Get<SyllabusPublished>($"offerings/{OfferingId:D}/syllabus?view={Q(View)}"), inlineErrors: true);
+}

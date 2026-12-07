@@ -121,7 +121,7 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         Guid[] temporary;
         await using (var tx = await data.Transaction(ct))
         {
-            var unused = data.Db.Set<Media>().Where(m => m.CreatedUtc < oldest && (m.Purpose == MediaPurpose.RosterExcel || m.Purpose == MediaPurpose.OfferingRosterExcel ||
+            var unused = data.Db.Set<Media>().Where(m => m.CreatedUtc < oldest && (m.Purpose == MediaPurpose.RosterExcel || m.Purpose == MediaPurpose.OfferingRosterExcel || m.Purpose == MediaPurpose.CourseSyllabusExcel ||
                 m.Purpose == MediaPurpose.Submission && !data.Read<SubmissionFile>().Any(f => f.MediaId == m.Id) ||
                 m.Purpose == MediaPurpose.AssignmentPrompt && !data.Read<AssignmentPromptFile>().Any(f => f.MediaId == m.Id) ||
                 m.Purpose == MediaPurpose.OfferingTitleImage && !data.Read<Offering>().Any(o => o.TitleCardImageId == m.Id) ||

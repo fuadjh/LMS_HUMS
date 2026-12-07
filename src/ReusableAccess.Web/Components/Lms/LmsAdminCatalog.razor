@@ -33,7 +33,9 @@
                 @if (c.Calendar is { } calendar && _kind == "terms")
                 { <td>@DateText(calendar.StartsUtc)<br />تا @DateText(calendar.EndsUtc)</td><td>@DateText(calendar.EnrollOpensUtc)<br />تا @DateText(calendar.EnrollClosesUtc)</td><td>@DateText(calendar.DropOpensUtc)<br />تا @DateText(calendar.DropClosesUtc)</td> }
                 <td><span class="lms-pill">@(c.Closed ? "بسته" : c.Active ? "فعال" : "بایگانی")</span></td>
-                <td>@if (CanWrite && !c.Closed) { <MudButton OnClick="() => Edit(c)">ویرایش</MudButton> }</td>
+                <td>@if (CanWrite && !c.Closed) { <MudButton OnClick="() => Edit(c)">ویرایش</MudButton> }
+                    @if (Courses) { <MudButton Href="@($"/lms/admin/courses/{c.Id:D}/syllabus")">کریکولوم آموزشی</MudButton> }
+                </td>
             </RowCells>
         </AppDataTable>
     </section>

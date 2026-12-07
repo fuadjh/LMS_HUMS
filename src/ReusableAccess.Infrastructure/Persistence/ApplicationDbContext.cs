@@ -25,5 +25,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.ApplyConfiguration(new UserAccessBundleRoleConfiguration());
         modelBuilder.ApplyConfiguration(new UserAccessBundleScopeConfiguration());
         ReusableAccess.Infrastructure.Academics.AcademicModel.Configure(modelBuilder);
+        ReusableAccess.Infrastructure.Academics.OnlineClassModel.Configure(modelBuilder);
+        ReusableAccess.Infrastructure.Academics.CourseSyllabusModel.Configure(modelBuilder);
     }
 }

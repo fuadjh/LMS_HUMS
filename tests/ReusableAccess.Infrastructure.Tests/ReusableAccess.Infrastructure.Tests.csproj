@@ -27,6 +27,7 @@
 
     <ItemGroup>
         <Using Include="Xunit" />
+        <None Include="../../docs/examples/Anatomy-Syllabus.xlsx" Link="Anatomy-Syllabus.xlsx" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

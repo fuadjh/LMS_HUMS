@@ -1,0 +1,19 @@
+@if (Items.Length > 0)
+{
+    <ol>
+        @foreach (var topic in Items)
+        {
+            <li @key="topic.Id" class="my-2">
+                <strong>@topic.Title</strong>
+                @if (topic.Hours is { } hours) { <small> · @LmsPage.Fa(hours) ساعت</small> }
+                @if (!string.IsNullOrWhiteSpace(topic.Description)) { <p class="lms-plain">@topic.Description</p> }
+                @if (Tree.Contains(topic.Id)) { <LmsSyllabusOutline Tree="@Tree" Parent="@topic.Id" /> }
+            </li>
+        }
+    </ol>
+}
+@code {
+    [Parameter, EditorRequired] public ILookup<string, SyllabusTopic> Tree { get; set; } = default!;
+    [Parameter] public string Parent { get; set; } = "";
+    private SyllabusTopic[] Items => Tree[Parent].OrderBy(x => x.Order).ToArray();
+}

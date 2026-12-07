@@ -26,6 +26,7 @@
             <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
                 @foreach (var tab in Sections)
                 {
+                    if (tab.Key == "syllabus" && !SyllabusVisible) continue;
                     if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
                     <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
                        href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
@@ -48,7 +49,12 @@
             <p>شروع نیم‌سال: <bdi>@DateText(o.TermStartsUtc)</bdi> · اخذ درس از <bdi>@DateText(o.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(o.EnrollmentClosesUtc)</bdi></p>
             @if (View == "student") { <p>پایان حذف‌واضافه: <bdi>@DateText(o.DropClosesUtc)</bdi></p> }
         </section>
-        @if (AwaitingTerm)
+        @if (SelectedTab == "syllabus")
+        {
+            @if (SyllabusVisible) { <LmsOfferingSyllabus @key="(Id, View)" OfferingId="@Id" View="@View" /> }
+            else { <p class="lms-card" role="status">مشاهدهٔ کریکولوم به ثبت‌نام معتبر در این ارائه نیاز دارد.</p> }
+        }
+        else if (AwaitingTerm)
         {
             <section class="lms-card" role="status">
                 <h2>نیم‌سال هنوز شروع نشده است</h2>
@@ -57,9 +63,10 @@
         }
         else if (SelectedTab == "online")
         {
-            <section class="lms-card"><span class="lms-pill">صرفاً نمایشی</span><h2>جلسات کلاس آنلاین</h2>
-                <p>در این نسخه کلاس آنلاین به دادهٔ واقعی یا سرویس برگزاری وصل نیست. محتوای آموزشی و تکلیف به این بخش وابسته نیستند.</p>
-            </section>
+            @if (View is "teacher" or "student")
+            { <LmsOnlineClassPanel @key="(Id, View)" OfferingId="@Id" View="@View" /> }
+            else
+            { <section class="lms-card"><p>ورود به کلاس فقط از حساب استاد یا دانشجوی همین ارائه، یا داشبورد نظارت مدیر مجاز است.</p></section> }
         }
         else if (View == "admin")
         {
@@ -190,10 +197,11 @@
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
     [SupplyParameterFromQuery(Name = "assessment")] public Guid? AssignmentId { get; set; }
     private static readonly (string Key, string Label)[] Sections =
-        [("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"),
+        [("syllabus", "کریکولوم آموزشی"), ("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"),
          ("evaluation", "ارزیابی دانشجویان"), ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
     private string SelectedTab => Tab switch
     {
+        "syllabus" when View is "teacher" or "preview" or "student" => "syllabus",
         "online" or "assignments" or "discussion" => Tab,
         "evaluation" when View == "teacher" => "evaluation",
         "review" when View == "teacher" => "review",
@@ -202,6 +210,7 @@
     [SupplyParameterFromQuery(Name = "step")] public string? LearningStep { get; set; }
     [SupplyParameterFromQuery(Name = "lesson")] public Guid? SelectedLesson { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public bool? DraftPreview { get; set; }
+    private bool SyllabusVisible => View is "teacher" or "preview" || View == "student" && _details?.Offering.Status == EnrollmentStatus.Active;
     private bool IsDraft => View == "preview" && DraftPreview == true && SelectedTab == "content";
     private string SelectedLabel => Sections.First(t => t.Key == SelectedTab).Label;
     private int _learningRefresh;

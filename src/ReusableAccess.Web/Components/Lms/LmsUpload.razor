@@ -43,7 +43,7 @@
     private long? Limit => (MaxFileBytes ?? _ticketLimit ?? _policy?.Limit(Purpose)) is { } bytes ? Math.Min(bytes, WebCap) : null;
     private string Accept => AcceptOverride ?? (Purpose switch
     {
-        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ".xlsx",
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel or MediaPurpose.CourseSyllabusExcel => ".xlsx",
         MediaPurpose.StudentAvatar or MediaPurpose.InstructorAvatar or MediaPurpose.TemplateCover => ".jpg,.jpeg,.png",
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => ".png,.jpg,.jpeg,.webp",
         MediaPurpose.CurriculumFile => ".mp4,.webm,.pdf,.mp3,.wav,.ogg,.png,.jpg,.jpeg,.webp,.gif",

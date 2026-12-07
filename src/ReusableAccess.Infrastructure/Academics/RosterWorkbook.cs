@@ -59,7 +59,62 @@ internal static class RosterWorkbook
         catch (Exception e) when (e is IOException or InvalidDataException or XmlException or OverflowException)
         { throw LmsError.Invalid("فایل XLSX ناقص یا نامعتبر است."); }
     }
-    private static (string[] Values, string? Error) Cells(XElement row, string[] shared, int count, int[] textColumns, bool strict)
+    internal sealed record Sheet(string Name, string[] Headers, int[] TextColumns);
+
+    // Resolve required sheets by exact name and internal workbook relationships, never by supplied formulas or external links.
+    internal static Dictionary<string, RawRow[]> ReadSyllabus(Stream stream, Sheet[] sheets)
+    {
+        try
+        {
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            if (archive.Entries.Count is 0 or > 128 || archive.Entries.Sum(x => x.Length) > MaxUncompressed ||
+                archive.Entries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
+                throw LmsError.Invalid("ساختار یا حجم بازشدهٔ فایل Excel مجاز نیست.");
+            var shared = Load(archive, "xl/sharedStrings.xml", false)?.Root?.Elements(X + "si").Select(Flatten).ToArray() ?? [];
+            XNamespace office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            XNamespace pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
+            var book = Load(archive, "xl/workbook.xml", true)?.Root?.Element(X + "sheets")?.Elements(X + "sheet").ToArray() ?? [];
+            var rels = Load(archive, "xl/_rels/workbook.xml.rels", true)?.Root?.Elements(pkg + "Relationship").ToArray() ?? [];
+            var result = new Dictionary<string, RawRow[]>(StringComparer.Ordinal);
+            var usedFiles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var spec in sheets)
+            {
+                var matches = book.Where(s => (string?)s.Attribute("name") == spec.Name).ToArray();
+                var id = matches.Length == 1 ? (string?)matches[0].Attribute(office + "id") : null;
+                var rel = rels.Where(r => id is not null && (string?)r.Attribute("Id") == id).ToArray();
+                if (rel.Length != 1 || (string?)rel[0].Attribute("Type") != office.NamespaceName + "/worksheet" || rel[0].Attribute("TargetMode") is not null)
+                    throw LmsError.Invalid($"برگهٔ «{spec.Name}» مطابق قالب نیست.");
+                var target = (string?)rel[0].Attribute("Target") ?? "";
+                target = target.StartsWith('/') ? target[1..] : "xl/" + target;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(target, @"\Axl/worksheets/sheet[0-9]+\.xml\z") || !usedFiles.Add(target))
+                    throw LmsError.Invalid("مسیر داخلی برگهٔ اکسل معتبر نیست.");
+                var rows = Load(archive, target, true)?.Root?.Element(X + "sheetData")?.Elements(X + "row").ToArray() ?? [];
+                if (rows.Length is < 1 or > MaxRows + 1)
+                    throw LmsError.Invalid($"برگهٔ «{spec.Name}» باید سرستون و حداکثر ۵۰۰ ردیف داده داشته باشد.");
+                var header = Cells(rows[0], shared, spec.Headers.Length, spec.TextColumns, true, 2000);
+                if (header.Error is not null || !header.Values.SequenceEqual(spec.Headers, StringComparer.Ordinal))
+                    throw LmsError.Invalid($"سرستون‌های «{spec.Name}» را مطابق قالب نگه دارید.");
+                var list = new List<RawRow>();
+                var seen = new HashSet<int>();
+                for (var i = 1; i < rows.Length; i++)
+                {
+                    var (values, error) = Cells(rows[i], shared, spec.Headers.Length, spec.TextColumns, true, 2000);
+                    if (spec.Name == "مشخصات" && values[0] == "course_code")
+                        (values, error) = Cells(rows[i], shared, spec.Headers.Length, [0, 1], true, 2000);
+                    if (error is null && values.All(string.IsNullOrWhiteSpace)) continue;
+                    var line = int.TryParse((string?)rows[i].Attribute("r"), out var n) && n is >= 2 and <= 1048576 ? n : i + 1;
+                    if (!seen.Add(line)) throw LmsError.Invalid($"شمارهٔ ردیف در برگهٔ «{spec.Name}» تکراری است.");
+                    list.Add(new(line, values, error));
+                }
+                result.Add(spec.Name, list.ToArray());
+            }
+            return result;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or XmlException or OverflowException)
+        { throw LmsError.Invalid("فایل XLSX ناقص یا نامعتبر است."); }
+    }
+
+    private static (string[] Values, string? Error) Cells(XElement row, string[] shared, int count, int[] textColumns, bool strict, int maxLength = 750)
     {
         var result = Enumerable.Repeat("", count).ToArray();
         string? error = null;
@@ -87,7 +142,7 @@ internal static class RosterWorkbook
             else if (kind == "inlineStr") raw = cell.Element(X + "is") is { } content ? Flatten(content) : "";
             else if (raw.Length != 0 && (kind is not ("n" or "str") || kind == "n" && textColumns.Contains(column)))
             { error = "ستون‌های شناسه و کد را به صورت متن وارد کنید تا صفر آغازین حذف نشود."; continue; }
-            if (raw.Length > 750) { error = "طول مقدار سلول بیش از حد مجاز است."; continue; }
+            if (raw.Length > maxLength) { error = "طول مقدار سلول بیش از حد مجاز است."; continue; }
             result[column] = raw.Trim();
         }
         return (result, error);

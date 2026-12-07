@@ -53,6 +53,8 @@
                     @Stat("ارائه با وضعیت خروج", _offerings?.Count(x => x.Status is EnrollmentStatus.RemovedByAdmin or EnrollmentStatus.WithdrawnByStudent), Icons.Material.Filled.Assignment)
                 }
             </div>
+            @if (ActiveMode == "admin" && (home.PlatformAdmin || home.Permissions.Contains(LmsPermissions.Assign)))
+            { <LmsOnlineMonitor /> }
             <div class="ra-lms-dashboard-grid">
                 <section class="lms-card">
                     @if (ActiveMode == "admin" && _faculties is { } faculties)

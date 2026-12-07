@@ -17,6 +17,7 @@ public static class LmsRegistration
     public static IServiceCollection AddUniversityLms(this IServiceCollection services)
     {
         services.AddScoped<LmsData>();
+        services.AddScoped<ICourseSyllabi, CourseSyllabi>();
         services.AddScoped<LmsAccess>();
         services.AddScoped<LmsCatalog>();
         services.AddScoped<ILmsCatalog>(p => p.GetRequiredService<LmsCatalog>());
@@ -64,6 +65,12 @@ public static class LmsRegistration
         services.AddHttpClient("UniversitySms", c => c.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHostedService<LmsMaintenance>();
+        services.AddScoped<BigBlueButtonClient>();
+        services.AddScoped<OnlineClasses>();
+        services.AddScoped<IOnlineClasses>(p => p.GetRequiredService<OnlineClasses>());
+        services.AddHttpClient("LmsBbb").RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
+        services.AddHostedService<OnlineClassWorker>();
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LmsConflicts<,>));
         return services;
     }

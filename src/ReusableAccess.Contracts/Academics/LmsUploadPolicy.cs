@@ -35,7 +35,7 @@ public sealed record LmsUploadPolicy(long ContentFileBytes, AttachmentQuota Prom
         MediaPurpose.Submission => Submission.MaxFileBytes,
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => UploadLimits.CurriculumCoverBytes,
         MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
-        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => UploadLimits.RosterBytes,
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel or MediaPurpose.CourseSyllabusExcel => UploadLimits.RosterBytes,
         _ => UploadLimits.FileBytes
     });
 }

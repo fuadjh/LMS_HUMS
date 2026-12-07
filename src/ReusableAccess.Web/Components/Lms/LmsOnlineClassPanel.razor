@@ -1,0 +1,78 @@
+@inherits LmsPage
+@implements IAsyncDisposable
+@inject NavigationManager Nav
+
+<section class="lms-card" aria-label="کلاس آنلاین">
+    <div class="lms-row"><h2>جلسات کلاس آنلاین</h2><button type="button" disabled="@Busy" @onclick="Refresh">به‌روزرسانی</button></div>
+    @if (Error is not null) { <p role="alert">@Error</p> }
+    @if (_panel?.CanRequest == true)
+    { <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="Request">درخواست کلاس آنلاین</MudButton> }
+    @if (_panel is { Sessions.Length: 0 }) { <p>جلسه‌ای برای این گروه ثبت نشده است.</p> }
+    @foreach (var row in _panel?.Sessions ?? Array.Empty<OnlineClassRow>())
+    {
+        <article class="lms-card" @key="row.Id">
+            <span class="lms-pill">@OnlineClassLabels.State(row.State)</span>
+            <h3>@Fa(row.Name)</h3>
+            <p>مدرس درخواست‌کننده: @row.Teacher · <bdi>@DateText(row.Started ?? row.Requested)</bdi></p>
+            @if (row.State is "live" or "away" or "stale")
+            { <p>حاضر در آخرین بررسی: @Fa(row.Present) نفر · <bdi>@DateText(row.Observed)</bdi></p> }
+            @if (View == "teacher") { <p class="lms-muted">ظرفیت رزروشده: @Fa(row.Reserved) نفر</p> }
+            @if (row.Ended is not null && row.State == "ended")
+            { <p>پایان: <bdi>@DateText(row.Ended)</bdi> · حضور یکتای مشاهده‌شده: @Fa(row.ObservedUnique)</p> }
+            <div class="lms-row">
+                @if (row.CanJoin) { <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="() => Open(row.Id, false)">ورود به کلاس</MudButton> }
+                @if (row.CanEnd) { <MudButton Color="Color.Error" Disabled="@Busy" OnClick="() => _ending = row.Id">اتمام کلاس</MudButton> }
+            </div>
+            @if (row.Recording != "none")
+            {
+                <p class="lms-muted">@OnlineClassLabels.Recording(row.Recording)</p>
+                @if (row.CanWatch) { <MudButton Disabled="@Busy" OnClick="() => Open(row.Id, true)">مشاهدهٔ ضبط</MudButton> }
+            }
+            @if (_ending == row.Id)
+            {
+                <p role="alert">با پایان کلاس، اتصال حاضران قطع می‌شود. ادامه می‌دهید؟</p>
+                <MudButton Color="Color.Error" Disabled="@Busy" OnClick="() => End(row.Id)">بله، پایان کلاس</MudButton>
+                <MudButton OnClick="() => _ending = null">انصراف</MudButton>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter, EditorRequired] public string View { get; set; } = "student";
+    private OnlineClassPanel? _panel;
+    private Guid? _ending;
+    private bool _disposed;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _periodic;
+    private string Endpoint => $"offerings/{OfferingId:D}/online";
+    protected override async Task OnInitializedAsync() { await Refresh(); if (!_disposed) _periodic = Loop(_stop.Token); }
+    private async Task Read()
+    {
+        var panel = await Get<OnlineClassPanel>($"{Endpoint}?view={Q(View)}", _stop.Token);
+        if (!_disposed) _panel = panel;
+    }
+    private Task Refresh() => Run(Read, inlineErrors: true);
+    private Task Request() => Run(async () => { await Post<Guid>(Endpoint); await Read(); }, "ظرفیت جلسه رزرو شد.", true);
+    private Task End(Guid id) => Run(async () => { await Post<Guid>($"online/{id:D}/end"); _ending = null; await Read(); }, "درخواست پایان ثبت شد.", true);
+    private Task Open(Guid id, bool watch) => Run(async () =>
+    {
+        var link = await Post<OnlineClassLink>($"online/{id:D}/{(watch ? "watch" : "join")}", new OnlineClassAction(View));
+        Nav.NavigateTo(link.Url, forceLoad: true);
+    }, inlineErrors: true);
+    private async Task Loop(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        try { while (await timer.WaitForNextTickAsync(token)) await InvokeAsync(async () =>
+        { if (!_disposed && !Busy && Error is null) { await Refresh(); if (!_disposed) StateHasChanged(); } }); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _stop.Cancel();
+        if (_periodic is not null) await _periodic;
+        _stop.Dispose();
+    }
+}

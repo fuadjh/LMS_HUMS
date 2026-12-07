@@ -1,0 +1,44 @@
+@page "/lms/admin/settings/online"
+@attribute [Authorize]
+@inherits LmsPage
+
+<PageTitle>تنظیمات کلاس آنلاین</PageTitle>
+<div class="lms">
+<header class="lms-head"><h1>تنظیمات BigBlueButton</h1><p>فقط مدیر کل سامانه</p></header>
+@if (Error is not null) { <p role="alert">@Error</p> }
+@if (_settings is { } s)
+{
+    <section class="lms-card" aria-label="تنظیمات سرویس">
+        <div class="lms-stack">
+            <label>آدرس سرویس <input type="url" dir="ltr" maxlength="360" @bind="_url" /></label>
+            <label>کلید محرمانه <input type="password" dir="ltr" maxlength="512" autocomplete="new-password" @bind="_secret" /></label>
+            <small>@(s.HasSecret ? "کلید ثبت شده است؛ خالی بگذارید تا تغییر نکند." : "کلید هنوز ثبت نشده است.")</small>
+            <label>سقف کل کاربران همزمان <input type="number" min="1" max="10000" @bind="_capacity" /></label>
+            <label>نگهداری ضبط از پایان جلسه (روز) <input type="number" min="1" max="3650" @bind="_retention" /></label>
+            <p role="status">@(s.ProtectedPlayback ? "حفاظت پخش در پیکربندی استقرار تأیید شده است." : "ضبط و پخش تا تأیید حفاظت مسیر پخش توسط زیرساخت غیرفعال‌اند.")</p>
+            @if (s.ConnectedUsers is { } n) { <p role="status">اتصال برقرار است؛ کاربران حاضر در کل سرور در زمان آزمون: @Fa(n)</p> }
+        </div>
+        <div class="lms-row">
+            <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">ذخیره و آزمون اتصال</MudButton>
+            <MudButton Disabled="@(Busy || !s.HasSecret)" OnClick="Test">آزمون تنظیمات ذخیره‌شده</MudButton>
+            <MudButton Href="/lms/admin/online">پایش جلسات</MudButton>
+        </div>
+    </section>
+}
+</div>
+
+@code {
+    private OnlineSettings? _settings;
+    private string _url = "", _secret = "";
+    private int _capacity = 100, _retention = 30;
+    private const string Endpoint = "online/settings";
+    protected override Task OnInitializedAsync() => Run(async () => Apply(await Get<OnlineSettings>(Endpoint)), inlineErrors: true);
+    private void Apply(OnlineSettings settings)
+    { _settings = settings; _url = settings.Url; _capacity = settings.Capacity; _retention = settings.RetentionDays; }
+    private Task Save() => Run(async () =>
+    {
+        var secret = _secret; _secret = "";
+        Apply(await Post<OnlineSettings>(Endpoint, new OnlineSettingsEdit(_url, secret, _capacity, _retention)));
+    }, "تنظیمات ثبت و اتصال تأیید شد.", true);
+    private Task Test() => Run(async () => { _settings = await Post<OnlineSettings>($"{Endpoint}/test"); }, inlineErrors: true);
+}

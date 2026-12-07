@@ -1,0 +1,82 @@
+@inherits LmsPage
+
+<PageTitle>مدیریت کریکولوم آموزشی</PageTitle>
+<div class="lms">
+    <header class="lms-head"><h1>کریکولوم آموزشی</h1><a href="/lms/admin/courses" style="color:white">بازگشت به درس‌ها</a></header>
+    @if (Error is { } error) { <p class="lms-card" role="alert">@error</p> }
+    @if (_state is { } state)
+    {
+        <section class="lms-card">
+            <h2>@state.Title · <bdi>@state.Code</bdi></h2>
+            <p>نسخهٔ جاری برای همهٔ گروه‌ها: @(state.LatestPublished is { } n ? Fa(n) : "هنوز منتشر نشده")</p>
+            @if (state.CanImport)
+            {
+                <a class="lms-file" href="/lms-templates/course-syllabus.xlsx" download>دریافت قالب خالی Excel</a>
+                <LmsUpload @key="_uploadKey" TargetId="@CourseId" Purpose="MediaPurpose.CourseSyllabusExcel" Disabled="@Busy" Uploaded="Uploaded" />
+                <div class="lms-row">
+                    <MudButton Disabled="@(Busy || _media is null)" OnClick="Preview">پیش‌نمایش و اعتبارسنجی</MudButton>
+                    <MudButton Disabled="@(Busy || _preview?.Document is null || _media is null)" Color="Color.Primary" OnClick="Stage">ثبت پیش‌نویس نسخهٔ تازه</MudButton>
+                </div>
+            }
+        </section>
+        @if (_preview?.Issues is { Length: > 0 } issues)
+        {
+            <section class="lms-card" aria-label="خطاهای اکسل"><h3>فایل ثبت نشد؛ موارد زیر را اصلاح کنید</h3>
+            <ul>@foreach (var issue in issues) { <li>@issue.Sheet @if (issue.Row > 0) { <span>· ردیف @Fa(issue.Row)</span> } <span>— @issue.Message</span></li> }</ul></section>
+        }
+        @if (_preview?.Document is { } doc) { <LmsSyllabusDocument Document="@doc" /> }
+        <section class="lms-card">
+            <h3>تاریخچهٔ نسخه‌ها</h3>
+            @if (state.Versions.Length == 0) { <p>در این صفحه نسخه‌ای وجود ندارد.</p> }
+            @foreach (var v in state.Versions)
+            {
+                <div class="lms-row" @key="v.Id">
+                    <span>نسخهٔ @Fa(v.Number) · @(v.PublishedUtc is null ? "پیش‌نویس" : $"منتشرشده {DateText(v.PublishedUtc)}")</span>
+                    <MudButton Disabled="@Busy" OnClick="() => Inspect(v.Id)">مشاهده</MudButton>
+                    @if (state.CanPublish && v.PublishedUtc is null && v.Number > (state.LatestPublished ?? 0))
+                    { <MudButton Disabled="@Busy" Color="Color.Primary" OnClick="() => Confirm(v)">انتشار نسخه</MudButton> }
+                </div>
+            }
+            <div class="lms-row"><MudButton Disabled="@(Busy || _page <= 1)" OnClick="() => Page(_page - 1)">قبلی</MudButton><span>صفحهٔ @Fa(_page)</span>
+                <MudButton Disabled="@(Busy || state.Versions.Length < 25)" OnClick="() => Page(_page + 1)">بعدی</MudButton></div>
+        </section>
+        @if (_selected is { } selected) { <LmsSyllabusDocument Document="@selected.Document" Version="@selected.Version" /> }
+    }
+</div>
+<LmsDialog Visible="@(_confirm is not null)" VisibleChanged="SetConfirmation" Title="انتشار کریکولوم" Error="@Error" Busy="@Busy" OnSave="Publish" SaveText="تأیید انتشار">
+    <p>نسخهٔ @Fa(_confirm?.Number) برای همهٔ ارائه‌های مجاز این درس، از جمله ترم‌های گذشته، قابل‌مشاهده می‌شود. محتوای تدریس یا سوابق دانشجو تغییر نمی‌کنند.</p>
+</LmsDialog>
+
+@code {
+    [Parameter] public Guid CourseId { get; set; }
+    private int _page = 1, _uploadKey;
+    private Guid? _media;
+    private SyllabusManagement? _state;
+    private SyllabusPreview? _preview;
+    private SyllabusView? _selected;
+    private SyllabusVersionInfo? _confirm;
+    private string Root => $"courses/{CourseId:D}/syllabus";
+    protected override Task OnInitializedAsync() => Run(Read, inlineErrors: true);
+    private async Task Read() => _state = await Get<SyllabusManagement>($"{Root}?page={_page}");
+    private Task Page(int page) => Run(async () => { _page = page; await Read(); }, inlineErrors: true);
+    private Task Uploaded(FileRow file) { _media = file.Id; _preview = null; return Task.CompletedTask; }
+    private Task Preview() => Run(async () =>
+    { if (_media is { } id) _preview = await Post<SyllabusPreview>($"{Root}/preview", new SyllabusWorkbookInput(id)); }, inlineErrors: true);
+    private Task Stage() => Run(async () =>
+    {
+        if (_media is not { } id || _preview?.Document is null) return;
+        var version = await Post<SyllabusVersionInfo>($"{Root}/draft", new SyllabusWorkbookInput(id));
+        _preview = null; _media = null; _uploadKey++; _page = 1;
+        await Read(); _selected = await Get<SyllabusView>($"{Root}/{version.Id:D}");
+    }, "پیش‌نویس ذخیره شد؛ هنوز منتشر نشده است.", true);
+    private Task Inspect(Guid id) => Run(async () => _selected = await Get<SyllabusView>($"{Root}/{id:D}"), inlineErrors: true);
+    private void Confirm(SyllabusVersionInfo v) { ClearError(); _confirm = v; }
+    private Task SetConfirmation(bool open) { if (!open) _confirm = null; return Task.CompletedTask; }
+    private Task Publish() => Run(async () =>
+    {
+        if (_confirm is not { } pending) return;
+        var final = await Post<SyllabusVersionInfo>($"{Root}/{pending.Id:D}/publish");
+        _confirm = null; await Read();
+        if (_selected is { } selected && selected.Version.Id == final.Id) _selected = selected with { Version = final };
+    }, "نسخه منتشر شد.", true);
+}

@@ -28,7 +28,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         MediaPurpose.Submission or MediaPurpose.AssignmentPrompt => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
-        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel => ext == ".xlsx", _ => false
+        MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel or MediaPurpose.CourseSyllabusExcel => ext == ".xlsx", _ => false
     };
     internal async Task<UploadTicket> Start(UploadStart input, CancellationToken ct)
     {
@@ -141,6 +141,9 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 if (!access.CanAddToRoster(offering, "teacher", workbook: true) && !access.CanAddToRoster(offering, "admin", workbook: true))
                     throw LmsError.Missing();
                 LmsAccess.DemandRosterEnrollmentWindow(offering, data.Now);
+                break;
+            case MediaPurpose.CourseSyllabusExcel:
+                await CourseSyllabi.Demand(data, access, targetId, LmsPermissions.Import, true, ct);
                 break;
             case MediaPurpose.RosterExcel:
                 await access.AsEducation(LmsPermissions.Import, ct);
@@ -326,6 +329,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         {
             case MediaPurpose.StudentAvatar when m.OwnerId == user: await access.AsStudent(LmsPermissions.OwnAvatar, ct); break;
             case MediaPurpose.InstructorAvatar when m.OwnerId == user: await access.AsTeacher(LmsPermissions.OwnAvatar, ct); break;
+            case MediaPurpose.CourseSyllabusExcel:
             case MediaPurpose.OfferingRosterExcel:
                 throw LmsError.Missing(); // Staged personal identifiers are never served by the download route.
             case MediaPurpose.OfferingTitleImage:
