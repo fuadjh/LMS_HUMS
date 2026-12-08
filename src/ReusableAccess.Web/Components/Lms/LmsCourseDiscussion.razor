@@ -51,7 +51,22 @@
     private Task Newer() => Run(() => Load(_page - 1));
     private Task Older() => Run(() => Load(_page + 1));
     private async Task Load(int number)
-    { _room = await Get<CourseDiscussionPage>($"{Root}&page={number}"); _page = number; }
+    {
+        var root = Root;
+        var room = await Get<CourseDiscussionPage>($"{root}&page={number}");
+        if (Root != root) return;
+        _room = room; _page = number;
+        _seenAfterRender = View == "student" ? room.Rows.Where(m => !m.Mine).Select(m => m.Id).ToArray() : [];
+    }
+    private Guid[] _seenAfterRender = [];
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var ids = _seenAfterRender;
+        _seenAfterRender = [];
+        if (ids.Length == 0) return;
+        try { await Post<bool>("student-dashboard/seen", new StudentDashboardReceipt("discussion", ids)); }
+        catch (ConsoleApiException) { Snack.Add("ثبت پیام‌های دیده‌شده انجام نشد؛ گفتگو را تازه‌سازی کنید.", Severity.Warning); }
+    }
     private void Compose() { _text = ""; _compose = true; }
     private Task Send() => Run(async () =>
     {

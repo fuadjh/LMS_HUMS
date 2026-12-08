@@ -503,6 +503,19 @@ internal static class AcademicModel
             b.HasOne<Enrollment>().WithMany().HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.NoAction);
             b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.GraderId).OnDelete(DeleteBehavior.NoAction);
         });
+        model.Entity<UniversityDashboardSettings>(b =>
+        {
+            b.ToTable("UniversityDashboardSettings", "lms");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Title).HasMaxLength(150).IsRequired();
+        });
+        model.Entity<StudentDashboardSeen>(b =>
+        {
+            b.ToTable("StudentDashboardSeen", "lms");
+            b.HasKey(x => new { x.UserId, x.Kind, x.ItemId });
+            b.Property(x => x.Kind).HasMaxLength(24).IsRequired();
+        });
         model.Entity<CohortMessage>(b =>
         {
             b.ToTable("CohortMessage", "lms");

@@ -22,6 +22,26 @@ namespace ReusableAccess.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("ReusableAccess.Domain.Academics.StudentDashboardSeen", b =>
+                {
+                    b.Property<Guid>("UserId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("Kind").HasMaxLength(24).HasColumnType("nvarchar(24)");
+                    b.Property<Guid>("ItemId").HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "Kind", "ItemId");
+                    b.ToTable("StudentDashboardSeen", "lms");
+                });
+
+            modelBuilder.Entity("ReusableAccess.Domain.Academics.UniversityDashboardSettings", b =>
+                {
+                    b.Property<int>("Id").HasColumnType("int");
+                    b.Property<byte[]>("LogoPng").HasColumnType("varbinary(max)");
+                    b.Property<string>("Title").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+                    b.ToTable("UniversityDashboardSettings", "lms");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")

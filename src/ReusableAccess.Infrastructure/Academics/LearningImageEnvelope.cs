@@ -41,6 +41,16 @@ internal static class LearningImageEnvelope
     private static uint U24(ReadOnlySpan<byte> b) => (uint)(b[0] | b[1] << 8 | b[2] << 16);
     private static bool Size(uint w, uint h) => w is > 0 and <= 4096 && h is > 0 and <= 4096 && (long)w * h <= 12_000_000;
 
+    internal static bool ValidLogo(byte[] bytes)
+    {
+        ReadOnlySpan<byte> header = bytes;
+        if (header.Length < 33 || !header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            BinaryPrimitives.ReadUInt32BigEndian(header[16..]) is 0 or > 512 ||
+            BinaryPrimitives.ReadUInt32BigEndian(header[20..]) is 0 or > 512) return false;
+        try { using var stream = new MemoryStream(bytes, writable: false); return Png(stream); }
+        catch (Exception e) when (e is IOException or InvalidDataException or OverflowException) { return false; }
+    }
+
     private static bool Png(Stream file)
     {
         file.Position = 8;

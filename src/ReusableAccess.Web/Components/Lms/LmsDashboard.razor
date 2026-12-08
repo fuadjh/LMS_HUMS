@@ -6,6 +6,8 @@
 
 <PageTitle>@Title</PageTitle>
 <div class="lms">
+    @if (ActiveMode != "student")
+    {
     <header class="lms-head lms-hero-home">
         <svg class="lms-hero-art" viewBox="0 0 340 204" aria-hidden="true">
             <defs><linearGradient id="workspace-layers" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".98" /><stop offset="1" stop-color="#b9a8f3" stop-opacity=".36" /></linearGradient></defs>
@@ -25,18 +27,24 @@
         @if (_home is { } header && ActiveMode != "entry")
         { <p>@header.DisplayName · <bdi>@DateText(DateTimeOffset.UtcNow)</bdi> · تهران</p> }
     </header>
+    }
     @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
     @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
     @if (_home is { } home)
     {
         @if (ActiveMode == "entry")
         { <MudAlert Severity="Severity.Info">این حساب به پنل درخواستی دسترسی ندارد یا هنوز پروفایل آموزشی ندارد.</MudAlert> }
+        else if (ActiveMode == "student")
+        {
+            @if (!Can(LmsPermissions.Learn)) { <MudAlert Severity="Severity.Info">دسترسی به نمای یادگیری فعال نیست.</MudAlert> }
+            else if (Can(LmsPermissions.OwnAvatar)) { <LmsStudentDashboard Avatar="OpenAvatar" /> }
+            else { <LmsStudentDashboard /> }
+        }
         else
         {
             <div class="ra-lms-stats">
                 @Stat("ارائه در فهرست مجاز", _offerings?.Length, Icons.Material.Filled.School)
-                @Stat(ActiveMode == "student" ? "ثبت‌نام فعال" : "ارائهٔ فعال و جاری", _offerings?.Count(x => x.Active && !x.Closed &&
-                    (ActiveMode != "student" || x.Status == EnrollmentStatus.Active)), Icons.Material.Filled.List)
+                @Stat("ارائهٔ فعال و جاری", _offerings?.Count(x => x.Active && !x.Closed), Icons.Material.Filled.List)
                 @if (ActiveMode == "admin")
                 {
                     @Stat("دانشکدهٔ قابل مشاهده", _faculties?.Length, Icons.Material.Filled.Home)
@@ -46,11 +54,6 @@
                 {
                     @Stat("تکلیف در صف بررسی", _queue?.Length, Icons.Material.Filled.Assignment)
                     @Stat("پاسخ‌های در انتظار (صف فعلی)", _queue?.Sum(x => x.Pending), Icons.Material.Filled.Event)
-                }
-                else
-                {
-                    @Stat("ارائهٔ پایان‌یافته در سابقه", _offerings?.Count(x => x.Closed), Icons.Material.Filled.Event)
-                    @Stat("ارائه با وضعیت خروج", _offerings?.Count(x => x.Status is EnrollmentStatus.RemovedByAdmin or EnrollmentStatus.WithdrawnByStudent), Icons.Material.Filled.Assignment)
                 }
             </div>
             @if (ActiveMode == "admin" && (home.PlatformAdmin || home.Permissions.Contains(LmsPermissions.Assign)))
@@ -96,20 +99,14 @@
                     }
                     <section class="lms-card">
                         <h2>@(ActiveMode == "admin" ? "واگذاری و مدیریت" : "پیگیری یادگیری")</h2>
+                        @if (ActiveMode == "admin" && home.PlatformAdmin)
+                        { <MudButton Href="/lms/admin/settings/student-dashboard">عنوان و لوگوی دانشگاه</MudButton> }
                         @if (ActiveMode == "admin" && Can(LmsPermissions.Assign))
                         { <MudButton Href="/lms/offerings/admin">ارائه دروس</MudButton> }
                         @if (ActiveMode != "admin" && Can(LmsPermissions.Calendar))
                         { <MudButton Href="@($"/lms/calendar/{ActiveMode}")">تقویم و اعلان‌ها</MudButton> }
-                        @if (ActiveMode == "student" && Can(LmsPermissions.Learn))
-                        { <MudButton Href="/lms/transcript">کارنامهٔ غیررسمی</MudButton> }
                         @if (ActiveMode == "teacher" && home.CvUrl is not null)
                         { <p><a class="lms-file" href="@home.CvUrl" target="_blank" rel="noopener noreferrer">رزومه</a></p> }
-                        @if (ActiveMode == "student" && Can(LmsPermissions.OwnAvatar))
-                        {
-                            @if (home.StudentAvatar is { } avatar)
-                            { <img class="lms-avatar" alt="تصویر پروفایل" src="@($"/bff/lms/files/{avatar:D}")" /> }
-                            <MudButton OnClick="OpenAvatar">تصویر پروفایل</MudButton>
-                        }
                     </section>
                 </div>
             </div>
@@ -145,9 +142,8 @@
         ActiveMode = Mode is null ? LmsLayoutRoutes.Available(_home).FirstOrDefault() ?? "entry" :
             LmsLayoutRoutes.Allowed(_home, Mode) ? Mode : "entry";
         _offerings = null; _faculties = null; _queue = null; _majorCount = null;
-        if ((ActiveMode == "admin" && Can(LmsPermissions.Assign)) || (ActiveMode == "teacher" && Can(LmsPermissions.Teach)) ||
-            (ActiveMode == "student" && Can(LmsPermissions.Learn)))
-            _offerings = await Get<OfferingRow[]>($"offerings?view={ActiveMode}&mine={(ActiveMode == "student" ? "true" : "false")}");
+        if ((ActiveMode == "admin" && Can(LmsPermissions.Assign)) || (ActiveMode == "teacher" && Can(LmsPermissions.Teach)))
+            _offerings = await Get<OfferingRow[]>($"offerings?view={ActiveMode}&mine=false");
         if (ActiveMode == "admin" && Can(LmsPermissions.CatalogRead))
         {
             _faculties = await Get<CatalogRow[]>("catalog/faculties");

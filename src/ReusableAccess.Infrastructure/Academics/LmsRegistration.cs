@@ -48,6 +48,7 @@ public static class LmsRegistration
         services.AddScoped<CourseDiscussionAccess>();
         services.AddScoped<ICourseDiscussionQueries, CourseDiscussionQueries>();
         services.AddScoped<ICourseDiscussionCommands, CourseDiscussionCommands>();
+        services.AddScoped<IStudentDashboard, StudentDashboard>();
         services.AddScoped<LmsCalendar>();
         services.AddScoped<ILmsCalendar>(p => p.GetRequiredService<LmsCalendar>());
         services.AddScoped<ILmsOperations, LmsOperations>();

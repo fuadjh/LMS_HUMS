@@ -37,6 +37,14 @@
             <LearningHeader Offering="@o" Id="@Id" View="@View" Title="@o.Course" SectionLabel="@SelectedLabel"
                             Summary="@(IsDraft ? dd.DraftPreviewIntroduction : dd.TitleIntroduction)" Hero="true" ShowSwitch="false">
                 <Actions>
+                    @if (StudentHeroActions)
+                    {
+                        <span class="course-btn quiet small">نمای دانشجو</span>
+                        @if (_resume?.Lesson is { } lesson)
+                        { <a class="course-btn mint" href="@LearningUi.Study(Id, "student", lesson)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
+                        else if (_resume?.Completed == true)
+                        { <span class="course-btn mint"><LearningIcon Name="check" Size="15" />همه درس‌ها تکمیل شده‌اند</span> }
+                    }
                     @if (dd.CanEditTitleStyle) { <LmsTitleStyleEditor @key="Id" Details="@dd" Changed="ReloadLearning" /> }
                 </Actions>
             </LearningHeader>
@@ -106,7 +114,7 @@
         }
         else
         {
-            <LearningStudent @key="(Id, View)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" Embedded="true" ShowDraft="@dd.CanPreviewDraft" />
+            <LearningStudent @key="(Id, View)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" Embedded="true" ResumeChanged="@ResumeCallback" ShowDraft="@dd.CanPreviewDraft" />
         }
     }
     else
@@ -213,6 +221,14 @@
     private bool SyllabusVisible => View is "teacher" or "preview" || View == "student" && _details?.Offering.Status == EnrollmentStatus.Active;
     private bool IsDraft => View == "preview" && DraftPreview == true && SelectedTab == "content";
     private string SelectedLabel => Sections.First(t => t.Key == SelectedTab).Label;
+    private (Guid? Lesson, bool Completed)? _resume;
+    private bool StudentHeroActions => View == "student" && SelectedTab == "content" && !AwaitingTerm;
+    private EventCallback<(Guid Offering, Guid? Lesson, bool Completed)> ResumeCallback => StudentHeroActions
+        ? EventCallback.Factory.Create<(Guid Offering, Guid? Lesson, bool Completed)>(this, SetResume) : default;
+    private void SetResume((Guid Offering, Guid? Lesson, bool Completed) value)
+    {
+        if (StudentHeroActions && Id == value.Offering) _resume = (value.Lesson, value.Completed);
+    }
     private int _learningRefresh;
     private bool AwaitingTerm => View is ("student" or "preview") && !IsDraft &&
         _details?.Offering.TermStartsUtc is { } start && DateTimeOffset.UtcNow < start;
@@ -224,6 +240,7 @@
     {
         var route = (Id, View, SelectedTab);
         if (_route == route) return;
+        _resume = null;
         _route = route;
         _read?.Cancel(); _read?.Dispose(); _read = new();
         var ct = _read.Token;

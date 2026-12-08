@@ -79,6 +79,9 @@ internal sealed class CohortInfo
     public Guid MajorId { get; init; }
     public Guid ProgramId { get; init; }
     public string Label { get; init; } = "";
+    public string ProgramTitle { get; init; } = "";
+    public int EntryYear { get; init; }
+    public TermSeason EntrySeason { get; init; }
     public bool Active { get; init; }
 }
 internal sealed record StudyInfo(StudyRecord Record, CohortInfo Cohort);
@@ -194,6 +197,7 @@ internal sealed class LmsAccess(LmsData data, IHttpContextAccessor accessor)
         select new CohortInfo
         {
             Id = c.Id, FacultyId = f.Id, MajorId = m.Id, ProgramId = p.Id,
+            ProgramTitle = d.Title + " " + m.Title, EntryYear = c.Year, EntrySeason = c.Season,
             Label = d.Title + " " + m.Title + " · " + (c.Season == TermSeason.Mehr ? "مهر " : "بهمن ") + c.Year.ToString(),
             Active = c.Active && p.Active && d.Active && m.Active && f.Active
         };

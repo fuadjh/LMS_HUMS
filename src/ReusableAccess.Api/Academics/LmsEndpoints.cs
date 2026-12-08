@@ -26,6 +26,14 @@ public static class LmsEndpoints
         var transportCap = UploadLimits.TransportCap(app.ServiceProvider.GetRequiredService<IConfiguration>()[UploadLimits.TransportKey]);
         var r = app.MapGroup("/api/lms").RequireAuthorization("AccessApi");
         r.MapGet("/me", (ISender s, CancellationToken ct) => Send(s, new GetLmsHomeQuery(), ct)).WithName("lms.me");
+        r.MapGet("/student-dashboard", (int? page, ISender s, CancellationToken ct) =>
+            Send(s, new GetStudentDashboard(page ?? 1), ct)).WithName("lms.dashboard.student");
+        r.MapPost("/student-dashboard/seen", (StudentDashboardReceipt input, ISender s, CancellationToken ct) =>
+            Send(s, new MarkStudentDashboardSeen(input), ct)).WithMetadata(new RequestSizeLimitAttribute(8 * 1024)).WithName("lms.dashboard.seen");
+        r.MapGet("/student-dashboard/branding", (ISender s, CancellationToken ct) =>
+            Send(s, new GetDashboardBranding(), ct)).RequireAuthorization("PlatformAdmin").WithName("lms.dashboard.branding.read");
+        r.MapPost("/student-dashboard/branding", (UniversityBrandingEdit input, ISender s, CancellationToken ct) =>
+            Send(s, new SaveDashboardBranding(input), ct)).RequireAuthorization("PlatformAdmin").WithMetadata(new RequestSizeLimitAttribute(192 * 1024)).WithName("lms.dashboard.branding.save");
         r.MapGet("/catalog/{kind}", (string kind, ISender s, CancellationToken ct) => Send(s, new GetCatalogQuery(kind), ct)).WithName("lms.catalog.read");
         r.MapPost("/catalog/{kind}", SaveCatalog).WithName("lms.catalog.write");
         r.MapGet("/grants", (ISender s, CancellationToken ct) => Send(s, new GetAcademicGrantsQuery(), ct)).RequireAuthorization("PlatformAdmin").WithName("lms.grants.read");

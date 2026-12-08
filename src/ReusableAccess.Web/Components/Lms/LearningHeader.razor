@@ -27,6 +27,8 @@
 @if (ShowSwitch)
 {
     <div class="course-switch">
+        @if (!StudentActionsInHero)
+        {
         <div class="view-switch" aria-label="نمای محتوا">
             @if (View is "teacher" or "preview")
             {
@@ -37,6 +39,7 @@
             else { <span class="course-btn quiet small">نمای دانشجو</span> }
         </div>
         @Toolbar
+        }
         <span class="demo-badge"><span></span>@Status</span>
     </div>
 }
@@ -52,6 +55,7 @@
     [Parameter] public bool Draft { get; set; }
     [Parameter] public bool ShowDraft { get; set; }
     [Parameter] public bool ShowChrome { get; set; } = true;
+    [Parameter] public bool StudentActionsInHero { get; set; }
     [Parameter] public bool ShowSwitch { get; set; } = true;
     [Parameter] public RenderFragment? Actions { get; set; }
     [Parameter] public RenderFragment? Toolbar { get; set; }

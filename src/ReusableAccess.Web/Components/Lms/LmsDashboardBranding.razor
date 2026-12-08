@@ -1,0 +1,63 @@
+@page "/lms/admin/settings/student-dashboard"
+@attribute [Authorize]
+@inherits LmsPage
+
+<PageTitle>عنوان و لوگوی دانشگاه</PageTitle>
+<div class="lms" dir="rtl">
+    <header class="lms-head"><h1>عنوان و لوگوی دانشگاه</h1><p>تنظیمات سربرگ داشبورد دانشجو · مدیر کل سامانه</p></header>
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (_loaded)
+    {
+        <section class="lms-card lms-stack">
+            <label>عنوان دانشگاه<input maxlength="150" @bind="_title" disabled="@Busy" /></label>
+            <label>تصویر لوگو (PNG، حداکثر ۵۱۲ در ۵۱۲ پیکسل و ۱۲۸ کیلوبایت)
+                <InputFile OnChange="SelectLogo" accept="image/png,.png" disabled="@Busy" />
+            </label>
+            @if (!_remove && (_selected ?? _saved) is { } logo)
+            {
+                <img src="@($"data:image/png;base64,{Convert.ToBase64String(logo)}")" alt="پیش‌نمایش لوگوی دانشگاه" width="80" height="80" style="object-fit:contain" />
+                <MudButton Disabled="@Busy" OnClick="Remove">حذف لوگو</MudButton>
+            }
+            else if (_remove)
+            { <MudButton Disabled="@Busy" OnClick="Undo">لغو حذف لوگو</MudButton> }
+            <div class="lms-row">
+                <MudButton Disabled="@Busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">ذخیره</MudButton>
+                <MudButton Href="/lms/panel/admin">بازگشت</MudButton>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const string Endpoint = "student-dashboard/branding";
+    private const int Limit = 128 * 1024;
+    private string _title = "";
+    private byte[]? _saved, _selected;
+    private bool _remove, _loaded;
+    protected override Task OnInitializedAsync() => Run(async () => Apply(await Get<UniversityBranding>(Endpoint)), inlineErrors: true);
+    private void Apply(UniversityBranding branding)
+    {
+        _title = branding.Title; _saved = branding.LogoPng; _selected = null; _remove = false; _loaded = true;
+    }
+    private void Remove() { _selected = null; _remove = true; }
+    private void Undo() { _remove = false; }
+    private Task SelectLogo(InputFileChangeEventArgs args) => Run(async () =>
+    {
+        try
+        {
+            _selected = null;
+            if (args.File.Size > Limit) throw new ArgumentException("اندازهٔ لوگو از ۱۲۸ کیلوبایت بیشتر است.");
+            await using var source = args.File.OpenReadStream(Limit);
+            using var buffer = new MemoryStream();
+            await source.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            if (bytes.Length < 33 || !bytes.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+                throw new ArgumentException("یک فایل PNG معتبر انتخاب کنید.");
+            _selected = bytes; _remove = false;
+        }
+        catch (IOException) { throw new ArgumentException("خواندن فایل لوگو ممکن نبود."); }
+    }, inlineErrors: true);
+    private Task Save() => Run(async () => Apply(await Post<UniversityBranding>(Endpoint, new UniversityBrandingEdit(_title, _selected, _remove))),
+        "تنظیمات ذخیره شد.", inlineErrors: true);
+}

@@ -4,7 +4,7 @@
 
 <section class="learning-scope" aria-label="فضای یادگیری دوره" aria-busy="@(_loading ? "true" : "false")">
     <LearningHeader Offering="@(Offering ?? _offering)" Id="@OfferingId" View="@View" Title="@Title" Summary="@_course?.Summary" Draft="@Draft"
-                    Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
+                    Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" StudentActionsInHero="@ResumeChanged.HasDelegate" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
         <Toolbar>
             @if (First is { } item)
             { <a class="course-btn mint" href="@LessonUrl(item.Id)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
@@ -154,6 +154,7 @@
     [Parameter] public bool Draft { get; set; }
     [Parameter] public bool ShowDraft { get; set; }
     [Parameter] public bool Embedded { get; set; }
+    [Parameter] public EventCallback<(Guid Offering, Guid? Lesson, bool Completed)> ResumeChanged { get; set; }
     private (Guid, string, Guid?, Guid?, bool)? _current;
     private CancellationTokenSource? _request;
     private OfferingRow? _offering;
@@ -193,7 +194,10 @@
             }
             var root = $"offerings/{next.OfferingId:D}/learning";
             if (next.LessonId is not { } l)
-            { var data = await Get<LearningCurriculum>($"{root}/curriculum?view={context}", ct); ct.ThrowIfCancellationRequested(); _course = data; }
+            { var data = await Get<LearningCurriculum>($"{root}/curriculum?view={context}", ct); ct.ThrowIfCancellationRequested(); _course = data;
+                if (ResumeChanged.HasDelegate)
+                    await ResumeChanged.InvokeAsync((next.OfferingId, First?.Id, data.VisibleLessons > 0 && First is null));
+            }
             else if (next.MaterialKey is { } m)
             { var data = await Get<LearningReadMaterial>($"{root}/lessons/{l:D}/materials/{m:D}?view={context}", ct); ct.ThrowIfCancellationRequested(); _material = data; }
             else

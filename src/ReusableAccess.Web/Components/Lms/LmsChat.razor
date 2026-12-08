@@ -40,7 +40,17 @@
     {
         var path = "chat?" + (_peer is { } p ? $"recipientId={p:D}&" : "") + (older && _messages.FirstOrDefault() is { } m ? "beforeUtc=" + Q(m.SentUtc.ToString("O")) : "");
         _room = await Get<ChatRoom>(path);
+        _seenAfterRender = _room.Messages.Where(m => !m.Mine).Select(m => m.Id).ToArray();
         _messages = older ? _room.Messages.Concat(_messages).DistinctBy(x => x.Id).ToArray() : _room.Messages;
+    }
+    private Guid[] _seenAfterRender = [];
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var ids = _seenAfterRender;
+        _seenAfterRender = [];
+        if (ids.Length == 0) return;
+        try { await Post<bool>("student-dashboard/seen", new StudentDashboardReceipt("chat", ids)); }
+        catch (ConsoleApiException) { Snack.Add("ثبت پیام‌های دیده‌شده انجام نشد؛ گفتگو را تازه‌سازی کنید.", Severity.Warning); }
     }
     private void Start() { _text = ""; _send = true; }
     private Task Send() => Run(async () =>
