@@ -41,7 +41,7 @@
                           ServerHasMore="@_more" ServerPage="@_page" ServerSize="@_size" PageChanged="ChangePage">
                 <Columns><th scope="col">زمان</th><th scope="col">نام و پیگیری</th><th scope="col">حجم</th><th scope="col">نتیجه</th><th scope="col">جزئیات</th></Columns>
                 <RowCells Context="x"><td><bdi>@DateText(x.CreatedUtc)</bdi></td><td>@x.Name<br /><bdi>@x.TrackingId</bdi></td>
-                    <td>اعلامی @Size(x.ReportedBytes)<br />دریافتی @Size(x.ReceivedBytes)</td><td>@UploadStateLabel(x.State)<br /><bdi>@x.Code</bdi></td>
+                    <td>اعلامی @LmsPage.Size(x.ReportedBytes)<br />دریافتی @LmsPage.Size(x.ReceivedBytes)</td><td>@UploadStateLabel(x.State)<br /><bdi>@x.Code</bdi></td>
                     <td><MudButton OnClick="() => Details(x)">ردیابی</MudButton></td>
                 </RowCells>
             </AppDataTable>

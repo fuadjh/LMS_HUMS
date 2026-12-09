@@ -133,9 +133,12 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
         var row = await Find(offeringId, submissionId, ct);
         var a = row.Assessment;
         var s = row.Submission;
+        var showStudentVoice = data.Now < info.Term.EndsUtc;
         var files = await (from f in data.Read<SubmissionFile>() join m in data.Read<Media>() on f.MediaId equals m.Id
-                           where f.SubmissionId == s.Id && m.Purpose == MediaPurpose.Submission
-                           orderby m.Name, f.Id select new FileRow(m.Id, m.Name, m.Bytes, m.Extension)).ToArrayAsync(ct);
+                           where f.SubmissionId == s.Id && (m.Purpose == MediaPurpose.Submission ||
+                                m.Purpose == MediaPurpose.StudentAssignmentVoice && showStudentVoice)
+                           orderby m.Name, f.Id select new FileRow(m.Id, m.Name, m.Bytes, m.Extension)
+                               { IsVoice = m.Purpose == MediaPurpose.StudentAssignmentVoice }).ToArrayAsync(ct);
         var history = await data.Read<AssessmentGrade>().Where(g => g.SubmissionId == s.Id)
             .OrderByDescending(g => g.Revision).Take(HistorySize + 1).ToArrayAsync(ct);
         var attempt = new AttemptRow(s.Id, s.EnrollmentId, row.Student, s.Attempt, s.SentUtc, s.IsLate, s.Body,
@@ -157,7 +160,7 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
         if (input.Score is not { } score) throw LmsError.Invalid("نمره را وارد کنید.");
         if (input.ExpectedRevision is not { } revision || revision < 0)
             throw LmsError.Invalid("ابتدا جزئیات پاسخ را دوباره باز کنید.");
-        return await grading.RecordAttemptGrade(tx, row.Submission, info, row.Enrollment, new GradeEdit(score, input.Feedback, input.Publish),
+        return await grading.RecordAttemptGrade(tx, row.Submission, info, row.Enrollment, new GradeEdit(score, input.Feedback, input.Publish) { VoiceId = input.VoiceId },
             ReviewLimit(row), ct, revision);
     }
 }

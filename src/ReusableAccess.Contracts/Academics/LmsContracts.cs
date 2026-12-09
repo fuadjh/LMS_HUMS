@@ -40,7 +40,10 @@ public sealed record OfferingRow(Guid Id, Guid CourseId, Guid TermId, Guid LeadI
 }
 public sealed record SectionEdit(Guid? Id, Guid? ParentId, string Title, int Position = 1,
     string? Body = null, DateTimeOffset? OpensUtc = null, DateTimeOffset? ClosesUtc = null, bool Active = true);
-public sealed record FileRow(Guid Id, string Name, long Bytes, string Extension);
+public sealed record FileRow(Guid Id, string Name, long Bytes, string Extension)
+{
+    public bool IsVoice { get; init; }
+}
 public sealed record LessonRow(Guid Id, string Title, int Position, DateTimeOffset? OpensUtc, string? Body,
     bool CanRead, bool Completed, bool Active, FileRow[] Files, string? Summary = null, DateTimeOffset? ClosesUtc = null,
     Guid? CoverMediaId = null, Guid? TemplateItemKey = null, bool NeedsAvailabilityReview = false,
@@ -72,9 +75,18 @@ public sealed record RemoveEnrollmentInput(string Reason);
 public sealed record EnrollmentHistoryRow(EnrollmentStatus Status, DateTimeOffset OccurredUtc, string? Reason);
 public sealed record EnrollmentChange(Guid Id, EnrollmentStatus Status, bool Changed, DateTimeOffset ChangedUtc);
 public sealed record RosterRow(Guid EnrollmentId, string Name, string StudyLabel, string Number, EnrollmentStatus Status, bool CanRemove);
-public sealed record GradeEdit(decimal Score, string? Feedback, bool Publish = false);
-public sealed record GradeRow(int Revision, decimal Score, string Feedback, bool Published, DateTimeOffset CreatedUtc);
-public sealed record AttemptInput(string? Text, Guid[]? FileIds, int[]? Answers = null, Guid? RequestId = null);
+public sealed record GradeEdit(decimal Score, string? Feedback, bool Publish = false)
+{
+    public Guid? VoiceId { get; init; }
+}
+public sealed record GradeRow(int Revision, decimal Score, string Feedback, bool Published, DateTimeOffset CreatedUtc)
+{
+    public Guid? VoiceId { get; init; }
+}
+public sealed record AttemptInput(string? Text, Guid[]? FileIds, int[]? Answers = null, Guid? RequestId = null)
+{
+    public Guid? VoiceId { get; init; }
+}
 public sealed record AttemptRow(Guid Id, Guid EnrollmentId, string? Student, int Attempt, DateTimeOffset SentUtc,
     bool Late, string Text, FileRow[] Files, GradeRow[] Grades, decimal? ScoreLimit = null);
 public sealed record TranscriptRow(Guid EnrollmentId, Guid OfferingId, string Course, string Group, string Term,

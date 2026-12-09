@@ -9,4 +9,7 @@ public sealed record AssignmentReviewDetail(Guid AssignmentId, string Assignment
     string Prompt, string Rubric, AttemptRow Attempt, decimal AssignmentLimit, decimal AttemptLimit, decimal ReviewLimit,
     bool CanGrade, bool CanRelease, bool HasOlderGrades);
 
-public sealed record AssignmentReviewGradeInput(decimal? Score, string? Feedback, bool Publish, int? ExpectedRevision);
+public sealed record AssignmentReviewGradeInput(decimal? Score, string? Feedback, bool Publish, int? ExpectedRevision)
+{
+    public Guid? VoiceId { get; init; }
+}

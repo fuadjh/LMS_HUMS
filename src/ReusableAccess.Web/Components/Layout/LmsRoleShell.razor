@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Components.Sections
 @using ReusableAccess.Domain.Academics
 @using ReusableAccess.Web.Components.Lms
 @using ReusableAccess.Web.Academics
@@ -5,29 +6,44 @@
 @inject AuthenticationStateProvider Authentication
 @inject IJSRuntime JS
 @inject IConfiguration Configuration
+@inject ILogger<LmsRoleShell> Logger
 
 <MudRTLProvider RightToLeft="true">
     <MudThemeProvider Theme="@_theme" IsDarkMode="@_dark" ObserveSystemDarkModeChange="false" />
     <MudPopoverProvider />
     <MudDialogProvider />
     <MudSnackbarProvider />
-    <div class="ra-lms-shell" data-role="@EffectiveMode" data-theme="@(_dark ? "dark" : "light")" dir="rtl">
+    <div class="ra-lms-shell" data-role="@EffectiveMode" data-theme="@(_dark ? "dark" : "light")"
+         data-palette="@(_violet ? "violet" : "aurora")" dir="rtl">
         <div class="ra-lms-wrap">
-            <header class="ra-lms-top">
-                <a class="ra-lms-brand" href="@HomeUrl">
-                    <span class="ra-lms-brand-mark"><MudIcon Icon="@Icons.Material.Filled.School" /></span>
-                    <span><strong>سامانه یادگیری</strong><small>@(Configuration["Lms:UniversityName"] ?? "دانشگاه علوم پزشکی")</small></span>
-                </a>
-                @if (EffectiveMode != "entry") { <span class="ra-lms-role-tag">پنل @LmsLayoutRoutes.Label(EffectiveMode)</span> }
-                <div class="ra-lms-user">
-                    @if (RoleLabel is { } label) { <small class="ra-lms-user-label">@label</small> }
-                    <MudIconButton Icon="@(_dark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
-                                   aria-label="تغییر حالت روشن و تیره" OnClick="ToggleTheme" />
-                    <AccountMenu AvatarId="@(EffectiveMode == "teacher" ? _home?.TeacherAvatar : null)" AvatarSettings="@(EffectiveMode == "teacher" && _home?.Teacher == true && _home.Permissions.Contains(LmsPermissions.OwnAvatar))"
-                                 OpenAvatar="@(() => _avatarOpen = true)" />
-                </div>
-            </header>
             <div class="ra-lms-body">
+                <header class="ra-lms-top">
+                    <div class="ra-lms-heading">
+                        <a class="ra-lms-brand" href="@HomeUrl">@UniversityName</a>
+                        <SectionOutlet SectionId="@OverviewSection" />
+                        @if (EffectiveMode != "entry")
+                        { <span class="ra-lms-role-tag">پنل @LmsLayoutRoutes.Label(EffectiveMode)</span> }
+                        @if (EffectiveMode == "teacher" && _home?.TeacherLabel is { Length: > 0 } label)
+                        { <small class="ra-lms-heading-sub">@LmsPage.Fa(label)</small> }
+                    </div>
+                    <div class="ra-lms-logo-frame">
+                        @if (_logoUrl is { } src)
+                        { <img src="@src" alt="نشان دانشگاه" /> }
+                        else
+                        { <MudIcon Icon="@Icons.Material.Filled.School" aria-hidden="true" /> }
+                    </div>
+                    <div class="ra-lms-user">
+                        <div class="ra-lms-header-buttons">
+                            <MudIconButton Icon="@(_dark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                                           aria-label="حالت تیره" aria-pressed="@(_dark ? "true" : "false")" OnClick="ToggleTheme" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Palette"
+                                           aria-label="رنگ بنفش سربرگ" aria-pressed="@(_violet ? "true" : "false")" OnClick="TogglePalette" />
+                        </div>
+                        <AccountMenu AvatarId="@AvatarId"
+                                     AvatarSettings="@(EffectiveMode == "teacher" && _home?.Teacher == true && _home.Permissions.Contains(LmsPermissions.OwnAvatar))"
+                                     OpenAvatar="@(() => _avatarOpen = true)" />
+                    </div>
+                </header>
                 <aside class="ra-lms-sidebar">
                     <small class="ra-lms-sidebar-title">@(EffectiveMode == "entry" ? "ناوبری آموزشی" : "ناوبری پنل " + LmsLayoutRoutes.Label(EffectiveMode))</small>
                     <nav aria-label="ناوبری اصلی آموزشی">
@@ -51,7 +67,11 @@
                     <UiFlashNotice />
                     @if (_error is not null) { <MudAlert Severity="Severity.Warning" Variant="Variant.Text">@_error</MudAlert> }
                     <CascadingValue Name="LmsMode" Value="@EffectiveMode">
-                        @ChildContent
+                        <CascadingValue Name="LmsBrandingSaved" Value="@BrandingSaved" IsFixed="true">
+                            <CascadingValue Name="LmsStudentAvatarChanged" Value="@StudentAvatarChanged" IsFixed="true">
+                                @ChildContent
+                            </CascadingValue>
+                        </CascadingValue>
                     </CascadingValue>
                 </main>
             </div>
@@ -68,22 +88,33 @@
     ارتباط قطع شد یا خطایی رخ داد.
     <a href="." class="reload">بارگذاری دوباره</a><span class="dismiss">×</span>
 </div>
-<AccountMenu AvatarId="@(EffectiveMode switch
-             {
-                 "teacher" => _home?.TeacherAvatar,
-                 "student" => _home?.StudentAvatar,
-                 _ => null
-             })"
-             AvatarSettings="@(EffectiveMode == "teacher" && _home?.Teacher == true
-                               && _home.Permissions.Contains(LmsPermissions.OwnAvatar))"
-             OpenAvatar="@(() => _avatarOpen = true)" />
-
 @code {
     [Parameter, EditorRequired] public string Mode { get; set; } = "entry";
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private readonly MudTheme _theme = AppTheme.Create();
     private LmsHome? _home;
-    private bool _dark, _avatarOpen;
+    internal static readonly object OverviewSection = new();
+    private bool _dark, _violet, _avatarOpen;
+    private UniversityBranding? _branding;
+    private string? _logoUrl;
+    private string UniversityName => _branding?.Title ?? Configuration["Lms:UniversityName"] ?? "دانشگاه علوم پزشکی";
+    private Guid? AvatarId => EffectiveMode switch
+    {
+        "teacher" => _home?.TeacherAvatar,
+        "student" => _home?.StudentAvatar,
+        _ => null
+    };
+    private EventCallback<UniversityBranding> BrandingSaved => EventCallback.Factory.Create<UniversityBranding>(this, ApplyBranding);
+    private EventCallback<FileRow> StudentAvatarChanged => EventCallback.Factory.Create<FileRow>(this, ApplyStudentAvatar);
+    private void ApplyBranding(UniversityBranding branding)
+    {
+        _branding = branding;
+        _logoUrl = branding.LogoPng is { Length: > 0 } logo ? "data:image/png;base64," + Convert.ToBase64String(logo) : null;
+    }
+    private void ApplyStudentAvatar(FileRow row)
+    {
+        if (EffectiveMode == "student" && _home is not null) _home = _home with { StudentAvatar = row.Id };
+    }
     private Task AvatarChanged(FileRow row)
     {
         if (_home is not null) _home = _home with { TeacherAvatar = row.Id };
@@ -93,7 +124,6 @@
     private string EffectiveMode => _home is not { } home ? "entry" : Mode == "entry"
         ? LmsLayoutRoutes.Available(home).FirstOrDefault() ?? "entry" : LmsLayoutRoutes.Allowed(home, Mode) ? Mode : "entry";
     private string HomeUrl => EffectiveMode == "entry" ? "/lms" : $"/lms/panel/{EffectiveMode}";
-    private string? RoleLabel => EffectiveMode switch { "teacher" => _home?.TeacherLabel, "student" => _home?.StudyLabel, _ => null };
     private sealed record Link(string Text, string Url, string Icon, string? Permission = null, bool Platform = false, bool Review = false);
 
     private IEnumerable<Link> AllowedLinks()
@@ -134,18 +164,36 @@
         if ((await Authentication.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
         try { _home = await Api.GetAsync<LmsHome>("api/lms/me"); }
         catch (ConsoleApiException ex) { _error = ex.Message; }
+        if (EffectiveMode == "entry") return;
+        try { ApplyBranding(await Api.GetAsync<UniversityBranding>("api/lms/branding")); }
+        catch (ConsoleApiException ex)
+        {
+            // A missing or unavailable branding service must not block the role workspace.
+            Logger.LogWarning("LMS branding is unavailable (HTTP {StatusCode}).", ex.StatusCode);
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        try { _dark = await JS.InvokeAsync<bool>("raUi.getDark"); await InvokeAsync(StateHasChanged); }
+        try
+        {
+            _dark = await JS.InvokeAsync<bool>("raUi.getDark");
+            _violet = await JS.InvokeAsync<bool>("raUi.getLmsViolet");
+            await InvokeAsync(StateHasChanged);
+        }
         catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
     }
     private async Task ToggleTheme()
     {
         _dark = !_dark;
         try { await JS.InvokeVoidAsync("raUi.setDark", _dark); }
+        catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
+    }
+    private async Task TogglePalette()
+    {
+        _violet = !_violet;
+        try { await JS.InvokeVoidAsync("raUi.setLmsViolet", _violet); }
         catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
     }
 }

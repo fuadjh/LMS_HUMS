@@ -1,0 +1,27 @@
+@if (!string.IsNullOrEmpty(Href))
+{
+    <a class="ra-lms-metric" href="@Href" title="@Title">@Contents</a>
+}
+else
+{
+    <div class="ra-lms-metric">@Contents</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? ValueLabel { get; set; }
+
+    private RenderFragment Contents => @<text>
+        <MudIcon Icon="@Icon" Class="ra-lms-metric-icon" aria-hidden="true" />
+        <span class="ra-lms-metric-label">@Label</span>
+        <strong class="ra-lms-metric-value">
+            @if (ValueLabel is { } label)
+            { <span class="lms-sr-only">@label</span><span aria-hidden="true">@Value</span> }
+            else { <text>@Value</text> }
+        </strong>
+    </text>;
+}

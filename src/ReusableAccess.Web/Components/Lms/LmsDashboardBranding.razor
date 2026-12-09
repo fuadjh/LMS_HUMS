@@ -4,7 +4,7 @@
 
 <PageTitle>عنوان و لوگوی دانشگاه</PageTitle>
 <div class="lms" dir="rtl">
-    <header class="lms-head"><h1>عنوان و لوگوی دانشگاه</h1><p>تنظیمات سربرگ داشبورد دانشجو · مدیر کل سامانه</p></header>
+    <header class="lms-head"><h1>عنوان و لوگوی دانشگاه</h1><p>سربرگ مشترک پنل مدیر، استاد و دانشجو · مدیر کل سامانه</p></header>
     @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
     @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
     @if (_loaded)
@@ -30,6 +30,7 @@
 </div>
 
 @code {
+    [CascadingParameter(Name = "LmsBrandingSaved")] private EventCallback<UniversityBranding> BrandingSaved { get; set; }
     private const string Endpoint = "student-dashboard/branding";
     private const int Limit = 128 * 1024;
     private string _title = "";
@@ -58,6 +59,10 @@
         }
         catch (IOException) { throw new ArgumentException("خواندن فایل لوگو ممکن نبود."); }
     }, inlineErrors: true);
-    private Task Save() => Run(async () => Apply(await Post<UniversityBranding>(Endpoint, new UniversityBrandingEdit(_title, _selected, _remove))),
-        "تنظیمات ذخیره شد.", inlineErrors: true);
+    private Task Save() => Run(async () =>
+    {
+        var branding = await Post<UniversityBranding>(Endpoint, new UniversityBrandingEdit(_title, _selected, _remove));
+        Apply(branding);
+        await BrandingSaved.InvokeAsync(branding);
+    }, "تنظیمات ذخیره شد.", inlineErrors: true);
 }

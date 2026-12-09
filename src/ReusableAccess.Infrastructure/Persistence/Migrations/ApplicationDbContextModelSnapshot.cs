@@ -961,6 +961,7 @@ namespace ReusableAccess.Infrastructure.Persistence.Migrations
             AcademicOfferingStyleSchemaV6.Build(modelBuilder);
             AcademicOnlineSchemaV7.Build(modelBuilder);
             AcademicSyllabusSchemaV8.Build(modelBuilder);
+            AcademicVoiceSchemaV9.Build(modelBuilder);
 #pragma warning restore 612, 618
         }
     }

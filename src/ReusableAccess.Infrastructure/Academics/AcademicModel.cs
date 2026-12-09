@@ -476,6 +476,7 @@ internal static class AcademicModel
             b.Property(x => x.Id).HasColumnType("uniqueidentifier").ValueGeneratedNever();
             b.Property(x => x.SubmissionId).HasColumnType("uniqueidentifier");
             b.Property(x => x.GraderId).HasColumnType("uniqueidentifier");
+            b.Property(x => x.VoiceId).HasColumnType("uniqueidentifier");
             b.Property(x => x.Revision).HasColumnType("int");
             b.Property(x => x.Score).HasColumnType("decimal(9,2)");
             b.Property(x => x.Feedback).HasColumnType("nvarchar(max)").IsRequired();
@@ -483,7 +484,9 @@ internal static class AcademicModel
             b.Property(x => x.CreatedUtc).HasColumnType("datetimeoffset");
             b.HasIndex(x => new { x.SubmissionId, x.Revision }).IsUnique();
             b.HasIndex(x => x.GraderId);
+            b.HasIndex(x => x.VoiceId);
             b.HasOne<Submission>().WithMany().HasForeignKey(x => x.SubmissionId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Media>().WithMany().HasForeignKey(x => x.VoiceId).OnDelete(DeleteBehavior.NoAction);
             b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.GraderId).OnDelete(DeleteBehavior.NoAction);
         });
         model.Entity<FinalGrade>(b =>

@@ -1,30 +1,28 @@
 @inherits LmsPage
+@inject NavigationManager Navigation
 
 @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
-@if (Error is not null && !_editing && !_extending && !_confirm && !_attemptOpen)
+@if (Error is not null && _detail is null && !_editing && !_extending && !_confirm && !_attemptOpen)
 { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
-@if (_detail is not { } assignment)
-{
-    <section class="lms-card">
-        <div class="ra-lms-section-head">
-            <div><h2>تکالیف و ارزیابی‌های ارائه</h2><p class="lms-muted">انتشار و موعدها مستقل از محتوای آموزشی‌اند.</p></div>
-            @if (_panel?.CanAuthor == true)
-            {
-                <div class="lms-row">
-                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="() => StartEditor()">تکلیف یا آزمون تازه</MudButton>
-                    @if (CanUseTemplates)
-                    { <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="FromTemplate">ساخت تکلیف از الگو</MudButton> }
-                </div>
-            }
-        </div>
-        @AssignmentTable(false)
-        @if (_panel?.Rows.Any(a => a.IsQuiz) == true)
+<section class="lms-card">
+    <div class="ra-lms-section-head">
+        <div><h2>@(Quizzes ? "آزمون‌های ارائه" : "تکلیف‌های ارائه")</h2></div>
+        @if (_panel?.CanAuthor == true)
         {
-            <div class="mt-4">@AssignmentTable(true)</div>
+            <div class="lms-row">
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="() => StartEditor()">@(Quizzes ? "آزمون تازه" : "تکلیف تازه")</MudButton>
+                @if (!Quizzes && CanUseTemplates)
+                { <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="FromTemplate">ساخت تکلیف از الگو</MudButton> }
+            </div>
         }
-    </section>
-}
-else
+    </div>
+    @AssignmentTable(Quizzes)
+</section>
+
+<LmsDialog Visible="@(_detail is not null)" VisibleChanged="DetailVisibility" AllowEscape="false" Title="@(Quizzes ? "جزئیات آزمون" : "جزئیات تکلیف")"
+           Busy="@(Busy || _answerTransfer || _promptTransfer || _studentVoiceTransfer)" Width="MaxWidth.Large" CssClass="ra-assignment-dialog"
+           Error="@(_editing || _extending || _confirm || _attemptOpen ? null : Error)">
+@if (_detail is { } assignment)
 {
     <div class="lms-stack">
         <section class="lms-card">
@@ -32,10 +30,13 @@ else
                 <div>
                     <AssignmentStatusBadge Status="@assignment.Summary.Status" />
                     <h2 class="mt-2">@assignment.Title</h2>
+                    <div class="ra-assignment-summary">
+                        <span>مهلت فعلی: <strong><bdi>@DateText(assignment.Summary.DeadlineUtc)</bdi></strong></span>
+                        <span>تلاش مجاز: <strong>@Fa(assignment.MaxAttempts)</strong></span>
+                    </div>
                 </div>
                 <div class="lms-row">
-                    <MudButton OnClick="Back" Disabled="@(Busy || _answerTransfer || _promptTransfer)">همهٔ تکالیف درس</MudButton>
-                    <MudButton OnClick="Refresh" Disabled="@(Busy || _answerTransfer || _promptTransfer)">به‌روزرسانی</MudButton>
+                    <MudButton OnClick="Refresh" Disabled="@(Busy || _answerTransfer || _promptTransfer || _studentVoiceTransfer)">به‌روزرسانی</MudButton>
                     @if (View == "teacher" && CanUseTemplates && assignment.CanRead &&
                          !assignment.Summary.IsQuiz && !string.IsNullOrWhiteSpace(assignment.Prompt))
                     {
@@ -52,16 +53,9 @@ else
                     @if (assignment.CanExtend) { <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="StartExtension">تمدید مهلت</MudButton> }
                 </div>
             </div>
-            <dl class="ra-assignment-facts">
-                <div><dt>آغاز ارسال</dt><dd><bdi>@DateText(assignment.Summary.OpensUtc)</bdi></dd></div>
-                <div><dt>مرز مهلت اصلی</dt><dd><bdi>@DateText(assignment.Summary.DueUtc)</bdi></dd></div>
-                <div><dt>پایان پذیرش فعلی</dt><dd><bdi>@DateText(assignment.Summary.DeadlineUtc)</bdi></dd></div>
-                <div><dt>سقف پایه</dt><dd>@Fa(assignment.MaxScore) · @Fa(assignment.MaxAttempts) تلاش</dd></div>
-                @if (assignment.CurrentScoreLimit is { } limit)
-                { <div><dt>سقف ارسال در این لحظه</dt><dd>@Fa(limit)</dd></div> }
-                @if (assignment.ExtensionPenalty is { } penalty)
-                { <div><dt>کسر پس از مهلت اصلی</dt><dd>@Fa(penalty)</dd></div> }
-            </dl>
+        </section>
+        <section class="ra-assignment-prompt" aria-label="صورت ارزیابی">
+            <h3>@(Quizzes ? "صورت و دستور آزمون" : "صورت تکلیف")</h3>
             @if (!assignment.CanRead) { <p class="lms-muted">صورت ارزیابی در حال حاضر در دسترس نیست؛ سابقهٔ مجاز از موعد مستقل است.</p> }
             @if (assignment.Prompt is not null) { <p class="lms-plain">@assignment.Prompt</p> }
             @if (assignment.CanRead && assignment.PromptFiles.Length > 0)
@@ -70,12 +64,19 @@ else
                 <ul>
                     @foreach (var file in assignment.PromptFiles)
                     {
-                        <li @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")"><bdi>@file.Name</bdi> · @Size(file.Bytes)</a></li>
+                        <li @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")"><bdi>@file.Name</bdi> · @LmsPage.Size(file.Bytes)</a></li>
                     }
                 </ul>
             }
             @if (!string.IsNullOrWhiteSpace(assignment.Rubric))
             { <details><summary>معیار تصحیح</summary><p class="lms-plain">@assignment.Rubric</p></details> }
+            <details><summary>جزئیات مهلت و سقف نمره</summary>
+                <p>آغاز ارسال: <bdi>@DateText(assignment.Summary.OpensUtc)</bdi> · مهلت اصلی: <bdi>@DateText(assignment.Summary.DueUtc)</bdi></p>
+                <p>سقف پایه: @Fa(assignment.MaxScore)
+                    @if (assignment.CurrentScoreLimit is { } limit) { <span> · سقف فعلی: @Fa(limit)</span> }
+                    @if (assignment.ExtensionPenalty is { } penalty) { <span> · کسر پس از مهلت اصلی: @Fa(penalty)</span> }
+                </p>
+            </details>
             @if (assignment.Extensions.Length != 0)
             {
                 <details><summary>سابقهٔ تمدید و کسر نمره</summary>
@@ -112,17 +113,23 @@ else
                 }
                 else
                 {
-                    <label>متن پاسخ<textarea @bind="_answer" @bind:after="FreshRequest" maxlength="32000" disabled="@(Busy || _confirm)"></textarea></label>
+                    <label>متن پاسخ<textarea @bind="_answer" @bind:event="oninput" @bind:after="FreshRequest" maxlength="32000" disabled="@(Busy || _confirm)"></textarea></label>
+                    @if (assignment.UploadQuota is not null)
+                    {
+                        <LmsVoiceRecorder @key="(assignment.Id, _voiceReset)" @ref="_studentRecorder" TargetId="@assignment.Id"
+                                          Disabled="@(Busy || _confirm || _answerTransfer)" SelectionChanged="StudentVoiceChanged"
+                                          TransferChanged="active => _studentVoiceTransfer = active" />
+                    }
                     @if (assignment.UploadQuota is not null || _files.Length > 0)
                     {
                         <p class="lms-muted">بارگذاری فایل به‌تنهایی پاسخ را تحویل نمی‌دهد؛ در پایان «ثبت تلاش تازه» را بزنید.</p>
                         <LmsAssignmentAttachments @key="assignment.Id" TargetId="@assignment.Id" Purpose="MediaPurpose.Submission"
-                                                  Quota="@assignment.UploadQuota" Files="@_files" Disabled="@(Busy || _confirm)"
+                                                  Quota="@assignment.UploadQuota" Files="@_files" Disabled="@(Busy || _confirm || _studentVoiceTransfer)"
                                                   FilesChanged="files => AnswerFiles(assignment.Id, files)"
                                                   TransferChanged="active => AnswerTransfer(assignment.Id, active)" />
                     }
                 }
-                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _answerTransfer || _confirm)" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _answerTransfer || _studentVoiceTransfer || _confirm)" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
             </section>
         }
         @if (assignment.CanReadWork)
@@ -136,13 +143,14 @@ else
                         <td><bdi>@DateText(attempt.SentUtc)</bdi> @(attempt.Late ? "· در مهلت تمدید" : "")</td>
                         <td>@Fa(attempt.ScoreLimit ?? assignment.MaxScore)</td>
                         <td>@(attempt.Grades.FirstOrDefault() is { } grade ? $"{Fa(grade.Score)} · {(grade.Published ? "منتشرشده" : "پیش‌نویس")}" : "در انتظار بررسی")</td>
-                        <td><MudButton Disabled="@Busy" OnClick="() => ShowAttempt(attempt)">جزئیات پاسخ</MudButton></td>
+                        <td><MudButton Disabled="@(Busy || _answerTransfer || _studentVoiceTransfer)" OnClick="() => ShowAttempt(attempt)">جزئیات پاسخ</MudButton></td>
                     </RowCells>
                 </AppDataTable>
             </section>
         }
     </div>
 }
+</LmsDialog>
 
 <LmsDialog @bind-Visible="_editing" Title="@(_fromTemplate ? "ساخت تکلیف از الگو" : "پیش‌نویس ارزیابی مستقل")" Error="@Error" Busy="@(Busy || _promptTransfer)"
            OnSave="SaveEditor" SaveText="ذخیرهٔ پیش‌نویس" Lead="تاریخ‌ها فقط به این تکلیف تعلق دارند؛ پیش از انتشار برای دانشجو نمایش داده نمی‌شود.">
@@ -163,7 +171,8 @@ else
             <label>سقف پایه<input type="number" step="0.01" min="0.01" max="1000" @bind="_maxScore" /></label>
             <label>تعداد تلاش<input type="number" min="1" max="20" @bind="_maxAttempts" /></label>
         </div>
-        <label class="lms-inline"><input type="checkbox" @bind="_isQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label>
+        @if (_editId is not null)
+        { <label class="lms-inline"><input type="checkbox" @bind="_isQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label> }
         @if (_isQuiz)
         {
             @foreach (var question in _questions)
@@ -209,36 +218,52 @@ else
         <p class="lms-muted">برای تمدید بدون کسر، ۰ وارد کنید. روز بدون ساعت یعنی تا پیش از آغاز روز بعد.</p>
     }
 </LmsDialog>
-<LmsDialog @bind-Visible="_attemptOpen" Title="جزئیات پاسخ و نمره" Error="@Error" Busy="@Busy">
-    @if (_picked is { } attempt)
+<LmsDialog Visible="@_attemptOpen" VisibleChanged="AttemptVisibility" AllowEscape="false" Title="جزئیات پاسخ و نمره" Error="@(_confirm ? null : Error)"
+           Busy="@(Busy || _teacherVoiceTransfer)">
+    @if (_attemptOpen && _picked is { } attempt)
     {
         <p>@attempt.Student · تلاش @Fa(attempt.Attempt) · <bdi>@DateText(attempt.SentUtc)</bdi></p>
         <p>سقف ثبت این تلاش: @Fa(AttemptLimit(attempt))</p>
         <p class="lms-plain">@attempt.Text</p>
         @foreach (var file in attempt.Files)
-        { <p><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")">@file.Name · @Size(file.Bytes)</a></p> }
-        @if (View == "teacher" && (CanGrade || CanRelease))
+        {
+            if (file.IsVoice) { <LmsSavedVoice @key="file.Id" Id="@file.Id" Label="پاسخ صوتی دانشجو" /> }
+            else { <p @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")">@file.Name · @LmsPage.Size(file.Bytes)</a></p> }
+        }
+        @if (View == "teacher" && !InitiallyReadOnly && (CanGrade || CanRelease))
         {
             <label>نمره<input type="number" min="0" max="@AttemptLimit(attempt)" step="0.01" @bind="_score" /></label>
-            <label>بازخورد<textarea @bind="_feedback" maxlength="8000"></textarea></label>
+            <label>بازخورد<textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirm)"></textarea></label>
+            @if (VoiceEligible)
+            {
+                <LmsVoiceRecorder @key="(attempt.Id, _gradeVoiceReset)" @ref="_teacherRecorder" TargetId="@attempt.Id" ForTeacher="true"
+                                  Existing="@_existingTeacherVoice" Disabled="@(Busy || _confirm)"
+                                  SelectionChanged="TeacherVoiceChanged" TransferChanged="active => _teacherVoiceTransfer = active" />
+            }
             <div class="lms-row">
-                @if (CanGrade) { <MudButton Disabled="@Busy" OnClick="DraftGrade">ذخیرهٔ پیش‌نویس</MudButton> }
-                @if (CanRelease) { <MudButton Disabled="@Busy" Color="Color.Primary" OnClick="AskRelease">انتشار نمره</MudButton> }
+                @if (CanGrade) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" OnClick="DraftGrade">ذخیرهٔ پیش‌نویس</MudButton> }
+                @if (CanRelease) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" Color="Color.Primary" OnClick="AskRelease">انتشار نمره</MudButton> }
             </div>
         }
         <details open><summary>نسخه‌های مجاز نمره</summary>
             @foreach (var grade in attempt.Grades)
-            { <p>نسخه @Fa(grade.Revision) · @Fa(grade.Score) · @(grade.Published ? "منتشرشده" : "پیش‌نویس")</p><p class="lms-plain">@grade.Feedback</p> }
+            {
+                <p>نسخه @Fa(grade.Revision) · @Fa(grade.Score) · @(grade.Published ? "منتشرشده" : "پیش‌نویس")</p>
+                <p class="lms-plain">@grade.Feedback</p>
+                @if (grade.VoiceId is { } voice) { <LmsSavedVoice Id="@voice" Label="بازخورد صوتی استاد" /> }
+            }
             @if (attempt.Grades.Length == 0) { <p>نمره‌ای برای نمایش نیست.</p> }
         </details>
     }
 </LmsDialog>
-<LmsDialog @bind-Visible="_confirm" Title="@_confirmation" Lead="@_impact" Error="@Error" Busy="@Busy" OnSave="Confirm" SaveText="تأیید" />
+<LmsDialog @bind-Visible="_confirm" Title="@_confirmation" Lead="@_impact" Error="@Error" Busy="@Busy" OnSave="Confirm" SaveText="@_confirmLabel" />
 
 @code {
     [Parameter, EditorRequired] public Guid OfferingId { get; set; }
     [Parameter, EditorRequired] public string View { get; set; } = "student";
     [Parameter] public Guid? InitialAssignmentId { get; set; }
+    [Parameter] public bool Quizzes { get; set; }
+    [Parameter] public bool InitiallyReadOnly { get; set; }
     [Parameter] public bool CanGrade { get; set; }
     [Parameter] public bool CanRelease { get; set; }
     [Parameter] public bool CanUseTemplates { get; set; }
@@ -259,7 +284,12 @@ else
     private int[] _answers = [];
     private Guid _requestId;
     private FileRow[] _files = [], _promptFiles = [];
-    private bool _answerTransfer, _promptTransfer;
+    private bool _answerTransfer, _promptTransfer, _studentVoiceTransfer, _teacherVoiceTransfer;
+    private LmsVoiceRecorder? _studentRecorder, _teacherRecorder;
+    private Guid? _studentVoice, _teacherVoice, _existingTeacherVoice;
+    private bool VoiceEligible => _detail is { Summary: { IsQuiz: false, Status: not (AssignmentStatus.Archived or AssignmentStatus.Draft) } };
+    private int _voiceReset, _gradeVoiceReset;
+    private string _confirmLabel = "تأیید";
     private Func<Task>? _confirmed;
     private sealed class QuestionEdit(string prompt, string[] choices, int correct)
     {
@@ -273,7 +303,7 @@ else
     private AssignmentSummary[] Assignments(bool quiz) => _panel?.Rows.Where(x => x.IsQuiz == quiz).ToArray() ?? [];
 
     private RenderFragment AssignmentTable(bool quiz) => @<AppDataTable TRow="AssignmentSummary" Caption="@(quiz ? "آزمون‌های چهارگزینه‌ای" : "تکالیف مستقل")"
-        Items="@Assignments(quiz)" RowKey="@(r => r.Id)" Loading="@Busy" EmptyText="تکلیف قابل نمایشی نیست.">
+        Items="@Assignments(quiz)" RowKey="@(r => r.Id)" Loading="@Busy" EmptyText="@(quiz ? "آزمون قابل نمایشی نیست." : "تکلیف قابل نمایشی نیست.")">
         <Columns><th scope="col">عنوان</th><th scope="col">وضعیت</th><th scope="col">پایان پذیرش</th><th scope="col">اقدام</th></Columns>
         <RowCells Context="row">
             <td><strong>@row.Title</strong></td><td><AssignmentStatusBadge Status="@row.Status" /></td>
@@ -281,28 +311,42 @@ else
         </RowCells>
     </AppDataTable>;
 
-    protected override Task OnParametersSetAsync() => Run(async () =>
+    protected override Task OnInitializedAsync() => Run(async () =>
     {
-        _detail = null;
-        _editing = _extending = _confirm = _attemptOpen = false;
-        _answerTransfer = _promptTransfer = false;
         await Load();
         if (InitialAssignmentId is { } id) await LoadDetail(id, true);
     });
     private async Task Load() => _panel = await Get<AssignmentPanel>($"{Root}?view={View}");
     private Task Open(Guid id) => Run(() => LoadDetail(id, true));
     private Task Refresh() => Run(async () => { if (_detail is { } a) await LoadDetail(a.Id, false); });
-    private Task Back() => Run(async () => { _detail = null; _picked = null; await Load(); });
+    private async Task DetailVisibility(bool open)
+    {
+        if (open || _confirm || Busy || _answerTransfer || _promptTransfer || _studentVoiceTransfer) return;
+        if (!string.IsNullOrWhiteSpace(_answer) || _answers.Any(x => x >= 0) || _files.Length > 0 || _studentVoice.HasValue ||
+            (_studentRecorder is not null && await _studentRecorder.HasLocalAsync()))
+            Ask("بستن بدون ثبت پاسخ؟", "پاسخ فعلی ثبت نشده است. با بستن پنجره، انتخاب‌ها و متن ثبت‌نشده از این پنجره پاک می‌شوند.", CloseDetail, "بستن بدون ثبت");
+        else await CloseDetail();
+    }
+    private Task CloseDetail()
+    {
+        _detail = null; _picked = null; _studentRecorder = null; _studentVoice = null;
+        _answer = ""; _answers = []; _files = []; _attemptOpen = false; ClearError();
+        return Task.CompletedTask;
+    }
+    private void NavigateToAssessment(Guid id, bool quiz) => Navigation.NavigateTo(
+        $"/lms/offer/{OfferingId:D}/{View}?tab={(quiz ? "quizzes" : "assignments")}&assessment={id:D}", replace: true);
+
 
     private async Task LoadDetail(Guid id, bool reset)
     {
         var candidate = await Get<AssessmentRow>($"{Root}/{id:D}?view={View}");
+        if (candidate.Summary.IsQuiz != Quizzes) { NavigateToAssessment(id, candidate.Summary.IsQuiz); return; }
         var work = candidate.CanReadWork ? await Get<AttemptRow[]>($"assessments/{id:D}/work?view={View}") : [];
         _detail = candidate;
         _work = work;
         if (reset || _answers.Length != (candidate.Quiz?.Length ?? 0))
         {
-            _answer = ""; _files = [];
+            _answer = ""; _files = []; _studentVoice = null; _studentRecorder = null; _voiceReset++;
             _answers = Enumerable.Repeat(-1, candidate.Quiz?.Length ?? 0).ToArray();
             FreshRequest();
         }
@@ -314,7 +358,7 @@ else
         _title = a?.Title ?? ""; _prompt = a?.Prompt ?? ""; _rubric = a?.Rubric ?? "";
         _opens = DateInput(a?.Summary.OpensUtc); _due = DateInput(a?.Summary.DueUtc);
         _maxAttempts = a?.MaxAttempts ?? 1; _maxScore = a?.MaxScore ?? 20;
-        _active = a?.Summary.Status != AssignmentStatus.Archived; _isQuiz = a?.Summary.IsQuiz == true;
+        _active = a?.Summary.Status != AssignmentStatus.Archived; _isQuiz = a?.Summary.IsQuiz ?? Quizzes;
         _questions.Clear();
         foreach (var q in a?.Quiz ?? []) _questions.Add(new(q.Prompt, [.. q.Choices], q.CorrectIndex ?? 0));
         _editing = true;
@@ -385,11 +429,17 @@ else
     {
         if (_editing && _editId == id) _promptTransfer = active;
     }
-    private void AskSubmit()
+    private void StudentVoiceChanged(Guid? value) { _studentVoice = value; FreshRequest(); }
+    private void TeacherVoiceChanged(Guid? value) => _teacherVoice = value;
+    private async Task AskSubmit()
     {
-        if (_answerTransfer || _detail is not { CanSubmit: true } a) return;
+        if (_answerTransfer || _studentVoiceTransfer || _detail is not { CanSubmit: true } a) return;
+        if (_studentRecorder is not null && await _studentRecorder.HasLocalAsync())
+        { ShowInlineError("ابتدا ویس محلی را پیوست یا حذف کنید."); return; }
+        ClearError();
         var input = new AttemptInput(a.Summary.IsQuiz ? null : _answer,
-            _files.Select(f => f.Id).ToArray(), a.Summary.IsQuiz ? _answers.ToArray() : null, _requestId);
+            _files.Select(f => f.Id).ToArray(), a.Summary.IsQuiz ? _answers.ToArray() : null, _requestId)
+            { VoiceId = a.Summary.IsQuiz ? null : _studentVoice };
         Ask("ثبت پاسخ", "زمان و سقف این ارسال در سرور ثبت می‌شود؛ پاسخ‌های قبلی تغییر نمی‌کنند.", async () =>
         {
             _ = await Post<Guid>($"assessments/{a.Id:D}/work", input);
@@ -401,25 +451,47 @@ else
     private void ShowAttempt(AttemptRow attempt)
     {
         _picked = attempt; _score = attempt.Grades.FirstOrDefault()?.Score ?? 0;
-        _feedback = attempt.Grades.FirstOrDefault()?.Feedback ?? ""; _attemptOpen = true;
+        _feedback = attempt.Grades.FirstOrDefault()?.Feedback ?? "";
+        _teacherVoice = _existingTeacherVoice = VoiceEligible ? attempt.Grades.FirstOrDefault()?.VoiceId : null;
+        _teacherRecorder = null; _gradeVoiceReset++; _attemptOpen = true;
     }
-    private Task DraftGrade() => Run(() => SaveGrade(false));
-    private void AskRelease()
+    private async Task AttemptVisibility(bool open)
     {
-        _attemptOpen = false;
-        Ask("انتشار نمره", $"نمرهٔ {Fa(_score)} و بازخورد فقط برای همان دانشجو قابل مشاهده خواهد بود.", () => SaveGrade(true));
+        if (open || _confirm || Busy || _teacherVoiceTransfer) return;
+        var latest = _picked?.Grades.FirstOrDefault();
+        if (_teacherVoice != _existingTeacherVoice || _score != (latest?.Score ?? 0) || _feedback != (latest?.Feedback ?? "") ||
+            (_teacherRecorder is not null && await _teacherRecorder.HasLocalAsync()))
+            Ask("بستن بدون ثبت بازخورد؟", "تغییرات ثبت‌نشده در این پنجره از دست می‌روند.", CloseAttempt, "بستن بدون ثبت");
+        else await CloseAttempt();
     }
+    private Task CloseAttempt()
+    {
+        _attemptOpen = false; _picked = null; _teacherRecorder = null; ClearError(); return Task.CompletedTask;
+    }
+    private Task DraftGrade() => Run(async () => { await DemandVoiceReady(); await SaveGrade(false); });
+    private async Task DemandVoiceReady()
+    {
+        if (_teacherVoiceTransfer || (_teacherRecorder is not null && await _teacherRecorder.HasLocalAsync()))
+            throw new ArgumentException("ابتدا ویس محلی را پیوست یا حذف کنید.");
+    }
+    private Task AskRelease() => Run(async () =>
+    {
+        await DemandVoiceReady();
+        Ask("انتشار نمره", $"نمرهٔ {Fa(_score)} و بازخورد فقط برای همان دانشجو قابل مشاهده خواهد بود.", () => SaveGrade(true));
+    });
     private async Task SaveGrade(bool publish)
     {
         if (_picked is not { } attempt || _detail is not { } a) return;
-        _ = await Post<Guid>($"submissions/{attempt.Id:D}/grade", new GradeEdit(_score, _feedback, publish));
+        _ = await Post<Guid>($"submissions/{attempt.Id:D}/grade", new GradeEdit(_score, _feedback, publish) { VoiceId = _teacherVoice });
         await LoadDetail(a.Id, false);
         _picked = _work.FirstOrDefault(row => row.Id == attempt.Id);
         _attemptOpen = _picked is not null;
+        _teacherVoice = _existingTeacherVoice = VoiceEligible ? _picked?.Grades.FirstOrDefault()?.VoiceId : null;
+        _teacherRecorder = null; _gradeVoiceReset++;
         Snack.Add(publish ? "نمره منتشر شد." : "پیش‌نویس نمره ثبت شد.", Severity.Success);
     }
-    private void Ask(string title, string impact, Func<Task> action)
-    { _confirmation = title; _impact = impact; _confirmed = action; _confirm = true; }
+    private void Ask(string title, string impact, Func<Task> action, string label = "تأیید")
+    { _confirmation = title; _impact = impact; _confirmed = action; _confirmLabel = label; _confirm = true; ClearError(); }
     private Task Confirm() => Run(async () =>
     {
         if (_confirmed is not null) await _confirmed();

@@ -1,5 +1,20 @@
 @inherits LmsPage
 @implements IDisposable
+@using Microsoft.AspNetCore.Components.Sections
+
+<SectionContent SectionId="@LmsRoleShell.OverviewSection">
+    <div class="ra-lms-heading-kicker">برنامهٔ یادگیری</div>
+    <h1 class="ra-lms-heading-title">@(_data?.DisplayName ?? "داشبورد دانشجو")</h1>
+    @if (_data is { } overview)
+    {
+        @if (!string.IsNullOrWhiteSpace(overview.StudyLabel))
+        { <p class="ra-lms-heading-sub">@Fa(overview.StudyLabel)</p> }
+        <div class="ra-lms-heading-context">
+            <span>ترم جاری: <strong>@(overview.Terms.Length == 0 ? "ثبت نشده" : Fa(string.Join("، ", overview.Terms)))</strong></span>
+            <LmsStudentClock />
+        </div>
+    }
+</SectionContent>
 
 <div class="sd" dir="rtl">
     @if (Error is not null)
@@ -10,28 +25,14 @@
     @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
     @if (_data is { } d)
     {
-        <header class="sd-hero">
-            <div class="sd-identity">
-                <strong class="sd-university">@d.Branding.Title</strong>
-                <div class="sd-program">برنامهٔ یادگیری</div>
-                <h1>@d.DisplayName</h1>
-                @if (!string.IsNullOrWhiteSpace(d.StudyLabel)) { <p>@Fa(d.StudyLabel)</p> }
-                <div class="sd-context">
-                    <span>ترم جاری: <strong>@(d.Terms.Length == 0 ? "ثبت نشده" : Fa(string.Join("، ", d.Terms)))</strong></span>
-                    <LmsStudentClock />
-                </div>
-            </div>
-            @if (d.Branding.LogoPng is { Length: > 0 } logo)
-            { <img class="sd-logo" src="@($"data:image/png;base64,{Convert.ToBase64String(logo)}")" alt="نشان دانشگاه" /> }
-        </header>
         <section class="sd-stats" aria-label="خلاصهٔ ترم">
-            <a href="#student-courses" class="sd-stat"><span>درس‌های این ترم من</span><strong>@Fa(d.CoursesTotal)</strong></a>
-            <a href="#student-agenda" class="sd-stat"><span>تکالیف من</span><strong>@Fa(d.AssignmentsTotal)</strong></a>
-            <div class="sd-stat"><span>درس‌های ارائه‌شدهٔ ترم</span><strong>@Fa(d.OfferedTotal)</strong></div>
-            @if (d.UnreadTotal is { } unread)
-            { <a href="/lms/chat" class="sd-stat" title="مجموع گفتگوی ورودی، خصوصی و درسی"><span>پیام‌های خوانده‌نشده</span><strong>@Fa(unread)</strong></a> }
-            else
-            { <div class="sd-stat"><span>پیام‌های خوانده‌نشده</span><strong aria-label="عدم دسترسی">—</strong></div> }
+            <LmsMetric Label="درس‌های این ترم من" Value="@Fa(d.CoursesTotal)" Icon="@Icons.Material.Filled.Book" Href="#student-courses" />
+            <LmsMetric Label="تکالیف من" Value="@Fa(d.AssignmentsTotal)" Icon="@Icons.Material.Filled.Assignment" Href="#student-agenda" />
+            <LmsMetric Label="درس‌های ارائه‌شدهٔ ترم" Value="@Fa(d.OfferedTotal)" Icon="@Icons.Material.Filled.School" />
+            <LmsMetric Label="پیام‌های خوانده‌نشده" Value="@(d.UnreadTotal is { } unread ? Fa(unread) : "—")"
+                       Icon="@Icons.Material.Filled.Chat" Href="@(d.UnreadTotal.HasValue ? "/lms/chat" : null)"
+                       Title="@(d.UnreadTotal.HasValue ? "مجموع گفتگوی ورودی، خصوصی و درسی" : null)"
+                       ValueLabel="@(d.UnreadTotal.HasValue ? null : "عدم دسترسی")" />
         </section>
         <div class="sd-columns">
             <section class="lms-card sd-section" id="student-courses" aria-labelledby="sd-courses-label" aria-busy="@Busy.ToString().ToLowerInvariant()">
@@ -42,12 +43,15 @@
                     {
                         var percent = LearningUi.Percent(c.Completed, c.Lessons);
                         <a @key="c.Id" class="sd-course" href="@LearningUi.Offer(c.Id, "student")" style="@Accent(c.Color)">
-                            <small>گروه @Fa(c.Group) · @Fa(c.Term)</small>
-                            <h3>@c.Course</h3>
+                            <div class="sd-course-title">
+                                <small>گروه @Fa(c.Group) · @Fa(c.Term)</small>
+                                <h3>@c.Course</h3>
+                            </div>
                             <div class="sd-progress">
                                 <span>پیشرفت یادگیری</span><strong>@(c.Lessons == 0 ? "—" : $"{Fa(percent)}٪")</strong>
                                 <progress aria-label="@ProgressLabel(c)" max="100" value="@percent">@Fa(percent)٪</progress>
                             </div>
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" Size="@MudBlazor.Size.Small" Class="sd-course-arrow" aria-hidden="true" />
                         </a>
                     }
                 </div>
@@ -143,6 +147,6 @@
     private static string Accent(string? color) => "--sd-accent:" + (color is not null && OfferingTitleStyle.IsColor(color) ? color : OfferingTitleStyle.DefaultColor);
     private static string Kind(string value) => value switch { "quiz" => "آزمون", "feedback" => "بازخورد تکلیف", "event" => "رویداد", _ => "تکلیف" };
     private static string AgendaLink(StudentAgendaItem item) => item.AssessmentId is { } id
-        ? $"/lms/offer/{item.OfferingId:D}/student?tab=assignments&assessment={id:D}" : LearningUi.Offer(item.OfferingId, "student");
+        ? $"/lms/offer/{item.OfferingId:D}/student?tab={(item.Kind == "quiz" ? "quizzes" : "assignments")}&assessment={id:D}" : LearningUi.Offer(item.OfferingId, "student");
     public void Dispose() { _clock.Cancel(); _clock.Dispose(); }
 }

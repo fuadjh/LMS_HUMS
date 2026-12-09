@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
@@ -18,13 +19,18 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
     internal Stream Open(Media m)
     {
         var path = storage.FilePath(m.Id);
-        if (!File.Exists(path)) throw LmsError.Missing();
-        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        try
+        {
+            var share = LmsVoiceRetention.IsVoice(m.Purpose) ? FileShare.Read | FileShare.Delete : FileShare.Read;
+            return new FileStream(path, FileMode.Open, FileAccess.Read, share, 65536, FileOptions.Asynchronous);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { throw LmsError.Missing(); }
     }
     internal static bool Allowed(MediaPurpose purpose, string ext) => purpose switch
     {
         MediaPurpose.InstructorAvatar or MediaPurpose.StudentAvatar or MediaPurpose.TemplateCover => ext is ".jpg" or ".jpeg" or ".png",
         MediaPurpose.LessonMaterial or MediaPurpose.TemplateMaterial => ext is ".mp4" or ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".xlsx",
+        MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice => ext == ".wav",
         MediaPurpose.Submission or MediaPurpose.AssignmentPrompt => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
@@ -36,6 +42,8 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         await access.Load(ct);
         // Record only metadata; never trust browser content type or reported bytes for validation.
         var (name, ext) = Name(input.Name);
+        if (LmsVoiceRetention.IsVoice(input.Purpose) && ext == ".wav")
+            name = input.Purpose == MediaPurpose.StudentAssignmentVoice ? "پاسخ صوتی.wav" : "بازخورد صوتی.wav";
         var now = data.Now;
         var cutoff = now.AddHours(-1);
         var actorId = access.ActorId;
@@ -103,14 +111,14 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 if (!info.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
                 break;
             case MediaPurpose.OfferingTitleImage:
-            {
-                var titleTarget = await access.Offering(targetId, ct);
-                await access.AsTeaching(titleTarget, LmsPermissions.LessonUpload, ct);
-                await access.AsTeaching(titleTarget, LmsPermissions.Content, ct);
-                LmsData.Open(titleTarget.Term, data.Now);
-                if (!titleTarget.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
-                break;
-            }
+                {
+                    var titleTarget = await access.Offering(targetId, ct);
+                    await access.AsTeaching(titleTarget, LmsPermissions.LessonUpload, ct);
+                    await access.AsTeaching(titleTarget, LmsPermissions.Content, ct);
+                    LmsData.Open(titleTarget.Term, data.Now);
+                    if (!titleTarget.Offering.Active) throw LmsError.Conflict("ارائه بایگانی است.");
+                    break;
+                }
             case MediaPurpose.AssignmentPrompt:
                 var assignment = await grading.Find(targetId, ct);
                 await access.AsTeaching(assignment.Offering, LmsPermissions.Teach, ct);
@@ -127,15 +135,38 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                     throw LmsError.Conflict("سقف فایل‌های موقت صورت تکلیف تکمیل شده است؛ فایل‌های استفاده‌نشده را کنار بگذارید.");
                 break;
             case MediaPurpose.Submission:
+                {
+                    var i = await grading.Find(targetId, ct);
+                    if (i.Assessment.QuizSpec is not null) throw LmsError.Invalid("آزمون پاسخ گزینه‌ای دارد و پیوست نمی‌پذیرد.");
+                    _ = await grading.CheckSubmission(i, data.Now, LmsPermissions.SubmissionUpload, ct);
+                    await access.AsStudent(LmsPermissions.Submit, ct);
+                    var cutoff = data.Now.AddHours(-8);
+                    if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == MediaPurpose.Submission && x.CreatedUtc >= cutoff &&
+                            !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id), ct) >= UploadLimits.AttachmentMaxFiles)
+                        throw LmsError.Conflict("حداکثر ۸ فایل انتخاب‌شده و ثبت‌نشده؛ ابتدا تلاش را ثبت کنید.");
+                    break;
+                } 
+            case MediaPurpose.StudentAssignmentVoice:
+            {
                 var i = await grading.Find(targetId, ct);
-                if (i.Assessment.QuizSpec is not null) throw LmsError.Invalid("آزمون پاسخ گزینه‌ای دارد و پیوست نمی‌پذیرد.");
-                _ = await grading.CheckSubmission(i, data.Now, LmsPermissions.SubmissionUpload, ct);
+                LmsGrading.DemandVoiceAssignment(i.Assessment);
                 await access.AsStudent(LmsPermissions.Submit, ct);
-                var cutoff = data.Now.AddHours(-8);
-                if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == MediaPurpose.Submission && x.CreatedUtc >= cutoff &&
-                        !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id), ct) >= UploadLimits.AttachmentMaxFiles)
-                    throw LmsError.Conflict("حداکثر ۸ فایل انتخاب‌شده و ثبت‌نشده؛ ابتدا تلاش را ثبت کنید.");
+                _ = await grading.CheckSubmission(i, data.Now, LmsPermissions.SubmissionUpload, ct);
+                await CheckVoiceStaging(purpose, targetId, ct);
                 break;
+            }
+            case MediaPurpose.TeacherAssignmentVoice:
+            {
+                var (_, i, e) = await grading.FindAttempt(targetId, ct);
+                await access.AsTeaching(i.Offering, LmsPermissions.Teach, ct);
+                await grading.GradeRead(i.Offering, ct);
+                LmsData.Open(i.Offering.Term, data.Now);
+                LmsGrading.DemandVoiceAssignment(i.Assessment);
+                if (!i.Offering.Offering.Active || e.Status != EnrollmentStatus.Active)
+                    throw LmsError.Conflict("ثبت‌نام یا ارائه فعال نیست.");
+                await CheckVoiceStaging(purpose, targetId, ct);
+                break;
+            }
             case MediaPurpose.OfferingRosterExcel:
                 var offering = await access.Offering(targetId, ct);
                 if (!access.CanAddToRoster(offering, "teacher", workbook: true) && !access.CanAddToRoster(offering, "admin", workbook: true))
@@ -157,6 +188,13 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 access.DemandScope(LmsPermissions.Import, m.FacultyId, m.Id); break;
             default: throw LmsError.Invalid("مصرف فایل نامعتبر است.");
         }
+    }
+    private async Task CheckVoiceStaging(MediaPurpose purpose, Guid targetId, CancellationToken ct)
+    {
+        if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == purpose &&
+                !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id) &&
+                !data.Read<AssessmentGrade>().Any(g => g.VoiceId == x.Id), ct) >= 4)
+            throw LmsError.Conflict("سقف ویس موقت تکمیل شده است؛ فایل‌های استفاده‌نشده پس از ۲۴ ساعت پاک می‌شوند.");
     }
     public async Task<FileRow> ReceiveAsync(Guid trackingId, Stream source, long? contentLength, CancellationToken ct)
     {
@@ -222,7 +260,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             errorCode = "received-length";
             if (received != attempt.ReportedBytes) throw LmsError.Invalid("حجم واقعی و اعلامی یکسان نیست.");
             errorCode = "signature";
-            if (!ValidSignature(temp, attempt.Extension) ||
+            if (!(LmsVoiceRetention.IsVoice(attempt.Purpose) ? ValidVoice(temp) : ValidSignature(temp, attempt.Extension)) ||
                 (attempt.Purpose == MediaPurpose.TemplateCover && !CoverDimensions.Valid(temp, attempt.Extension)) ||
                 ((attempt.Purpose is MediaPurpose.CurriculumFile or MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage) &&
                  LearningKinds.FromExtension(attempt.Extension) == LearningKind.Image && !LearningImageEnvelope.Valid(temp, attempt.Extension)))
@@ -296,26 +334,31 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
 
     public async Task<bool> DiscardStagedAsync(Guid id, CancellationToken ct)
     {
+        var isVoice = false;
         await using (var tx = await data.Transaction(ct))
         {
             await access.Load(ct);
             var actor = access.ActorId;
             var log = await data.Db.Set<UploadAttempt>().SingleOrDefaultAsync(x => x.Id == id && x.ActorId == actor &&
-                (x.Purpose == MediaPurpose.AssignmentPrompt || x.Purpose == MediaPurpose.Submission), ct);
+                (x.Purpose == MediaPurpose.AssignmentPrompt || x.Purpose == MediaPurpose.Submission ||
+                 x.Purpose == MediaPurpose.StudentAssignmentVoice || x.Purpose == MediaPurpose.TeacherAssignmentVoice), ct);
             if (log is null) throw LmsError.Missing();
             if (log.State == UploadState.Discarded) return true;
             var media = await data.Db.Set<Media>().SingleOrDefaultAsync(x => x.Id == id && x.OwnerId == actor && x.Purpose == log.Purpose, ct);
             if (media is null || log.State != UploadState.Stored) throw LmsError.Missing();
             if (await data.Read<AssignmentPromptFile>().AnyAsync(x => x.MediaId == id, ct) ||
-                await data.Read<SubmissionFile>().AnyAsync(x => x.MediaId == id, ct))
+                await data.Read<SubmissionFile>().AnyAsync(x => x.MediaId == id, ct) ||
+                await data.Read<AssessmentGrade>().AnyAsync(x => x.VoiceId == id, ct))
                 throw LmsError.Conflict("فایل ثبت‌شده را نمی‌توان از مسیر حذف فایل موقت جدا کرد.");
+            isVoice = LmsVoiceRetention.IsVoice(log.Purpose);
+            if (isVoice && !TryDeleteVoice(id)) throw new UseCaseException(503, "پاک‌کردن ویس موقت تأیید نشد؛ دوباره تلاش کنید.");
             data.Db.Remove(media);
             log.State = UploadState.Discarded;
             log.Code = "discarded";
             log.UpdatedUtc = data.Now;
             await data.Finish(tx, true, id, ct);
         }
-        CleanStaged(id);
+        if (!isVoice) CleanStaged(id);
         return true;
     }
 
@@ -356,8 +399,10 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                         await access.ActiveStudy(ct), now)) throw LmsError.Missing();
                 break;
             }
+            case MediaPurpose.StudentAssignmentVoice:
             case MediaPurpose.Submission:
             {
+                var voice = m.Purpose == MediaPurpose.StudentAssignmentVoice;
                 var links = await (from sf in data.Read<SubmissionFile>() join s in data.Read<Submission>() on sf.SubmissionId equals s.Id
                                    join assessment in data.Read<Assessment>() on s.AssessmentId equals assessment.Id
                                    join e in data.Read<Enrollment>() on s.EnrollmentId equals e.Id
@@ -365,9 +410,31 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                                    where sf.MediaId == id && s.AssessmentId == m.TargetId && r.StudentId == m.OwnerId &&
                                          assessment.OfferingId == e.OfferingId
                                    select new { r.StudentId, e.OfferingId }).ToArrayAsync(ct);
+                if (voice)
+                {
+                    if (links.Length != 1) throw LmsError.Missing();
+                    var offering = await access.Offering(links[0].OfferingId, ct);
+                    if (data.Now >= offering.Term.EndsUtc) throw LmsError.Missing();
+                    if (links[0].StudentId == user && access.HasStudent(LmsPermissions.Learn)) break;
+                    await access.AsTeaching(offering, LmsPermissions.Teach, ct);
+                    await grading.GradeRead(offering, ct);
+                    break;
+                }
                 if (links.Any(x => x.StudentId == user) && access.HasStudent(LmsPermissions.Learn)) break;
                 if (links.Length != 1) throw LmsError.Missing();
                 await grading.GradeRead(await access.Offering(links[0].OfferingId, ct), ct);
+                break;
+            }
+            case MediaPurpose.TeacherAssignmentVoice:
+            {
+                var (_, i, e) = await grading.FindAttempt(m.TargetId, ct);
+                if (i.Assessment.QuizSpec is not null) throw LmsError.Missing();
+                var grades = data.Read<AssessmentGrade>().Where(g => g.SubmissionId == m.TargetId && g.VoiceId == id);
+                if (access.HasStudent(LmsPermissions.Learn) && await grades.AnyAsync(g => g.Published, ct) &&
+                    await data.Read<StudyRecord>().AnyAsync(s => s.Id == e.StudyRecordId && s.StudentId == user, ct)) break;
+                if (!await grades.AnyAsync(ct)) throw LmsError.Missing();
+                await access.AsTeaching(i.Offering, LmsPermissions.Teach, ct);
+                await grading.GradeRead(i.Offering, ct);
                 break;
             }
             case MediaPurpose.LessonMaterial:
@@ -435,6 +502,32 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
         if (n.Length > 180) n = n[..(180 - ext.Length)] + ext;
         return (n, ext);
     }
+    internal static bool ValidVoice(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length is <= 44 or > UploadLimits.VoiceBytes || (file.Length & 1) != 0) return false;
+            Span<byte> h = stackalloc byte[44];
+            file.ReadExactly(h);
+            return h[..4].SequenceEqual("RIFF"u8) && BinaryPrimitives.ReadUInt32LittleEndian(h[4..]) == file.Length - 8 &&
+                h[8..16].SequenceEqual("WAVEfmt "u8) && BinaryPrimitives.ReadUInt32LittleEndian(h[16..]) == 16 &&
+                BinaryPrimitives.ReadUInt16LittleEndian(h[20..]) == 1 && BinaryPrimitives.ReadUInt16LittleEndian(h[22..]) == 1 &&
+                BinaryPrimitives.ReadUInt32LittleEndian(h[24..]) == UploadLimits.VoiceSampleRate &&
+                BinaryPrimitives.ReadUInt32LittleEndian(h[28..]) == 2 * UploadLimits.VoiceSampleRate &&
+                BinaryPrimitives.ReadUInt16LittleEndian(h[32..]) == 2 && BinaryPrimitives.ReadUInt16LittleEndian(h[34..]) == 16 &&
+                h[36..40].SequenceEqual("data"u8) && BinaryPrimitives.ReadUInt32LittleEndian(h[40..]) == file.Length - 44;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    // Physical deletion comes before DB unlinking; retry from the durable row after I/O failure.
+    internal bool TryDeleteVoice(Guid id)
+    {
+        try { File.Delete(storage.FilePath(id)); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or UseCaseException) { return false; }
+    }
+
     private static bool ValidSignature(string path, string ext)
     {
         try

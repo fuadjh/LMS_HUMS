@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Claims;
 using System.Text.Json;
 using MediatR;
@@ -135,8 +136,31 @@ public sealed partial class LmsPersistenceTests
                 => As(actor, new GetOfferingAssignmentReviewQuery(offer ?? first.Id, pending, search, new(page)));
             Task<AssignmentReviewDetail> Detail(Guid actor, Guid id, Guid? offer = null)
                 => As(actor, new GetOfferingAssignmentReviewDetailQuery(offer ?? first.Id, id));
-            Task<Guid> Grade(Guid actor, Guid id, decimal? score, bool publish = false, int? revision = 0, string? feedback = null, Guid? offer = null)
-                => As(actor, new SaveOfferingAssignmentReviewGradeCommand(offer ?? first.Id, id, new(score, feedback, publish, revision)));
+            Task<Guid> Grade(Guid actor, Guid id, decimal? score, bool publish = false, int? revision = 0, string? feedback = null, Guid? offer = null,
+                Guid? voice = null) => As(actor, new SaveOfferingAssignmentReviewGradeCommand(offer ?? first.Id, id,
+                    new AssignmentReviewGradeInput(score, feedback, publish, revision) { VoiceId = voice }));
+            async Task<Guid> UploadVoice(Guid actor, Guid target, MediaPurpose purpose)
+            {
+                var wave = new byte[44 + 6400];
+                "RIFF"u8.CopyTo(wave.AsSpan());
+                BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(4), wave.Length - 8);
+                "WAVEfmt "u8.CopyTo(wave.AsSpan(8));
+                BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(16), 16);
+                BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(20), 1);
+                BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(22), 1);
+                BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(24), UploadLimits.VoiceSampleRate);
+                BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(28), 2 * UploadLimits.VoiceSampleRate);
+                BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(32), 2);
+                BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(34), 16);
+                "data"u8.CopyTo(wave.AsSpan(36));
+                BinaryPrimitives.WriteInt32LittleEndian(wave.AsSpan(40), wave.Length - 44);
+                var ticket = await As(actor, new StartLmsUploadCommand(new(target, purpose, "voice.wav", wave.Length)));
+                Assert.Equal(UploadState.Pending, ticket.State);
+                await using var body = new MemoryStream(wave);
+                var stored = await InRequest(actor, sp => sp.GetRequiredService<ILmsFileTransport>()
+                    .ReceiveAsync(ticket.TrackingId, body, wave.Length, default));
+                return stored.Id;
+            }
 
             Assert.True((await As(grader.Id, new GetOfferingQuery(first.Id, "teacher", false))).CanReviewAssignments);
             Assert.False((await As(noGradeCo.Id, new GetOfferingQuery(first.Id, "teacher", false))).CanReviewAssignments);
@@ -227,7 +251,41 @@ public sealed partial class LmsPersistenceTests
             Assert.True(all.Rows.Single(x => x.Id == late.Id).Published);
             Assert.Equal(3, (await Detail(lead.Id, late.Id)).Attempt.Grades[0].Revision);
 
+            var voice = await UploadVoice(student.Id, assignment.Id, MediaPurpose.StudentAssignmentVoice);
+            await Fails(404, () => Download(student.Id, voice)); // Staged, not a submitted answer.
+            var newInput = new AttemptInput("متن باید بماند", [], RequestId: Guid.NewGuid()) { VoiceId = voice };
+            var voiceAttempt = await As(student.Id, new SubmitAssessmentCommand(assignment.Id, newInput));
+            Assert.Equal(voiceAttempt, await As(student.Id, new SubmitAssessmentCommand(assignment.Id, newInput)));
+            await Fails(409, () => As(student.Id, new SubmitAssessmentCommand(assignment.Id, newInput with { RequestId = Guid.NewGuid() })));
+            Assert.True(Assert.Single((await Detail(grader.Id, voiceAttempt)).Attempt.Files).IsVoice);
+            Assert.Equal("audio/wav", await Download(student.Id, voice));
+            Assert.Equal("audio/wav", await Download(grader.Id, voice));
+            await Assert.ThrowsAsync<UseCaseException>(() => Download(otherStudent.Id, voice));
+            await Assert.ThrowsAsync<UseCaseException>(() => Download(admin.Id, voice));
+
+            var reply = await UploadVoice(grader.Id, voiceAttempt, MediaPurpose.TeacherAssignmentVoice);
+            await Fails(404, () => Download(grader.Id, reply));
+            await Fails(409, () => Grade(grader.Id, early.Id, 10, voice: reply));
+            await Grade(grader.Id, voiceAttempt, 10, voice: reply);
+            Assert.Equal(reply, Assert.Single((await Detail(grader.Id, voiceAttempt)).Attempt.Grades).VoiceId);
+            await Assert.ThrowsAsync<UseCaseException>(() => Download(student.Id, reply));
+            await Grade(grader.Id, voiceAttempt, 10, publish: true, revision: 1, voice: reply);
+            Assert.Equal("audio/wav", await Download(student.Id, reply));
+            await Assert.ThrowsAsync<UseCaseException>(() => Download(otherStudent.Id, reply));
+            await Assert.ThrowsAsync<UseCaseException>(() => Download(admin.Id, reply));
+
             clock.Now = term.EndsUtc;
+            await Fails(404, () => Download(student.Id, voice)); // Even before the maintenance worker runs.
+            Assert.Empty((await Detail(lead.Id, voiceAttempt)).Attempt.Files);
+            await using (var background = host.CreateAsyncScope())
+                Assert.True(await LmsVoiceRetention.Run(background.ServiceProvider.GetRequiredService<LmsData>(),
+                    background.ServiceProvider.GetRequiredService<LmsFiles>(), clock.Now, default));
+            Assert.False(File.Exists(Path.Combine(path, voice.ToString("N") + ".blob")));
+            Assert.False(await db.Set<SubmissionFile>().AnyAsync(x => x.MediaId == voice));
+            Assert.False(await db.Set<Media>().AnyAsync(x => x.Id == voice));
+            Assert.Equal("متن باید بماند", (await db.Set<Submission>().AsNoTracking().SingleAsync(x => x.Id == voiceAttempt)).Body);
+            Assert.Equal("audio/wav", await Download(student.Id, reply));
+            Assert.Equal("application/pdf", await Download(student.Id, file.Id));
             Assert.True((await As(lead.Id, new GetOfferingQuery(first.Id, "teacher", false))).CanReviewAssignments);
             Assert.False((await Detail(lead.Id, late.Id)).CanRelease);
             await Fails(409, () => Grade(lead.Id, late.Id, 15, publish: true, revision: 3));

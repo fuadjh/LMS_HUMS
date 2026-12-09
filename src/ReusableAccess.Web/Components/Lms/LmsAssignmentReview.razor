@@ -54,7 +54,7 @@
     }
 </section>
 
-<LmsDialog Visible="@_dialogOpen" VisibleChanged="DialogChanged" Title="بررسی پاسخ تکلیف" Error="@Error" Busy="@Busy">
+<LmsDialog Visible="@_dialogOpen" VisibleChanged="DialogChanged" Title="بررسی پاسخ تکلیف" Error="@Error" Busy="@(Busy || _voiceTransfer)" AllowEscape="false">
     @if (_dialogOpen && _detail is { } detail)
     {
         var attempt = detail.Attempt;
@@ -77,9 +77,13 @@
                 <p class="lms-plain">@(string.IsNullOrWhiteSpace(attempt.Text) ? "پاسخ متنی ثبت نشده است." : attempt.Text)</p>
                 @foreach (var file in attempt.Files)
                 {
-                    <p @key="file.Id"><a class="ra-review-file lms-file" href="@($"/bff/lms/files/{file.Id:D}")" target="_blank" rel="noopener noreferrer">
-                        <bdi>@file.Name</bdi> · @Size(file.Bytes)
-                    </a></p>
+                    @if (file.IsVoice) { <LmsSavedVoice @key="file.Id" Id="@file.Id" Label="پاسخ صوتی دانشجو" /> }
+                    else
+                    {
+                        <p @key="file.Id"><a class="ra-review-file lms-file" href="@($"/bff/lms/files/{file.Id:D}")" target="_blank" rel="noopener noreferrer">
+                            <bdi>@file.Name</bdi> · @LmsPage.Size(file.Bytes)
+                        </a></p>
+                    }
                 }
             </section>
             @if (detail.CanGrade || detail.CanRelease)
@@ -91,12 +95,25 @@
                     </p>
                     <label>نمره از ۲۰
                         <input type="text" inputmode="decimal" dir="ltr" aria-describedby="ra-review-grade-limit" autocomplete="off"
-                               @bind="_score" @bind:event="oninput" placeholder="مثلاً ۱۷٫۵" maxlength="9" disabled="@(Busy || _confirmPublish)" />
+                               @bind="_score" @bind:event="oninput" placeholder="مثلاً ۱۷٫۵" maxlength="9" disabled="@(Busy || _confirmPublish || _confirmClose)" />
                     </label>
                     <label>بازخورد خصوصی
-                        <textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirmPublish)"></textarea>
+                        <textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirmPublish || _confirmClose)"></textarea>
                     </label>
-                    @if (_confirmPublish)
+                    <LmsVoiceRecorder @key="attempt.Id" @ref="_recorder" TargetId="@attempt.Id" ForTeacher="true"
+                                      Existing="@_existingVoice" Disabled="@(Busy || _confirmPublish || _confirmClose)"
+                                      SelectionChanged="VoiceChanged" TransferChanged="active => _voiceTransfer = active" />
+                    @if (_confirmClose)
+                    {
+                        <div role="group" aria-label="تأیید بستن بازخورد">
+                            <p>بازخورد فعلی ذخیره نشده است. پنجره بسته شود؟</p>
+                            <div class="lms-row">
+                                <MudButton Disabled="@Busy" OnClick="() => _confirmClose = false">بازگشت به ویرایش</MudButton>
+                                <MudButton Color="Color.Error" OnClick="CloseDetail">بستن بدون ثبت</MudButton>
+                            </div>
+                        </div>
+                    }
+                    else if (_confirmPublish)
                     {
                         <div role="group" aria-label="تأیید انتشار نمره">
                             <p>نمرهٔ <strong>@ScoreText(_publishScore)</strong> و بازخورد فقط برای <strong>@attempt.Student</strong> منتشر می‌شود.</p>
@@ -109,8 +126,8 @@
                     else
                     {
                         <div class="lms-row">
-                            @if (detail.CanGrade) { <MudButton Disabled="@Busy" Variant="Variant.Outlined" OnClick="SaveDraft">ذخیرهٔ پیش‌نویس</MudButton> }
-                            @if (detail.CanRelease) { <MudButton Disabled="@Busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="ConfirmPublish">انتشار نمره و بازخورد</MudButton> }
+                            @if (detail.CanGrade) { <MudButton Disabled="@(Busy || _voiceTransfer)" Variant="Variant.Outlined" OnClick="SaveDraft">ذخیرهٔ پیش‌نویس</MudButton> }
+                            @if (detail.CanRelease) { <MudButton Disabled="@(Busy || _voiceTransfer)" Color="Color.Primary" Variant="Variant.Filled" OnClick="ConfirmPublish">انتشار نمره و بازخورد</MudButton> }
                         </div>
                     }
                 </section>
@@ -127,6 +144,7 @@
                     <article class="ra-review-box" @key="grade.Revision">
                         <p><strong>@ScoreText(grade.Score)</strong> · نسخهٔ @Fa(grade.Revision) · @(grade.Published ? "منتشرشده" : "پیش‌نویس") · <bdi>@DateText(grade.CreatedUtc)</bdi></p>
                         @if (!string.IsNullOrWhiteSpace(grade.Feedback)) { <p class="lms-plain">@grade.Feedback</p> }
+                        @if (grade.VoiceId is { } voice) { <LmsSavedVoice Id="@voice" Label="بازخورد صوتی استاد" /> }
                     </article>
                 }
                 @if (detail.HasOlderGrades) { <p class="lms-muted">نسخه‌های قدیمی‌تر در جزئیات همان تکلیف باقی مانده‌اند.</p> }
@@ -149,6 +167,16 @@
     private AssignmentReviewDetail? _detail;
     private string _score = "", _feedback = "";
     private decimal _publishScore;
+    private string _initialScore = "", _initialFeedback = "";
+    private bool _confirmClose, _voiceTransfer;
+    private Guid? _voice, _existingVoice;
+    private LmsVoiceRecorder? _recorder;
+    private void VoiceChanged(Guid? voice) => _voice = voice;
+    private async Task DemandVoiceReady()
+    {
+        if (_voiceTransfer || (_recorder is not null && await _recorder.HasLocalAsync()))
+            throw new ArgumentException("ابتدا ویس محلی را پیوست یا حذف کنید.");
+    }
 
     protected override Task OnInitializedAsync()
     {
@@ -189,18 +217,24 @@
         var latest = detail.Attempt.Grades.FirstOrDefault();
         _score = latest is not null && latest.Score >= 0 && latest.Score <= detail.ReviewLimit ? ScoreText(latest.Score) : "";
         _feedback = latest?.Feedback ?? "";
-        _confirmPublish = false;
+        _initialScore = _score; _initialFeedback = _feedback;
+        _voice = _existingVoice = latest?.VoiceId;
+        _confirmPublish = _confirmClose = false;
         _dialogOpen = true;
     });
 
     private void CloseDetail()
     {
-        _dialogOpen = _confirmPublish = false;
-        _detail = null; _score = _feedback = "";
+        _dialogOpen = _confirmPublish = _confirmClose = false;
+        _detail = null; _score = _feedback = ""; _recorder = null; _voice = _existingVoice = null; ClearError();
     }
-    private void DialogChanged(bool visible)
+    private async Task DialogChanged(bool visible)
     {
-        if (!visible && _dialogOpen) { CloseDetail(); ClearError(); }
+        if (visible || !_dialogOpen || Busy || _voiceTransfer) return;
+        if (_voice != _existingVoice || _score != _initialScore || _feedback != _initialFeedback ||
+            (_recorder is not null && await _recorder.HasLocalAsync()))
+        { _confirmPublish = false; _confirmClose = true; }
+        else CloseDetail();
     }
 
     private static string Status(AssignmentReviewRow row) => row.Published ? "منتشرشده" : row.HasGrade ? "پیش‌نویس" : "در انتظار بررسی";
@@ -215,14 +249,14 @@
             throw new ArgumentException($"نمره را از ۰ تا {ScoreText(detail.ReviewLimit)} با حداکثر دو رقم اعشار وارد کنید.");
         return score;
     }
-    private Task ConfirmPublish() => Operate(_ =>
+    private Task ConfirmPublish() => Operate(async _ =>
     {
         if (_dialogOpen && _detail is { CanRelease: true } detail)
         {
+            await DemandVoiceReady();
             _publishScore = ReadScore(detail);
             _confirmPublish = true;
         }
-        return Task.CompletedTask;
     });
     private void CancelPublish() { _confirmPublish = false; ClearError(); }
     private Task SaveDraft() => Save(false);
@@ -232,10 +266,11 @@
     {
         if (!_dialogOpen || _detail is not { } detail ||
             (publish ? !detail.CanRelease || !_confirmPublish : !detail.CanGrade || _confirmPublish)) return;
+        await DemandVoiceReady();
         var attempt = detail.Attempt;
         var score = publish ? _publishScore : ReadScore(detail);
         var revision = attempt.Grades.FirstOrDefault()?.Revision ?? 0;
-        _ = await Post<Guid>($"{Root}/{attempt.Id:D}/grade", new AssignmentReviewGradeInput(score, _feedback, publish, revision));
+        _ = await Post<Guid>($"{Root}/{attempt.Id:D}/grade", new AssignmentReviewGradeInput(score, _feedback, publish, revision) { VoiceId = _voice });
         ct.ThrowIfCancellationRequested();
         CloseDetail();
         Snack.Add(publish ? "نمره و بازخورد برای دانشجو منتشر شد." : "پیش‌نویس نمره و بازخورد ذخیره شد.", Severity.Success);

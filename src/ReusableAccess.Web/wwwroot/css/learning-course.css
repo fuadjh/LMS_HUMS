@@ -205,7 +205,6 @@
 .ra-lms-shell:has(.learning-scope) .ra-lms-wrap{max-width:1440px;padding:20px 24px 24px}
 .ra-lms-shell:has(.learning-scope) .ra-lms-body{grid-template-columns:190px minmax(0,1fr);gap:18px}
 .ra-lms-shell:has(.learning-scope) .ra-lms-sidebar{padding:14px}
-.ra-lms-shell:has(.learning-scope) .ra-lms-top{max-width:1392px;margin:0 auto 18px;padding:12px 20px}
 .ra-lms-shell[data-theme=dark] .learning-scope{--ct-ink:#f4eeff;--ct-muted:#d8cee9;--ct-line:#584970;--ct-soft:#392f50;--ct-dark:#f4eeff}
 .ra-lms-shell[data-theme=dark] .learning-scope :is(.course-card,.learning-note,.empty-course,.view-switch){background:#332b48;border-color:#584970;color:#f4eeff}
 .ra-lms-shell[data-theme=dark] .learning-scope :is(.chapter-heading strong,.chapter-heading small,.chapter-meta,.ordinal,.chapter-number,.index-links a,.course-crumb strong,.course-crumb a,.demo-badge,.breadcrumb-label,.progress-number,.cover-label,.draft-list small){color:#e6d8ff}
@@ -214,7 +213,7 @@
 @media(max-width:900px){.ra-lms-shell:has(.learning-scope) .ra-lms-body{grid-template-columns:minmax(0,1fr)}.ra-lms-shell:has(.learning-scope) .ra-lms-sidebar{position:static}.ra-lms-shell:has(.learning-scope) .ra-lms-sidebar nav{display:flex;flex-wrap:wrap}}
 @media(max-width:640px){.ra-lms-shell:has(.learning-scope) .ra-lms-wrap{padding:12px}.ra-lms-shell:has(.learning-scope) .ra-lms-body{gap:12px}}
 @media(max-width:525px){.learning-scope .chapter-number{width:31px}.learning-scope .chapter-meta{white-space:normal}.learning-scope .resource-row{min-width:0}.learning-scope .course-btn svg{flex:none}}
-@media(prefers-reduced-transparency:reduce){.ra-lms-shell:has(.learning-scope) :is(.ra-lms-top,.ra-lms-sidebar){backdrop-filter:none}.ra-lms-shell[data-theme=light]:has(.learning-scope) :is(.ra-lms-top,.ra-lms-sidebar,.course-card){background:#fff}}
+@media(prefers-reduced-transparency:reduce){.ra-lms-shell:has(.learning-scope) .ra-lms-sidebar{backdrop-filter:none}.ra-lms-shell[data-theme=light]:has(.learning-scope) :is(.ra-lms-sidebar,.course-card){background:#fff}}
 
 .learning-scope .course-hero.ra-offering-hero{background:linear-gradient(to right,transparent 0%,#000b 45%,#000e 100%),var(--offer-title-color,#50367d);min-height:204px}
 .learning-scope .ra-offering-hero .course-illustration{inset:0 auto 0 0;width:45%;opacity:.93;display:grid;place-items:center;overflow:hidden}
@@ -227,3 +226,8 @@
     .learning-scope .ra-offering-hero .course-illustration{width:52%;opacity:.34}
     .learning-scope .ra-offering-hero .course-hero-copy{width:83%}
 }
+
+/* Rendered only in the student content view of the offering, not staff or preview. */
+.learning-scope .ra-student-hero-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; min-inline-size:0; }
+.learning-scope .ra-student-view-badge { display:inline-flex; align-items:center; gap:.35rem; max-inline-size:100%;
+    background:#201936a8; border:1px solid #ffffff66; border-radius:10px; padding:.32rem .7rem; color:#fff; font-size:.8rem; }

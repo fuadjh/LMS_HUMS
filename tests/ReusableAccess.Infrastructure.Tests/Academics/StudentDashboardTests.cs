@@ -49,6 +49,7 @@ public sealed partial class LmsPersistenceTests
             await host.SeedCompletionCatalogAsync();
             await host.SeedUniversityLmsAsync();
             var student = User(); var other = User(); var teacher = User(); var admin = User(); admin.IsPlatformSuperAdmin = true;
+            var scopedAdmin = User(); var noLmsPanel = User();
             var faculty = new Faculty { Code = "DASH", Title = "Test", Active = true };
             var major = new Major { FacultyId = faculty.Id, Title = "Test", Code = "DASH", Active = true };
             var degree = await db.Set<Degree>().FirstAsync();
@@ -65,7 +66,8 @@ public sealed partial class LmsPersistenceTests
                 GroupCode = group, Audience = OfferingAudience.General, LeadId = teacher.Id, TitleCardColor = color };
             Enrollment Enroll(Offering o, StudyRecord s) => new() { Status = EnrollmentStatus.Active, OfferingId = o.Id, StudyRecordId = s.Id,
                 CreatedUtc = start.AddDays(-1), ChangedUtc = start.AddDays(-1) };
-            db.AddRange(student, other, teacher, admin, faculty, major, program, cohort, study, peerStudy, course, term, future,
+            db.AddRange(student, other, teacher, admin, scopedAdmin, noLmsPanel, faculty, major, program, cohort, study, peerStudy, course, term, future,
+                new AcademicGrant { UserId = scopedAdmin.Id, FacultyId = faculty.Id, Active = true },
                 new StudentProfile { Id = student.Id, Active = true }, new StudentProfile { Id = other.Id, Active = true },
                 new InstructorProfile { Id = teacher.Id, MajorId = major.Id, Active = true });
             var groups = Enumerable.Range(0, 11).Select(i => Offer(term, $"{i:00}", i == 10 ? "#1055CC" : "#123456")).ToArray();
@@ -112,8 +114,19 @@ public sealed partial class LmsPersistenceTests
             await As(student.Id, new MarkStudentDashboardSeen(new("feedback", [grade.Id])));
             Assert.DoesNotContain((await As(student.Id, new GetStudentDashboard(1))).Agenda, x => x.Id == grade.Id);
             Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => As(student.Id, new SaveDashboardBranding(new("blocked", null, false))))).StatusCode);
-            await As(admin.Id, new SaveDashboardBranding(new("دانشگاه آزمون", null, false)));
+            var logo = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIMKsFAAHdAQSJyB75AAAAAElFTkSuQmCC");
+            await As(admin.Id, new SaveDashboardBranding(new("دانشگاه آزمون", logo, false)));
+            foreach (var panel in new[] { admin.Id, scopedAdmin.Id, teacher.Id, student.Id })
+            {
+                var branding = await As(panel, new GetPanelBranding());
+                Assert.Equal("دانشگاه آزمون", branding.Title);
+                Assert.Equal(logo, branding.LogoPng);
+            }
             Assert.Equal("دانشگاه آزمون", (await As(student.Id, new GetStudentDashboard(1))).Branding.Title);
+            Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => As(noLmsPanel.Id, new GetPanelBranding()))).StatusCode);
+            Assert.Equal(403, (await Assert.ThrowsAsync<UseCaseException>(() => As(scopedAdmin.Id, new GetDashboardBranding()))).StatusCode);
+            await As(admin.Id, new SaveDashboardBranding(new("دانشگاه آزمون", null, true)));
+            Assert.Null((await As(teacher.Id, new GetPanelBranding())).LogoPng);
             clock.Now = term.EndsUtc;
             Assert.Equal(next.Id, Assert.Single((await As(student.Id, new GetStudentDashboard(1))).Courses).Id);
             Assert.Equal(1, (await As(student.Id, new GetLearningCurriculumQuery(groups[10].Id, "student"))).VisibleLessons);

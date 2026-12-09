@@ -14,6 +14,9 @@ public static class UploadLimits
     public const long RosterBytes = 8_000_000;
     public const int AttachmentMaxFiles = 8;
     public const long AttachmentMaxTotalBytes = AttachmentMaxFiles * FileBytes;
+    public const int VoiceSampleRate = 16000;
+    public const int VoiceSeconds = 60;
+    public const long VoiceBytes = 44 + VoiceSeconds * VoiceSampleRate * 2L;
     public const string TransportKey = "Lms:UploadTransportMaxBytes";
 
     public static long TransportCap(string? value)

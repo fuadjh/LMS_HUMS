@@ -54,8 +54,12 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         if (input.FileIds is { Length: > UploadLimits.AttachmentMaxFiles } || input.Answers is { Length: > 30 } || input.RequestId == Guid.Empty)
             throw LmsError.Invalid("شناسهٔ درخواست یا تعداد فایل‌ها یا گزینه‌ها معتبر نیست.");
         var ids = (input.FileIds ?? []).Distinct().OrderBy(x => x).ToArray();
-        var hash = input.RequestId.HasValue ? Convert.ToHexString(SHA256.HashData(
-            JsonSerializer.SerializeToUtf8Bytes(new { Text = body, Files = ids, input.Answers }))) : null;
+        if (input.VoiceId == Guid.Empty || input.VoiceId is { } duplicate && ids.Contains(duplicate))
+            throw LmsError.Invalid("شناسهٔ ویس معتبر نیست.");
+        var hashIds = input.VoiceId is { } voice ? ids.Append(voice).OrderBy(x => x).ToArray() : ids;
+        var hash = input.RequestId.HasValue ? Convert.ToHexString(SHA256.HashData(input.VoiceId is null
+            ? JsonSerializer.SerializeToUtf8Bytes(new { Text = body, Files = ids, input.Answers })
+            : JsonSerializer.SerializeToUtf8Bytes(new { Text = body, Files = ids, input.Answers, input.VoiceId }))) : null;
         if (input.RequestId is { } request && await attempts.SingleOrDefaultAsync(x => x.RequestId == request, ct) is { } previous)
         {
             if (!string.Equals(previous.RequestHash, hash, StringComparison.Ordinal))
@@ -70,13 +74,13 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         if (quiz is not null)
         {
             var answers = input.Answers ?? [];
-            if (ids.Length != 0 || body.Length != 0 || answers.Length != quiz.Length || answers.Any(x => x is < 0 or > 3))
+            if (hashIds.Length != 0 || body.Length != 0 || answers.Length != quiz.Length || answers.Any(x => x is < 0 or > 3))
                 throw LmsError.Invalid("برای هر سؤال یک گزینه انتخاب کنید؛ آزمون پیوست یا متن جدا ندارد.");
             var correct = quiz.Select((q, j) => q.CorrectIndex == answers[j]).Count(x => x);
             quizScore = Math.Round(a.MaxScore * correct / quiz.Length, 2, MidpointRounding.AwayFromZero);
             body = "پاسخ‌های آزمون ثبت و نمرهٔ خودکار اعلام شد.";
         }
-        else if (body.Length == 0 && ids.Length == 0 || input.Answers is not null)
+        else if (body.Length == 0 && hashIds.Length == 0 || input.Answers is not null)
             throw LmsError.Invalid("متن پاسخ یا دست‌کم یک فایل لازم است.");
         var actor = access.ActorId;
         if (ids.Length != 0)
@@ -92,6 +96,15 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
                 assets.Any(x => !quota.AllowsFile(x.Bytes) || !LmsFiles.Allowed(MediaPurpose.Submission, x.Extension)))
                 throw LmsError.Invalid("تعداد، نوع، حجم فایل یا مجموع حجم پیوست‌های پاسخ از سقف فعلی مجاز خارج است.");
         }
+        if (input.VoiceId is { } recording)
+        {
+            await access.AsStudent(LmsPermissions.SubmissionUpload, ct);
+            var unusedSince = now.AddDays(-1);
+            if (!await data.Read<Media>().AnyAsync(x => x.Id == recording && x.OwnerId == actor &&
+                x.TargetId == assessmentId && x.Purpose == MediaPurpose.StudentAssignmentVoice && x.CreatedUtc >= unusedSince, ct) ||
+                !storage.Exists(recording) || await data.Read<SubmissionFile>().AnyAsync(x => x.MediaId == recording, ct))
+                throw LmsError.Conflict("ویس موقت در دسترس نیست یا قبلاً ثبت شده است؛ دوباره ضبط کنید.");
+        }
         var number = (await attempts.MaxAsync(x => (int?)x.Attempt, ct) ?? 0) + 1;
         var limit = AssignmentPolicies.ScoreLimit(now, a);
         var submission = new Submission { AssessmentId = a.Id, EnrollmentId = enrollment.Id, Attempt = number,
@@ -104,7 +117,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         else
             data.Db.Add(new AssignmentCalendarReceipt { SubmissionId = submission.Id, InstructorId = i.Offering.Offering.LeadId,
                 ReceivedUtc = now, Title = $"جواب تکلیف {i.Offering.Course.Title} {PersianScore(limit)}" });
-        data.Db.AddRange(ids.Select(id => new SubmissionFile { SubmissionId = submission.Id, MediaId = id }));
+        data.Db.AddRange(hashIds.Select(id => new SubmissionFile { SubmissionId = submission.Id, MediaId = id }));
         return await data.Finish(tx, submission.Id, submission.Id, ct);
     }
 
@@ -130,8 +143,12 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
                                 (instructor || study.StudentId == actor)
                           orderby u.DisplayName, s.Attempt descending select new { s, u.DisplayName }).Take(1000).ToArrayAsync(ct);
         var ids = rows.Select(x => x.s.Id).ToArray();
+        var showStudentVoice = data.Now < i.Offering.Term.EndsUtc;
         var files = (await (from f in data.Read<SubmissionFile>() join m in data.Read<Media>() on f.MediaId equals m.Id
-                            where ids.Contains(f.SubmissionId) select new { f.SubmissionId, File = new FileRow(m.Id, m.Name, m.Bytes, m.Extension) }).ToArrayAsync(ct))
+                            where ids.Contains(f.SubmissionId) && (m.Purpose == MediaPurpose.Submission ||
+                                m.Purpose == MediaPurpose.StudentAssignmentVoice && showStudentVoice)
+                            select new { f.SubmissionId, File = new FileRow(m.Id, m.Name, m.Bytes, m.Extension)
+                                { IsVoice = m.Purpose == MediaPurpose.StudentAssignmentVoice } }).ToArrayAsync(ct))
             .ToLookup(x => x.SubmissionId, x => x.File);
         var grades = (await data.Read<AssessmentGrade>().Where(x => ids.Contains(x.SubmissionId) && (instructor || x.Published))
             .OrderByDescending(x => x.Revision).ToArrayAsync(ct)).ToLookup(x => x.SubmissionId, Row);
@@ -143,16 +160,28 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         await access.Load(ct);
         await access.AsTeaching(i, access.HasTeacher(LmsPermissions.Grade) ? LmsPermissions.Grade : LmsPermissions.Release, ct);
     }
-    internal static GradeRow Row(AssessmentGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc);
+    internal static GradeRow Row(AssessmentGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc) { VoiceId = g.VoiceId };
     private static GradeRow Row(FinalGrade g) => new(g.Revision, g.Score, g.Feedback, g.Published, g.CreatedUtc);
+
+    internal async Task<(Submission Submission, AssessmentInfo Info, Enrollment Enrollment)> FindAttempt(Guid id, CancellationToken ct)
+    {
+        var s = await data.Read<Submission>().SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw LmsError.Missing();
+        var i = await Find(s.AssessmentId, ct);
+        var e = await data.Read<Enrollment>().SingleOrDefaultAsync(x => x.Id == s.EnrollmentId && x.OfferingId == i.Assessment.OfferingId, ct)
+            ?? throw LmsError.Missing();
+        return (s, i, e);
+    }
+
+    internal static void DemandVoiceAssignment(Assessment a)
+    {
+        if (a.QuizSpec is not null || !a.Active || a.PublishedUtc is null)
+            throw LmsError.Conflict("ویس فقط برای تکلیف فعال و منتشرشده مجاز است.");
+    }
 
     public async Task<Guid> GradeAsync(Guid submissionId, GradeEdit input, CancellationToken ct)
     {
         await using var tx = await data.Transaction(ct);
-        var s = await data.Read<Submission>().SingleOrDefaultAsync(x => x.Id == submissionId, ct) ?? throw LmsError.Missing();
-        var i = await Find(s.AssessmentId, ct);
-        var e = await data.Read<Enrollment>().SingleAsync(x => x.Id == s.EnrollmentId, ct);
-        if (e.OfferingId != i.Assessment.OfferingId) throw LmsError.Missing();
+        var (s, i, e) = await FindAttempt(submissionId, ct);
         return await RecordAttemptGrade(tx, s, i.Offering, e, input, s.ScoreLimit ?? i.Assessment.MaxScore, ct);
     }
 
@@ -165,8 +194,20 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         var latest = await data.Read<AssessmentGrade>().Where(x => x.SubmissionId == id).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
         if (expectedRevision is { } expected && expected != latest)
             throw LmsError.Conflict("نسخهٔ نمره تغییر کرده است؛ پاسخ را ببندید و دوباره باز کنید.");
+        if (input.VoiceId is { } voiceId)
+        {
+            var assessment = await data.Read<Assessment>().SingleAsync(x => x.Id == submission.AssessmentId, ct);
+            DemandVoiceAssignment(assessment);
+            var actor = access.ActorId;
+            var since = data.Now.AddDays(-1);
+            var linked = await data.Read<AssessmentGrade>().AnyAsync(g => g.SubmissionId == id && g.VoiceId == voiceId, ct);
+            if (!await data.Read<Media>().AnyAsync(x => x.Id == voiceId && x.TargetId == id &&
+                    x.Purpose == MediaPurpose.TeacherAssignmentVoice && (linked || x.OwnerId == actor && x.CreatedUtc >= since), ct) ||
+                !storage.Exists(voiceId))
+                throw LmsError.Conflict("ویس بازخورد در دسترس نیست؛ دوباره ضبط کنید.");
+        }
         var row = new AssessmentGrade { SubmissionId = id, GraderId = access.ActorId, Revision = latest + 1,
-            Score = input.Score, Feedback = feedback, Published = input.Publish, CreatedUtc = data.Now };
+            VoiceId = input.VoiceId, Score = input.Score, Feedback = feedback, Published = input.Publish, CreatedUtc = data.Now };
         data.Db.Add(row);
         return await data.Finish(tx, row.Id, id, ct);
     }
@@ -177,6 +218,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         var i = await access.Offering(e.OfferingId, ct);
         // Only the assigned lead authors the unofficial final grade; co-teachers may grade submissions.
         if (i.Offering.LeadId != access.ActorId) throw LmsError.Missing();
+        if (input.VoiceId is not null) throw LmsError.Invalid("ویس بازخورد به پاسخ تکلیف تعلق دارد، نه نمرهٔ کل.");
         var feedback = await GuardGrade(input, i, e, 20, ct);
         var revision = (await data.Read<FinalGrade>().Where(x => x.EnrollmentId == enrollmentId).MaxAsync(x => (int?)x.Revision, ct) ?? 0) + 1;
         var row = new FinalGrade { EnrollmentId = e.Id, GraderId = access.ActorId, Revision = revision,

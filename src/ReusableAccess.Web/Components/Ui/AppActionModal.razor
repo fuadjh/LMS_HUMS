@@ -1,5 +1,5 @@
 <AppModal Visible="@Visible" VisibleChanged="OnVisible" Title="@Title" Lead="@Lead" Error="@Error"
-          Width="@Width" CssClass="@CssClass" Busy="@(Busy || _saving)" AllowEscape="@(!OnSave.HasDelegate)">
+          Width="@Width" CssClass="@CssClass" Busy="@(Busy || _saving)" AllowEscape="@(AllowEscape && !OnSave.HasDelegate)">
     <ChildContent>@ChildContent</ChildContent>
     <Actions>
         <MudButton Disabled="@(Busy || _saving)" OnClick="() => OnVisible(false)">@(OnSave.HasDelegate ? "انصراف" : "بستن")</MudButton>
@@ -17,6 +17,7 @@
     [Parameter] public string? Lead { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public string SaveText { get; set; } = "ثبت";
+    [Parameter] public bool AllowEscape { get; set; } = true;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public MaxWidth Width { get; set; } = MaxWidth.Small;
     [Parameter] public string CssClass { get; set; } = "ra-modal";

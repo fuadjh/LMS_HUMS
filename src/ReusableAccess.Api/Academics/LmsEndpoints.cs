@@ -26,6 +26,8 @@ public static class LmsEndpoints
         var transportCap = UploadLimits.TransportCap(app.ServiceProvider.GetRequiredService<IConfiguration>()[UploadLimits.TransportKey]);
         var r = app.MapGroup("/api/lms").RequireAuthorization("AccessApi");
         r.MapGet("/me", (ISender s, CancellationToken ct) => Send(s, new GetLmsHomeQuery(), ct)).WithName("lms.me");
+        r.MapGet("/branding", (ISender s, CancellationToken ct) =>
+            Send(s, new GetPanelBranding(), ct)).WithName("lms.panel.branding.read");
         r.MapGet("/student-dashboard", (int? page, ISender s, CancellationToken ct) =>
             Send(s, new GetStudentDashboard(page ?? 1), ct)).WithName("lms.dashboard.student");
         r.MapPost("/student-dashboard/seen", (StudentDashboardReceipt input, ISender s, CancellationToken ct) =>

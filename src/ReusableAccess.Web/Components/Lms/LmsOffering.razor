@@ -39,11 +39,13 @@
                 <Actions>
                     @if (StudentHeroActions)
                     {
-                        <span class="course-btn quiet small">نمای دانشجو</span>
-                        @if (_resume?.Lesson is { } lesson)
-                        { <a class="course-btn mint" href="@LearningUi.Study(Id, "student", lesson)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
-                        else if (_resume?.Completed == true)
-                        { <span class="course-btn mint"><LearningIcon Name="check" Size="15" />همه درس‌ها تکمیل شده‌اند</span> }
+                        <div class="ra-student-hero-actions">
+                            <span class="ra-student-view-badge"><MudIcon Icon="@Icons.Material.Filled.Book" Size="@MudBlazor.Size.Small" aria-hidden="true" />نمای دانشجو</span>
+                            @if (_resume?.Lesson is { } lesson)
+                            { <a class="course-btn mint" href="@LearningUi.Study(Id, "student", lesson)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
+                            else if (_resume?.Completed == true)
+                            { <span class="ra-student-view-badge"><LearningIcon Name="check" Size="15" />همه درس‌ها تکمیل شده‌اند</span> }
+                        </div>
                     }
                     @if (dd.CanEditTitleStyle) { <LmsTitleStyleEditor @key="Id" Details="@dd" Changed="ReloadLearning" /> }
                 </Actions>
@@ -52,11 +54,12 @@
         @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
         @if (Error is { } error && !_confirm && !_gradeOpen && !_rosterOpen && !_teachers && !_history)
         { <MudAlert Severity="Severity.Error">@error</MudAlert> }
-        <section class="ra-offer-meta" aria-label="زمان‌بندی ارائه">
-            @if (View == "preview") { <p>@(IsDraft ? "پیش‌نمایش پیش‌نویس فقط برای مدرس مجاز؛ پیشرفت ثبت نمی‌شود." : "پیش‌نمایش: زمان‌بندی و وضعیت انتشار رعایت می‌شود و هیچ فعالیت آموزشی ثبت نمی‌شود.")</p> }
-            <p>شروع نیم‌سال: <bdi>@DateText(o.TermStartsUtc)</bdi> · اخذ درس از <bdi>@DateText(o.EnrollmentOpensUtc)</bdi> تا <bdi>@DateText(o.EnrollmentClosesUtc)</bdi></p>
-            @if (View == "student") { <p>پایان حذف‌واضافه: <bdi>@DateText(o.DropClosesUtc)</bdi></p> }
-        </section>
+        @if (View == "preview")
+        {
+            <section class="ra-offer-meta" aria-label="پیش‌نمایش ارائه">
+                <p>@(IsDraft ? "پیش‌نمایش پیش‌نویس فقط برای مدرس مجاز؛ پیشرفت ثبت نمی‌شود." : "پیش‌نمایش: زمان‌بندی و وضعیت انتشار رعایت می‌شود و هیچ فعالیت آموزشی ثبت نمی‌شود.")</p>
+            </section>
+        }
         @if (SelectedTab == "syllabus")
         {
             @if (SyllabusVisible) { <LmsOfferingSyllabus @key="(Id, View)" OfferingId="@Id" View="@View" /> }
@@ -80,9 +83,10 @@
         {
             <section class="lms-card"><p>این پنل برای مدیریت رسمی گروه و ثبت‌نام است. دسترسی به فعالیت‌های درس در پنل استاد و دانشجوی مجاز است.</p></section>
         }
-        else if (SelectedTab == "assignments")
+        else if (SelectedTab is "assignments" or "quizzes")
         {
-            <LmsAssignmentWorkspace @key="Id" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
+            <LmsAssignmentWorkspace @key="(Id, View, SelectedTab, AssignmentId)" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
+                                    Quizzes="@(SelectedTab == "quizzes")" InitiallyReadOnly="@dd.ReadOnly"
                                     CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@(View == "teacher" && dd.Lead && Can(LmsPermissions.Template))" />
         }
         else if (SelectedTab == "evaluation" && View == "teacher")
@@ -205,12 +209,12 @@
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
     [SupplyParameterFromQuery(Name = "assessment")] public Guid? AssignmentId { get; set; }
     private static readonly (string Key, string Label)[] Sections =
-        [("syllabus", "کریکولوم آموزشی"), ("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"),
+        [("syllabus", "کریکولوم آموزشی"), ("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"), ("quizzes", "آزمون"),
          ("evaluation", "ارزیابی دانشجویان"), ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
     private string SelectedTab => Tab switch
     {
         "syllabus" when View is "teacher" or "preview" or "student" => "syllabus",
-        "online" or "assignments" or "discussion" => Tab,
+        "online" or "assignments" or "quizzes" or "discussion" => Tab,
         "evaluation" when View == "teacher" => "evaluation",
         "review" when View == "teacher" => "review",
         _ => "content"

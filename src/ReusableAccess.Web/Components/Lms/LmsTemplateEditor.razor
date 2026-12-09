@@ -94,7 +94,7 @@
                                 @if (file is not null)
                                 {
                                     <a href="@FileUrl(fileId)"><bdi>@file.Name</bdi></a>
-                                    <span class="lms-muted">@Size(file.Bytes)</span>
+                                    <span class="lms-muted">@LmsPage.Size(file.Bytes)</span>
                                 }
                                 else { <span class="lms-pill lms-warn">پیوست قدیمی در دسترس نیست</span> }
                                 <MudButton Disabled="@(Busy || lesson.Files.IndexOf(fileId) == 0)" OnClick="() => Move(lesson.Files, fileId, -1)">بالاتر</MudButton>

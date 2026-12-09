@@ -1,0 +1,9 @@
+<div class="ra-saved-voice">
+    <span>@Label</span>
+    <audio controls preload="none" src="@($"/bff/lms/files/{Id:D}")" aria-label="@Label"></audio>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "ویس";
+}

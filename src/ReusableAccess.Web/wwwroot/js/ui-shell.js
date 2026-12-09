@@ -21,6 +21,14 @@
     window.raUi = {
         getDark: () => root.dataset.theme === "dark",
         setDark,
+        getLmsViolet: () => {
+            try { return localStorage.getItem("ra-lms-palette") === "violet"; }
+            catch { return false; }
+        },
+        setLmsViolet: violet => {
+            try { localStorage.setItem("ra-lms-palette", violet ? "violet" : "aurora"); }
+            catch { /* Storage is optional. */ }
+        },
         submit: id => {
             const form = document.getElementById(id);
             if (!(form instanceof HTMLFormElement))

@@ -69,6 +69,15 @@ internal sealed class StudentDashboard(LmsData data, LmsAccess access, IConfigur
     private async Task<UniversityBranding> Branding(CancellationToken ct) =>
         Brand(await data.Read<UniversityDashboardSettings>().SingleOrDefaultAsync(x => x.Id == 1, ct));
 
+    public async Task<UniversityBranding> PanelBranding(CancellationToken ct)
+    {
+        // The shared header exposes only the university name and logo to users with an LMS panel.
+        var user = await access.Load(ct);
+        if (!user.IsPlatformSuperAdmin && !access.EducationAdmin && !access.Teacher && !access.Student)
+            throw LmsError.Denied();
+        return await Branding(ct);
+    }
+
     public async Task<UniversityBranding> AdminBranding(CancellationToken ct)
     {
         await access.AsPlatform(ct);

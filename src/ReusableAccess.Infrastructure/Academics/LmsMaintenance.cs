@@ -34,6 +34,8 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
         var files = scope.ServiceProvider.GetRequiredService<LmsFiles>();
         var sms = scope.ServiceProvider.GetRequiredService<LmsSms>();
         var now = data.Now;
+        if (!await LmsVoiceRetention.Run(data, files, now, ct))
+            log.LogWarning("A private LMS voice file could not be removed; retention will retry. Check storage permissions.");
         await Cleanup(data, files, now, ct);
         var until = now.AddHours(24);
         var active = await (from o in data.Read<Offering>() join t in data.Read<Term>() on o.TermId equals t.Id

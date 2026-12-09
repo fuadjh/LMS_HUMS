@@ -1,5 +1,5 @@
 <AppActionModal Visible="@Visible" VisibleChanged="VisibleChanged" Title="@Title" Lead="@Lead" Error="@Error"
-                SaveText="@SaveText" Busy="@Busy" OnSave="OnSave" Width="MaxWidth.Medium" CssClass="lms-dialog">
+                SaveText="@SaveText" Busy="@Busy" AllowEscape="@AllowEscape" OnSave="OnSave" Width="@Width" CssClass="@($"lms-dialog {CssClass}")">
     @ChildContent
 </AppActionModal>
 
@@ -10,6 +10,9 @@
     [Parameter] public string? Lead { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public string SaveText { get; set; } = "ثبت";
+    [Parameter] public MaxWidth Width { get; set; } = MaxWidth.Medium;
+    [Parameter] public string? CssClass { get; set; }
+    [Parameter] public bool AllowEscape { get; set; } = true;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
