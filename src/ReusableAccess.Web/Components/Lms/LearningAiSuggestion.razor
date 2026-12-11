@@ -1,0 +1,175 @@
+@inherits LmsPage
+@implements IDisposable
+
+<button type="button" class="course-btn quiet small" disabled="@(Disabled || Busy)" @onclick="Open"><LearningIcon Name="layers" Size="15" />پیشنهاد هوش مصنوعی</button>
+<AppModal Visible="@_prepareOpen" VisibleChanged="SetPrepare" Title="پیشنهاد هوش مصنوعی" CssClass="course-dialog" Width="MaxWidth.Medium" Busy="@Busy" AllowEscape="true" Error="@Error">
+    <ChildContent>
+        <div class="edit-fields" dir="rtl">
+            @if (_preparation is { } p)
+            {
+                <p>منبع: آخرین کریکولوم رسمی منتشرشدهٔ همین درس، نسخهٔ @Fa(p.Version)</p>
+                <label>محدودهٔ پیشنهاد
+                    <select @bind="_section" disabled="@Busy">
+                        <option value="">کل کریکولوم</option>
+                        @foreach (var s in p.Sections)
+                        {
+                            <option value="@s.Id">@($"{new string('–', s.Depth)} {s.Title} ({Kind(s.Kind)})")</option>
+                        }
+                    </select>
+                </label>
+                <p>در حالت انتخاب یک بخش، همان بند و زیربندهایش بررسی می‌شوند. برای تکمیل بقیهٔ ساختار بعد از ثبت از افزودن دستی استفاده کنید.</p>
+                <label class="mini-check"><input type="checkbox" @bind="_consent" disabled="@Busy" /> ارسال نام درس و بندهای آموزشی انتخابی به AvalAI و احتمال مصرف اعتبار را تأیید می‌کنم. این بندها نباید شامل دادهٔ محرمانه باشند.</label>
+            }
+            @if (Busy) { <p role="status">@(_generation is null ? "در حال دریافت نسخهٔ رسمی…" : "در حال تولید پیشنهاد… هنوز چیزی ذخیره نشده است.")</p> }
+        </div>
+    </ChildContent>
+    <Actions>
+        <button type="button" class="course-btn solid" @onclick="Generate" disabled="@(Busy || !_consent || _preparation is null)">تولید پیشنهاد</button>
+        @if (_generation is not null)
+        { <button type="button" class="course-btn quiet" @onclick="Stop">توقف انتظار</button> }
+        else
+        { <button type="button" class="course-btn quiet" @onclick="() => SetPrepare(false)" disabled="@Busy">بستن</button> }
+    </Actions>
+</AppModal>
+
+<AppModal Visible="@(_proposal is not null)" VisibleChanged="SetReview" Title="بازبینی پیشنهاد هوش مصنوعی" CssClass="course-dialog teacher-ai-review" Width="MaxWidth.Large" Busy="@Busy" AllowEscape="false" Error="@Error">
+    <ChildContent>
+        @if (_proposal is { } proposal)
+        {
+            <form id="@_formId" class="edit-fields" dir="rtl" @onsubmit="Apply" @onsubmit:preventDefault>
+                <p>کریکولوم رسمی نسخهٔ @Fa(proposal.Version) · ثبت فقط پیش‌نویس می‌سازد؛ نه محتوا، نه انتشار.</p>
+                @if (HasIntroduction)
+                {
+                    <label>معرفی فعلی (حفظ می‌شود)<textarea readonly rows="2" value="@(_preparation?.ExistingIntroduction)"></textarea></label>
+                    <details><summary>دیدن معرفی پیشنهادی برای مقایسه</summary><p>@_intro</p></details>
+                }
+                else
+                { <label>معرفی کوتاه دوره<textarea rows="2" required maxlength="320" disabled="@Busy" @bind="_intro" @bind:event="oninput"></textarea></label> }
+                @if (Uncovered(proposal) is { Length: > 0 } missing)
+                { <p class="edit-hint" role="status">بندهای بدون ارجاع در ساختار فعلی: @Refs(missing, proposal). این موارد را هنگام بازبینی در نظر بگیرید.</p> }
+                @for (var i = 0; i < _chapters.Count; i++)
+                {
+                    var index = i;
+                    var chapter = _chapters[index];
+                    <fieldset @key="chapter" class="course-card edit-fields">
+                        <legend>فصل @Fa(index + 1)</legend>
+                        <label>عنوان فصل<input required maxlength="90" disabled="@Busy" @bind="chapter.Title" @bind:event="oninput" /></label>
+                        <label>خلاصهٔ فصل<textarea rows="2" required maxlength="320" disabled="@Busy" @bind="chapter.Summary" @bind:event="oninput"></textarea></label>
+                        <small>بند مرجع: @Refs(chapter.References, proposal)</small>
+                        <div class="outline-tools">
+                            <button type="button" class="course-btn quiet small" disabled="@(Busy || index == 0)" @onclick="() => Shift(_chapters, index, -1)">بالا بردن فصل</button>
+                            <button type="button" class="course-btn quiet small" disabled="@(Busy || index == _chapters.Count - 1)" @onclick="() => Shift(_chapters, index, 1)">پایین بردن فصل</button>
+                            <button type="button" class="course-btn danger small" disabled="@Busy" @onclick="() => _chapters.Remove(chapter)">حذف فصل</button>
+                        </div>
+                        @for (var j = 0; j < chapter.Lessons.Count; j++)
+                        {
+                            var position = j;
+                            var lesson = chapter.Lessons[position];
+                            <fieldset @key="lesson" class="course-card edit-fields">
+                                <legend>درسک @Fa(position + 1)</legend>
+                                <label>عنوان درسک<input required maxlength="90" disabled="@Busy" @bind="lesson.Title" @bind:event="oninput" /></label>
+                                <label>خلاصهٔ درسک<textarea rows="2" required maxlength="320" disabled="@Busy" @bind="lesson.Summary" @bind:event="oninput"></textarea></label>
+                                <small>بند مرجع: @Refs(lesson.References, proposal)</small>
+                                <div class="outline-tools">
+                                    <button type="button" class="course-btn quiet small" disabled="@(Busy || position == 0)" @onclick="() => Shift(chapter.Lessons, position, -1)">بالا بردن درسک</button>
+                                    <button type="button" class="course-btn quiet small" disabled="@(Busy || position == chapter.Lessons.Count - 1)" @onclick="() => Shift(chapter.Lessons, position, 1)">پایین بردن درسک</button>
+                                    <button type="button" class="course-btn danger small" disabled="@Busy" @onclick="() => chapter.Lessons.Remove(lesson)">حذف درسک</button>
+                                </div>
+                            </fieldset>
+                        }
+                        @if (chapter.Lessons.Count == 0) { <p>فصل بدون درسک ثبت نمی‌شود؛ این فصل را حذف کنید یا پیشنهاد تازه بگیرید.</p> }
+                    </fieldset>
+                }
+                @if (_chapters.Count == 0) { <p>هیچ فصلی برای ثبت باقی نمانده است.</p> }
+                @if (_discardPrompt) { <p role="status">با کنارگذاشتن، ویرایش‌های این پیشنهاد از بین می‌روند.</p> }
+            </form>
+        }
+    </ChildContent>
+    <Actions>
+        <button type="submit" form="@_formId" class="course-btn solid" disabled="@(Busy || _chapters.Count == 0 || _chapters.Any(c => c.Lessons.Count == 0))">ثبت و ایجاد</button>
+        <button type="button" class="course-btn quiet" disabled="@Busy" @onclick="Discard">@(_discardPrompt ? "تأیید کنارگذاشتن" : "کنارگذاشتن پیشنهاد")</button>
+    </Actions>
+</AppModal>
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback Saved { get; set; }
+    private string Root => $"api/lms/offerings/{OfferingId:D}/learning/ai-suggestion";
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _generation;
+    private readonly string _formId = "lms-ai-" + Guid.NewGuid().ToString("N");
+    private TeacherAiPreparation? _preparation;
+    private TeacherAiProposal? _proposal;
+    private bool _prepareOpen, _consent, _discardPrompt, _disposed;
+    private string _section = "", _intro = "";
+    private List<ChapterEdit> _chapters = [];
+    private bool HasIntroduction => !string.IsNullOrWhiteSpace(_preparation?.ExistingIntroduction);
+
+    private class OutlineEdit(string title, string summary, int[] references)
+    {
+        public string Title { get; set; } = title;
+        public string Summary { get; set; } = summary;
+        public int[] References { get; } = references;
+    }
+    private sealed class ChapterEdit(TeacherAiChapter item) : OutlineEdit(item.Title, item.Summary, item.References)
+    {
+        public List<OutlineEdit> Lessons { get; } = item.Lessons.Select(l => new OutlineEdit(l.Title, l.Summary, l.References)).ToList();
+    }
+    private static string Kind(string kind) => kind == "practice" ? "عملی" : "نظری";
+    private static string Refs(int[] numbers, TeacherAiProposal p) => string.Join("؛ ", p.References.Where(r => numbers.Contains(r.Number))
+        .Select(r => $"{r.Title} [{r.Id}] ({Kind(r.Kind)}{(r.Hours is { } h ? $"، {Fa(h.ToString("0.##"))} ساعت مصوب" : "")})"));
+    private int[] Uncovered(TeacherAiProposal p)
+    {
+        var assigned = _chapters.SelectMany(c => c.References.Concat(c.Lessons.SelectMany(l => l.References))).ToHashSet();
+        return p.References.Select(r => r.Number).Where(n => !assigned.Contains(n)).ToArray();
+    }
+    private static void Shift<T>(List<T> list, int index, int delta) => (list[index], list[index + delta]) = (list[index + delta], list[index]);
+    private Task Open() => Run(async () =>
+    {
+        _prepareOpen = true; _preparation = null; _section = ""; _consent = false;
+        var ct = _lifetime.Token;
+        try { _preparation = await Api.GetAsync<TeacherAiPreparation>(Root, cancellationToken: ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }, inlineErrors: true);
+    private Task Generate() => Run(async () =>
+    {
+        if (!_consent || _preparation is not { } p) return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _generation = request;
+        try
+        {
+            var result = await Api.PostAsync<TeacherAiProposal>($"{Root}/generate",
+                new TeacherAiGenerate(p.Revision, p.VersionId, _section.Length == 0 ? null : _section, true), request.Token);
+            if (_disposed || request.IsCancellationRequested) return;
+            _intro = result.Outline.Introduction;
+            _chapters = result.Outline.Chapters.Select(c => new ChapterEdit(c)).ToList();
+            _prepareOpen = false; _discardPrompt = false; _proposal = result;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        { if (!_disposed) ShowInlineError("انتظار متوقف شد؛ اگر درخواست به سرویس رسیده باشد، ممکن است اعتبار مصرف شده باشد."); }
+        finally { _generation = null; }
+    }, inlineErrors: true);
+    private Task Apply() => Run(async () =>
+    {
+        if (_proposal is not { } p || _chapters.Count == 0 || _chapters.Any(c => c.Lessons.Count == 0)) return;
+        var outline = new TeacherAiOutline(_intro, _chapters.Select(c => new TeacherAiChapter(c.Title, c.Summary, c.References,
+            c.Lessons.Select(l => new TeacherAiLesson(l.Title, l.Summary, l.References)).ToArray())).ToArray());
+        var ct = _lifetime.Token;
+        try { _ = await Api.PostAsync<LearningSaved>($"{Root}/apply", new TeacherAiApply(p.Ticket, outline), ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        if (_disposed) return;
+        _proposal = null; _chapters.Clear();
+        Snack.Add("ساختار پیش‌نویس ثبت شد. در مرحلهٔ «محتوای درس‌ها» ادامه دهید.", Severity.Success);
+        await Saved.InvokeAsync();
+    }, inlineErrors: true);
+    private void Stop() => _generation?.Cancel();
+    private Task SetPrepare(bool open) { if (!Busy) _prepareOpen = open; return Task.CompletedTask; }
+    private Task SetReview(bool open) => Task.CompletedTask;
+    private void Discard()
+    {
+        if (!_discardPrompt) { _discardPrompt = true; return; }
+        _proposal = null; _chapters.Clear(); _discardPrompt = false; ClearError();
+    }
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
+}

@@ -53,6 +53,18 @@ public static class LmsBff
                 if (c.Request.Headers.TryGetValue(h, out var value)) req.Headers.TryAddWithoutValidation(h, value.ToArray());
             await Relay(c, req, clients);
         });
+        g.MapGet("/offerings/{id:guid}/student-evaluation.xlsx", async (Guid id, string? search, decimal? content,
+            decimal? assignment, decimal? quiz, HttpContext c, IHttpClientFactory clients) =>
+        {
+            var query = QueryString.Create(new KeyValuePair<string, string?>[]
+            {
+                new("search", search), new("content", content?.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new("assignment", assignment?.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new("quiz", quiz?.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            }.Where(pair => pair.Value is not null));
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"api/lms/offerings/{id:D}/student-evaluation.xlsx{query}");
+            await Relay(c, req, clients);
+        });
         return app;
     }
     private static async Task Relay(HttpContext c, HttpRequestMessage req, IHttpClientFactory clients)

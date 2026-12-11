@@ -16,6 +16,9 @@ public sealed class LearningMaterial
     public string? Alt { get; set; }
     public Guid? MediaId { get; set; }
     public Guid? CoverId { get; set; }
+    public string? SubtitleFa { get; set; }
+    public string? SubtitleEn { get; set; }
+    public Guid? InlineImageId { get; set; }
     public bool Removed { get; set; }
 }
 
@@ -29,4 +32,20 @@ public static class LearningKinds
         _ => LearningKind.LegacyFile
     };
     public static bool IsCover(string? extension) => extension is ".png" or ".jpeg" or ".jpg" or ".webp";
+}
+
+// Private to the actor; sharing makes a separate snapshot on a discussion message.
+public sealed class VideoReminder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OwnerId { get; set; }
+    public Guid OfferingId { get; set; }
+    public Guid LessonId { get; set; }
+    public Guid MaterialKey { get; set; }
+    public Guid FileId { get; set; }
+    public int StartSecond { get; set; }
+    public int EndSecond { get; set; }
+    public string Note { get; set; } = "";
+    public string Title { get; set; } = "";
+    public DateTimeOffset CreatedUtc { get; set; }
 }

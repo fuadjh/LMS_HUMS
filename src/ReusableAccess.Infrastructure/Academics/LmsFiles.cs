@@ -13,7 +13,7 @@ using ReusableAccess.Domain.Identity;
 namespace ReusableAccess.Infrastructure.Academics;
 
 internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments enrollments, LmsGrading grading,
-    LmsUploadPolicies policies, LmsPrivateStorage storage, IHttpContextAccessor http) : ILmsFileTransport
+    LmsUploadPolicies policies, LmsPrivateStorage storage, IHttpContextAccessor http, CourseDiscussionAccess discussion) : ILmsFileTransport
 {
     internal bool Exists(Guid id) => storage.Exists(id);
     internal Stream Open(Media m)
@@ -30,7 +30,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
     {
         MediaPurpose.InstructorAvatar or MediaPurpose.StudentAvatar or MediaPurpose.TemplateCover => ext is ".jpg" or ".jpeg" or ".png",
         MediaPurpose.LessonMaterial or MediaPurpose.TemplateMaterial => ext is ".mp4" or ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".xlsx",
-        MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice => ext == ".wav",
+        MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice or MediaPurpose.DiscussionVoice => ext == ".wav",
         MediaPurpose.Submission or MediaPurpose.AssignmentPrompt => ext is ".pdf" or ".docx" or ".jpg" or ".jpeg" or ".png" or ".mp4" or ".xlsx",
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => LearningKinds.IsCover(ext),
         MediaPurpose.CurriculumFile => LearningKinds.FromExtension(ext) != LearningKind.LegacyFile,
@@ -146,6 +146,13 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                         throw LmsError.Conflict("حداکثر ۸ فایل انتخاب‌شده و ثبت‌نشده؛ ابتدا تلاش را ثبت کنید.");
                     break;
                 } 
+            case MediaPurpose.DiscussionVoice:
+            {
+                var view = await DiscussionView(targetId, ct);
+                if (!await discussion.CanReadAndMayPost(targetId, view, ct)) throw LmsError.Denied();
+                await CheckVoiceStaging(purpose, targetId, ct);
+                break;
+            }
             case MediaPurpose.StudentAssignmentVoice:
             {
                 var i = await grading.Find(targetId, ct);
@@ -189,11 +196,18 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             default: throw LmsError.Invalid("مصرف فایل نامعتبر است.");
         }
     }
+    private async Task<string> DiscussionView(Guid offering, CancellationToken ct)
+    {
+        var info = await access.Offering(offering, ct);
+        return access.HasTeacher(LmsPermissions.Teach) && (info.Offering.LeadId == access.ActorId ||
+            await access.CoAssignment(offering, ct) != null) ? "teacher" : "student";
+    }
     private async Task CheckVoiceStaging(MediaPurpose purpose, Guid targetId, CancellationToken ct)
     {
         if (await data.Read<Media>().CountAsync(x => x.OwnerId == access.ActorId && x.TargetId == targetId && x.Purpose == purpose &&
                 !data.Read<SubmissionFile>().Any(f => f.MediaId == x.Id) &&
-                !data.Read<AssessmentGrade>().Any(g => g.VoiceId == x.Id), ct) >= 4)
+                !data.Read<AssessmentGrade>().Any(g => g.VoiceId == x.Id) &&
+                !data.Read<CourseDiscussionMessage>().Any(g => g.VoiceId == x.Id), ct) >= 4)
             throw LmsError.Conflict("سقف ویس موقت تکمیل شده است؛ فایل‌های استفاده‌نشده پس از ۲۴ ساعت پاک می‌شوند.");
     }
     public async Task<FileRow> ReceiveAsync(Guid trackingId, Stream source, long? contentLength, CancellationToken ct)
@@ -341,14 +355,15 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
             var actor = access.ActorId;
             var log = await data.Db.Set<UploadAttempt>().SingleOrDefaultAsync(x => x.Id == id && x.ActorId == actor &&
                 (x.Purpose == MediaPurpose.AssignmentPrompt || x.Purpose == MediaPurpose.Submission ||
-                 x.Purpose == MediaPurpose.StudentAssignmentVoice || x.Purpose == MediaPurpose.TeacherAssignmentVoice), ct);
+                 x.Purpose == MediaPurpose.StudentAssignmentVoice || x.Purpose == MediaPurpose.TeacherAssignmentVoice || x.Purpose == MediaPurpose.DiscussionVoice), ct);
             if (log is null) throw LmsError.Missing();
             if (log.State == UploadState.Discarded) return true;
             var media = await data.Db.Set<Media>().SingleOrDefaultAsync(x => x.Id == id && x.OwnerId == actor && x.Purpose == log.Purpose, ct);
             if (media is null || log.State != UploadState.Stored) throw LmsError.Missing();
             if (await data.Read<AssignmentPromptFile>().AnyAsync(x => x.MediaId == id, ct) ||
                 await data.Read<SubmissionFile>().AnyAsync(x => x.MediaId == id, ct) ||
-                await data.Read<AssessmentGrade>().AnyAsync(x => x.VoiceId == id, ct))
+                await data.Read<AssessmentGrade>().AnyAsync(x => x.VoiceId == id, ct) ||
+                await data.Read<CourseDiscussionMessage>().AnyAsync(x => x.VoiceId == id, ct))
                 throw LmsError.Conflict("فایل ثبت‌شده را نمی‌توان از مسیر حذف فایل موقت جدا کرد.");
             isVoice = LmsVoiceRetention.IsVoice(log.Purpose);
             if (isVoice && !TryDeleteVoice(id)) throw new UseCaseException(503, "پاک‌کردن ویس موقت تأیید نشد؛ دوباره تلاش کنید.");
@@ -425,6 +440,14 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 await grading.GradeRead(await access.Offering(links[0].OfferingId, ct), ct);
                 break;
             }
+            case MediaPurpose.DiscussionVoice:
+            {
+                var view = await DiscussionView(m.TargetId, ct);
+                _ = await discussion.CanReadAndMayPost(m.TargetId, view, ct);
+                var lead = await discussion.IsLead(m.TargetId, view, ct);
+                if (!await discussion.Visible(m.TargetId, lead).AnyAsync(x => x.VoiceId == id, ct)) throw LmsError.Missing();
+                break;
+            }
             case MediaPurpose.TeacherAssignmentVoice:
             {
                 var (_, i, e) = await grading.FindAttempt(m.TargetId, ct);
@@ -457,7 +480,7 @@ internal sealed class LmsFiles(LmsData data, LmsAccess access, LmsEnrollments en
                 var links = m.Purpose == MediaPurpose.TemplateCover
                     ? await data.Read<Lesson>().Where(l => l.CoverMediaId == id).Select(l => l.Id).ToArrayAsync(ct)
                     : await data.Read<LessonFile>().Where(x => x.MediaId == id).Select(x => x.LessonId).ToArrayAsync(ct);
-                var materialLinks = await data.Read<LearningMaterial>().Where(r => !r.Removed && (r.MediaId == id || r.CoverId == id))
+                var materialLinks = await data.Read<LearningMaterial>().Where(r => !r.Removed && (r.MediaId == id || r.CoverId == id || r.InlineImageId == id))
                     .Select(r => r.LessonId).ToArrayAsync(ct);
                 var allowed = false; var now = data.Now;
                 foreach (var lid in links.Concat(materialLinks).Distinct())

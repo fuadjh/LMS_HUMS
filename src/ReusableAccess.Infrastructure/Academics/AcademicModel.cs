@@ -660,5 +660,6 @@ internal static class AcademicModel
         });
         OfferingWorkspaceModel.Configure(model);
         UploadModel.Configure(model);
+        StudyMediaModel.Configure(model);
     }
 }

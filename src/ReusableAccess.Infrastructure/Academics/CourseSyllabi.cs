@@ -12,8 +12,12 @@ internal sealed class CourseSyllabi(LmsData data, LmsAccess access, LmsFiles fil
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private IQueryable<CourseSyllabusVersion> Rows(Guid course) => data.Read<CourseSyllabusVersion>().Where(v => v.CourseId == course);
     private static SyllabusVersionInfo Info(CourseSyllabusVersion row) => new(row.Id, row.Number, row.CreatedUtc, row.PublishedUtc);
-    private static SyllabusView View(CourseSyllabusVersion row) => new(Info(row), JsonSerializer.Deserialize<SyllabusDocument>(row.DocumentJson, Json)
+    internal static SyllabusView View(CourseSyllabusVersion row) => new(Info(row), JsonSerializer.Deserialize<SyllabusDocument>(row.DocumentJson, Json)
         ?? throw LmsError.Conflict("ساختار نسخه قابل خواندن نیست."));
+
+    internal static Task<CourseSyllabusVersion?> LatestPublished(LmsData data, Guid course, CancellationToken ct) =>
+        data.Read<CourseSyllabusVersion>().Where(x => x.CourseId == course && x.PublishedUtc != null)
+            .OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
 
     internal static async Task<CatalogCourse> Demand(LmsData data, LmsAccess access, Guid id, string permission, bool writable, CancellationToken ct)
     {
@@ -107,7 +111,7 @@ internal sealed class CourseSyllabi(LmsData data, LmsAccess access, LmsFiles fil
             }
         }
         else throw LmsError.Missing();
-        var row = await Rows(info.Course.Id).Where(x => x.PublishedUtc != null).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
+        var row = await LatestPublished(data, info.Course.Id, ct);
         return new(row is null ? null : View(row));
     }
 }

@@ -1,8 +1,9 @@
 @inherits LmsPage
+@inject NavigationManager Navigation
 
 <section class="lms-card">
     <div class="ra-lms-section-head">
-        <div><h2>گفتگوی همین درس</h2><p class="lms-muted">پیام‌ها برای اعضای مجاز همین گروه‌اند؛ گفتگوی ورودی مسیر جدا دارد.</p></div>
+        <div><h2>گفتگوی همین درس</h2><p class="lms-muted">پیام‌های عادی گروهی‌اند؛ کارت بازه و پاسخ‌های آن فقط برای دانشجوی فرستنده و مدرس مسئول نمایش داده می‌شوند.</p></div>
         <div class="lms-row">
             <MudButton Disabled="@Busy" OnClick="Refresh">به‌روزرسانی</MudButton>
             @if (_room?.CanPost == true)
@@ -16,10 +17,25 @@
         <div class="lms-chat-list" aria-label="پیام‌های درس" aria-live="polite">
             @foreach (var message in room.Rows)
             {
-                <article class="lms-chat-item @(message.Mine ? "mine" : "")" @key="message.Id">
+                <article class="lms-chat-item @(message.Mine ? "mine" : "")" id="@($"discussion-{message.Id:N}")" @key="message.Id">
                     <strong>@message.Sender @(message.ByInstructor ? "· مدرس" : "")</strong>
                     <small class="lms-muted"> · <bdi>@DateText(message.SentUtc)</bdi></small>
-                    <p class="lms-plain">@message.Text</p>
+                    @if (message.Private) { <small class="study-privacy">خصوصی · فقط دانشجو و مدرس مسئول</small> }
+                    @if (message.ReplyToId is { } parent)
+                    {
+                        if (room.Rows.Any(r => r.Id == parent))
+                        { <p><a href="@($"#discussion-{parent:N}")">در پاسخ به پیام بالا</a></p> }
+                        else { <p><small>پاسخ به پیام قبلی گفتگو</small></p> }
+                    }
+                    @if (message.Clip is { } clip)
+                    {
+                        <a class="study-clip-link" href="@LearningUi.Clip(OfferingId, View == "teacher" ? "preview" : "student", clip.Range, "discussion")">
+                            <LearningIcon Name="play" Size="16" /> @clip.Title · <bdi>@LearningUi.Time(clip.Range.StartSecond) – @LearningUi.Time(clip.Range.EndSecond)</bdi>
+                        </a>
+                    }
+                    @if (message.Text.Length > 0) { <p class="lms-plain">@message.Text</p> }
+                    @if (message.VoiceId is { } voice) { <LmsSavedVoice Id="@voice" Label="پیام صوتی" /> }
+                    @if (room.CanPost) { <button class="course-btn quiet small" type="button" disabled="@Busy" @onclick="() => Reply(message)">پاسخ</button> }
                 </article>
             }
             @if (room.Rows.Length == 0) { <p>پیامی برای این گروه ثبت نشده است.</p> }
@@ -33,20 +49,48 @@
         }
     }
 </section>
-<LmsDialog @bind-Visible="_compose" Title="پیام در گفتگوی درسی" Error="@Error" Busy="@Busy" OnSave="Send" SaveText="ارسال پیام">
-    <label>متن پیام<textarea @bind="_text" maxlength="2000"></textarea></label>
-    <p class="lms-muted">در این بخش پیوست یا ارسال خصوصی وجود ندارد.</p>
+<LmsDialog Visible="@_compose" VisibleChanged="ComposeVisibility" Title="پیام در گفتگوی درسی" Error="@Error" Busy="@(Busy || _voiceTransfer)" OnSave="Send" SaveText="ارسال پیام">
+    @if (_clip is { } clip)
+    {
+        <p class="study-privacy">خصوصی برای مدرس مسئول: @clip.Title · <bdi>@LearningUi.Time(clip.Range.StartSecond) – @LearningUi.Time(clip.Range.EndSecond)</bdi></p>
+        <p>توضیح یادآور خصوصی ضمیمه نشده است.</p>
+    }
+    else if (_reply is { } reply)
+    { <p>پاسخ به @reply.Sender · @(reply.Private ? "خصوصی" : "گروهی")</p> }
+    else { <p>این پیام برای اعضای مجاز گروه قابل مشاهده است.</p> }
+    <label>متن پیام<textarea @bind="_text" @bind:event="oninput" maxlength="2000" rows="3" disabled="@Busy"></textarea></label>
+    @if (_compose)
+    {
+        <LmsVoiceRecorder @key="_composeKey" @ref="_recorder" TargetId="@OfferingId" ForDiscussion="true" Disabled="@Busy" SelectionChanged="VoiceChanged" TransferChanged="VoiceTransfer" />
+    }
 </LmsDialog>
 
 @code {
     [Parameter, EditorRequired] public Guid OfferingId { get; set; }
     [Parameter, EditorRequired] public string View { get; set; } = "student";
+    [Parameter] public Guid? ShareReminder { get; set; }
     private string Root => $"offerings/{OfferingId:D}/discussion?view={View}";
     private CourseDiscussionPage? _room;
     private int _page;
     private bool _compose;
     private string _text = "";
-    protected override Task OnParametersSetAsync() => Refresh();
+    private Guid? _voice;
+    private bool _voiceTransfer;
+    private Guid _composeKey;
+    private VideoReminderRow? _clip;
+    private CourseDiscussionRow? _reply;
+    private LmsVoiceRecorder? _recorder;
+    protected override Task OnInitializedAsync() => Run(async () =>
+    {
+        await Load(1);
+        if (View == "student" && ShareReminder is { } id && _room?.CanPost == true)
+        {
+            var notes = await Get<VideoReminderRow[]>($"offerings/{OfferingId:D}/learning/reminders");
+            var note = notes.SingleOrDefault(r => r.Id == id) ?? throw new ArgumentException("یادآور یافت نشد.");
+            Compose(); _clip = note;
+        }
+        else if (ShareReminder.HasValue && _room?.CanPost != true) ShowInlineError("ارسال بازه در وضعیت فعلی گفتگو مجاز نیست.");
+    }, inlineErrors: true);
     private Task Refresh() => Run(() => Load(1));
     private Task Newer() => Run(() => Load(_page - 1));
     private Task Older() => Run(() => Load(_page + 1));
@@ -67,10 +111,29 @@
         try { await Post<bool>("student-dashboard/seen", new StudentDashboardReceipt("discussion", ids)); }
         catch (ConsoleApiException) { Snack.Add("ثبت پیام‌های دیده‌شده انجام نشد؛ گفتگو را تازه‌سازی کنید.", Severity.Warning); }
     }
-    private void Compose() { _text = ""; _compose = true; }
+    private void Compose()
+    { ClearError(); _text = ""; _voice = null; _clip = null; _reply = null; _composeKey = Guid.NewGuid(); _compose = true; }
+    private void Reply(CourseDiscussionRow row) { Compose(); _reply = row; }
+    private Task VoiceChanged(Guid? id) { _voice = id; return Task.CompletedTask; }
+    private Task VoiceTransfer(bool active) { _voiceTransfer = active; return Task.CompletedTask; }
+    private void ClearShareLink()
+    { if (ShareReminder.HasValue) Navigation.NavigateTo($"/lms/offer/{OfferingId:D}/{View}?tab=discussion", replace: true); }
+    private Task ComposeVisibility(bool visible)
+    {
+        if (!Busy && !_voiceTransfer)
+        {
+            _compose = visible;
+            if (!visible) ClearShareLink();
+        }
+        return Task.CompletedTask;
+    }
     private Task Send() => Run(async () =>
     {
-        _ = await Post<Guid>(Root, new CourseDiscussionPost(_text));
-        _compose = false; _text = ""; await Load(1);
-    }, "پیام ثبت شد.");
+        if (_voiceTransfer) return;
+        if (_voice == null && _recorder is not null && await _recorder.HasLocalAsync())
+            throw new ArgumentException("ویس محلی را پیوست یا حذف کنید؛ هنوز ارسال نشده است.");
+        _ = await Post<Guid>(Root, new CourseDiscussionPost(_text, _voice, _clip?.Id, _reply?.Id));
+        _compose = false; _text = ""; _voice = null; _clip = null; _reply = null;
+        if (ShareReminder.HasValue) ClearShareLink(); else await Load(1);
+    }, "پیام ثبت شد.", inlineErrors: true);
 }

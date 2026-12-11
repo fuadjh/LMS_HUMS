@@ -24,7 +24,6 @@
         else if (ActiveMode == "student")
         {
             @if (!Can(LmsPermissions.Learn)) { <MudAlert Severity="Severity.Info">دسترسی به نمای یادگیری فعال نیست.</MudAlert> }
-            else if (Can(LmsPermissions.OwnAvatar)) { <LmsStudentDashboard Avatar="OpenAvatar" /> }
             else { <LmsStudentDashboard /> }
         }
         else
@@ -87,7 +86,11 @@
                     <section class="lms-card">
                         <h2>@(ActiveMode == "admin" ? "واگذاری و مدیریت" : "پیگیری یادگیری")</h2>
                         @if (ActiveMode == "admin" && home.PlatformAdmin)
-                        { <MudButton Href="/lms/admin/settings/student-dashboard">عنوان و لوگوی دانشگاه</MudButton> }
+                        {
+                            <MudButton Href="/lms/admin/settings/student-dashboard">عنوان و لوگوی دانشگاه</MudButton>
+                            <MudButton Href="/lms/admin/settings/ai">اتصال هوش مصنوعی</MudButton>
+                            <MudButton Href="/lms/admin/ai-chat">چت آزمایشی هوش مصنوعی</MudButton>
+                        }
                         @if (ActiveMode == "admin" && Can(LmsPermissions.Assign))
                         { <MudButton Href="/lms/offerings/admin">ارائه دروس</MudButton> }
                         @if (ActiveMode != "admin" && Can(LmsPermissions.Calendar))
@@ -98,9 +101,6 @@
                 </div>
             </div>
         }
-        <LmsDialog @bind-Visible="_avatar" Title="تصویر پروفایل" Lead="تصویر فقط در مسیر مجاز و خصوصی در دسترس است.">
-            <LmsUpload TargetId="@home.UserId" Purpose="@_purpose" Uploaded="AvatarChanged" />
-        </LmsDialog>
     }
 </div>
 
@@ -111,11 +111,8 @@
     private CatalogRow[]? _faculties;
     private AssignmentQueueRow[]? _queue;
     private int? _majorCount;
-    private bool _avatar;
-    private MediaPurpose _purpose;
     private string ActiveMode { get; set; } = "entry";
     private string Title => ActiveMode switch { "admin" => "نمای کلی مدیریت آموزش", "teacher" => "نمای کلی تدریس", "student" => "برنامهٔ یادگیری", _ => "سامانهٔ یادگیری" };
-    [CascadingParameter(Name = "LmsStudentAvatarChanged")] private EventCallback<FileRow> StudentAvatarChanged { get; set; }
 
     protected override Task OnParametersSetAsync() => Run(async () =>
     {
@@ -134,12 +131,5 @@
             _queue = await Get<AssignmentQueueRow[]>("teaching/assignment-queue");
     });
     private bool Can(string p) => _home?.Permissions.Contains(p) == true;
-    private void OpenAvatar()
-    { _purpose = ActiveMode == "student" ? MediaPurpose.StudentAvatar : MediaPurpose.InstructorAvatar; _avatar = true; }
-    private Task AvatarChanged(FileRow row) => Run(async () =>
-    {
-        if (ActiveMode == "student") await StudentAvatarChanged.InvokeAsync(row);
-        _home = await Get<LmsHome>("me");
-    });
     private RenderFragment Stat(string label, int? value, string icon) => @<LmsMetric Label="@label" Value="@(value is { } count ? Fa(count) : "—")" Icon="@icon" />;
 }

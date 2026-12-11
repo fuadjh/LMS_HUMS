@@ -1,0 +1,40 @@
+@inherits LmsPage
+<section class="course-card study-reminders" aria-label="یادآورهای شخصی ویدئو">
+    <h2>یادآورهای من</h2>
+    <p>توضیح‌ها خصوصی‌اند. در صورت ارسال، فقط بازه و پیامی که می‌نویسید برای مدرس مسئول می‌رود.</p>
+    @if (Busy) { <p role="status">در حال دریافت یادآورها…</p> }
+    @if (Error is not null) { <p role="alert">@Error</p><button class="course-btn quiet small" type="button" @onclick="Refresh" disabled="@Busy">تلاش دوباره</button> }
+    @if (_rows is { Length: 0 }) { <p>هنوز یادآوری ندارید؛ از پلیر ویدئو یک بازه را ثبت کنید.</p> }
+    @if (_rows is { } items)
+    {
+        @foreach (var row in items)
+        {
+            <article class="study-block" @key="row.Id">
+                <h3><a href="@LearningUi.Clip(OfferingId, "student", row.Range, "reminders")">@row.Title</a> · <bdi>@LearningUi.Time(row.Range.StartSecond) – @LearningUi.Time(row.Range.EndSecond)</bdi></h3>
+                @if (row.Note.Length > 0) { <p class="lms-plain">@row.Note</p> }
+                <div class="study-track-tools">
+                    <a class="course-btn quiet small" href="@LearningUi.Discuss(OfferingId, row.Id)">ارسال بازه به مدرس</a>
+                    @if (_remove == row.Id)
+                    {
+                        <button class="course-btn danger small" type="button" @onclick="() => Delete(row.Id)" disabled="@Busy">تأیید حذف یادآور</button>
+                        <button class="course-btn quiet small" type="button" @onclick="() => _remove = null" disabled="@Busy">انصراف</button>
+                    }
+                    else { <button class="course-btn quiet small" type="button" @onclick="() => _remove = row.Id" disabled="@Busy">حذف</button> }
+                </div>
+            </article>
+        }
+    }
+</section>
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    private VideoReminderRow[]? _rows;
+    private Guid? _remove;
+    private string Root => $"offerings/{OfferingId:D}/learning/reminders";
+    protected override Task OnInitializedAsync() => Refresh();
+    private Task Refresh() => Run(async () => { _rows = await Get<VideoReminderRow[]>(Root); }, inlineErrors: true);
+    private Task Delete(Guid id) => Run(async () =>
+    {
+        _ = await Post<bool>($"{Root}/{id:D}/remove");
+        _rows = _rows?.Where(r => r.Id != id).ToArray(); _remove = null;
+    }, "یادآور حذف شد؛ پیام‌های قبلاً ارسال‌شده تغییری نکردند.", inlineErrors: true);
+}

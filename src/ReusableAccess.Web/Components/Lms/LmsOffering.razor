@@ -8,32 +8,7 @@
     @if (_details is { } dd)
     {
         var o = dd.Offering;
-        <section class="lms-card ra-offer-bar" aria-label="ناوبری و اقدامات ارائه">
-            <div class="ra-offer-bar-top">
-                <div class="lms-row"><span class="lms-pill">@Audience(o.Audience)</span>
-                    @if (View == "student") { <span class="lms-pill lms-ok">@State(o.Status)</span> }
-                    @if (dd.ReadOnly) { <span class="lms-pill lms-warn">فقط‌خواندنی</span> }
-                    @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
-                </div>
-                <div class="lms-row">
-                    @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
-                    @if (o.CanWithdraw) { <MudButton Color="Color.Error" Variant="Variant.Outlined" OnClick="AskExit">خروج در حذف‌واضافه</MudButton> }
-                    @if (View == "teacher") { <MudButton Href="@(LearningUi.Offer(Id, "preview"))">پیش‌نمایش دانشجو</MudButton> }
-                    @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">دانشجویان درس</MudButton> }
-                    @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
-                </div>
-            </div>
-            <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
-                @foreach (var tab in Sections)
-                {
-                    if (tab.Key == "syllabus" && !SyllabusVisible) continue;
-                    if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
-                    <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
-                       href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
-                }
-            </nav>
-        </section>
-        <div class="learning-scope ra-offer-heading">
+        <div class="learning-scope ra-offer-heading ra-offer-frame">
             <LearningHeader Offering="@o" Id="@Id" View="@View" Title="@o.Course" SectionLabel="@SelectedLabel"
                             Summary="@(IsDraft ? dd.DraftPreviewIntroduction : dd.TitleIntroduction)" Hero="true" ShowSwitch="false">
                 <Actions>
@@ -50,6 +25,31 @@
                     @if (dd.CanEditTitleStyle) { <LmsTitleStyleEditor @key="Id" Details="@dd" Changed="ReloadLearning" /> }
                 </Actions>
             </LearningHeader>
+            <section class="ra-offer-bar" aria-label="ناوبری و اقدامات ارائه">
+                <div class="ra-offer-bar-top">
+                    <div class="lms-row"><span class="lms-pill">@Audience(o.Audience)</span>
+                        @if (View == "student") { <span class="lms-pill lms-ok">@State(o.Status)</span> }
+                        @if (dd.ReadOnly) { <span class="lms-pill lms-warn">فقط‌خواندنی</span> }
+                        @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
+                    </div>
+                    <div class="lms-row">
+                        @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
+                        @if (View == "teacher") { <MudButton Href="@(LearningUi.Offer(Id, "preview"))">پیش‌نمایش دانشجو</MudButton> }
+                        @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">دانشجویان درس</MudButton> }
+                        @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
+                    </div>
+                </div>
+                <nav class="ra-offer-tabs" aria-label="بخش‌های ارائه">
+                    @foreach (var tab in Sections)
+                    {
+                        if (tab.Key == "reminders" && (View != "student" || o.Status != EnrollmentStatus.Active)) continue;
+                        if (tab.Key == "syllabus" && !SyllabusVisible) continue;
+                        if ((tab.Key is "review" or "evaluation") && (View != "teacher" || !dd.CanReviewAssignments)) continue;
+                        <a @key="tab.Key" class="ra-offer-tab" aria-current="@(SelectedTab == tab.Key ? "page" : null)"
+                           href="@($"/lms/offer/{Id:D}/{View}?tab={tab.Key}")">@tab.Label</a>
+                    }
+                </nav>
+            </section>
         </div>
         @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
         @if (Error is { } error && !_confirm && !_gradeOpen && !_rosterOpen && !_teachers && !_history)
@@ -71,6 +71,13 @@
                 <h2>نیم‌سال هنوز شروع نشده است</h2>
                 <p>محتوای منتشرشده، تکلیف‌ها و گفتگوی درسی پس از آغاز نیم‌سال و با رعایت زمان‌بندی و مجوزهای هر بخش در دسترس خواهند بود.</p>
             </section>
+            @if (View == "student" && o.Status == EnrollmentStatus.Active)
+            {
+                <section class="lms-card ra-drop-early">
+                    <h2>راهنمای مطالعه</h2><p>محتوای درس پس از شروع نیم‌سال در دسترس قرار می‌گیرد.</p>
+                    @WithdrawSection(o)
+                </section>
+            }
         }
         else if (SelectedTab == "online")
         {
@@ -101,12 +108,14 @@
             else
             { <section class="lms-card"><p>برای مشاهدهٔ صف بررسی این ارائه، مجوز تصحیح یا انتشار نتیجه لازم است.</p></section> }
         }
+        else if (SelectedTab == "reminders" && View == "student")
+        { <StudyReminders @key="Id" OfferingId="@Id" /> }
         else if (SelectedTab == "discussion")
         {
             @if (View == "preview" || View == "student" && (o.Status != EnrollmentStatus.Active || !Can(LmsPermissions.Chat)))
             { <section class="lms-card"><p>گفتگو فقط در نشست واقعی استاد یا دانشجوی مجاز همین گروه قابل‌مشاهده است.</p></section> }
             else
-            { <LmsCourseDiscussion @key="Id" OfferingId="@Id" View="@View" /> }
+            { <LmsCourseDiscussion @key="(Id, View, ShareReminder)" OfferingId="@Id" View="@View" ShareReminder="@ShareReminder" /> }
         }
         else if (View == "teacher")
         {
@@ -118,7 +127,8 @@
         }
         else
         {
-            <LearningStudent @key="(Id, View)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" Embedded="true" ResumeChanged="@ResumeCallback" ShowDraft="@dd.CanPreviewDraft" />
+            <LearningStudent @key="(Id, View, o.Status)" OfferingId="@Id" Offering="@o" View="@View" Draft="@IsDraft" Embedded="true" ResumeChanged="@ResumeCallback" ShowDraft="@dd.CanPreviewDraft"
+                             AfterStudyGuide="@(View == "student" && o.Status == EnrollmentStatus.Active ? WithdrawSection(o) : null)" />
         }
     }
     else
@@ -207,14 +217,16 @@
     private Func<Task>? _saveConfirmed;
     private bool Can(string permission) => _home?.Permissions.Contains(permission) == true;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+    [SupplyParameterFromQuery(Name = "share")] public Guid? ShareReminder { get; set; }
     [SupplyParameterFromQuery(Name = "assessment")] public Guid? AssignmentId { get; set; }
     private static readonly (string Key, string Label)[] Sections =
         [("syllabus", "کریکولوم آموزشی"), ("content", "محتوای آموزشی"), ("online", "کلاس آنلاین"), ("assignments", "تکلیف"), ("quizzes", "آزمون"),
-         ("evaluation", "ارزیابی دانشجویان"), ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
+         ("reminders", "یادآورهای من"), ("evaluation", "ارزیابی دانشجویان"), ("review", "صف بررسی تکالیف"), ("discussion", "گفتگوی درسی")];
     private string SelectedTab => Tab switch
     {
         "syllabus" when View is "teacher" or "preview" or "student" => "syllabus",
         "online" or "assignments" or "quizzes" or "discussion" => Tab,
+        "reminders" when View == "student" => "reminders",
         "evaluation" when View == "teacher" => "evaluation",
         "review" when View == "teacher" => "review",
         _ => "content"
@@ -275,11 +287,22 @@
     private Task Confirm() => Run(async () => { if (_saveConfirmed is not null) await _saveConfirmed(); _confirm = false; });
     private void AskJoin() => Ask("اخذ درس", "درخواست دوباره با مقررات نیم‌سال و ورودی بررسی می‌شود.", async () =>
     { var c = await Post<EnrollmentChange>($"{Root}/join"); Snack.Add(c.Changed ? "درس اخذ شد." : "درس از پیش اخذ شده بود.", Severity.Success); await Load(); });
+    private RenderFragment WithdrawSection(OfferingRow row) => @<section class="ra-drop-box" aria-label="حذف درس">
+        <h3>حذف درس</h3>
+        <ul>
+            <li>حذف فقط در بازهٔ رسمی حذف‌واضافه مجاز است. پایان بازه به وقت تهران: <bdi>@DateText(row.DropClosesUtc)</bdi></li>
+            <li>دسترسی جاری به فعالیت‌های درس متوقف می‌شود؛ سابقهٔ ثبت‌نام، تحویل‌ها، نمره و پیشرفت پاک نمی‌شوند.</li>
+            <li>اخذ مجدد خودکار نیست و تابع مقررات همان ارائه است.</li>
+        </ul>
+        @if (row.CanWithdraw)
+        { <MudButton Color="Color.Error" Variant="Variant.Outlined" Disabled="@Busy" OnClick="AskExit">بررسی و تأیید حذف</MudButton> }
+        else { <p class="lms-muted">در حال حاضر حذف این درس برای شما در دسترس نیست.</p> }
+    </section>;
     private void AskExit()
     {
-        if (_details?.Offering.EnrollmentId is not { } e) return;
-        Ask("خروج از درس", "دسترسی جاری متوقف می‌شود. ثبت‌نام، تحویل، نمره و پیشرفت پاک نمی‌شوند. ثبت مجدد خودکار نیست.", async () =>
-        { var c = await Post<EnrollmentChange>($"enrollments/{e:D}/withdraw"); Snack.Add(c.Changed ? "خروج دانشجویی ثبت شد." : "خروج قبلاً ثبت شده بود.", Severity.Success); await Load(); });
+        if (_details?.Offering is not { CanWithdraw: true, EnrollmentId: { } e } || View != "student") return;
+        Ask("تأیید حذف درس", "دسترسی جاری متوقف می‌شود. سابقهٔ ثبت‌نام، تحویل، نمره و پیشرفت پاک نمی‌شوند. اخذ مجدد خودکار نیست.", async () =>
+        { var c = await Post<EnrollmentChange>($"enrollments/{e:D}/withdraw"); Snack.Add(c.Changed ? "حذف درس ثبت شد." : "حذف درس قبلاً ثبت شده بود.", Severity.Success); await Load(); });
     }
     private void AskRemove(RosterRow r)
     {

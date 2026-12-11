@@ -222,35 +222,38 @@
            Busy="@(Busy || _teacherVoiceTransfer)">
     @if (_attemptOpen && _picked is { } attempt)
     {
-        <p>@attempt.Student · تلاش @Fa(attempt.Attempt) · <bdi>@DateText(attempt.SentUtc)</bdi></p>
-        <p>سقف ثبت این تلاش: @Fa(AttemptLimit(attempt))</p>
-        <p class="lms-plain">@attempt.Text</p>
-        @foreach (var file in attempt.Files)
-        {
-            if (file.IsVoice) { <LmsSavedVoice @key="file.Id" Id="@file.Id" Label="پاسخ صوتی دانشجو" /> }
-            else { <p @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")">@file.Name · @LmsPage.Size(file.Bytes)</a></p> }
-        }
+        <div class="ra-attempt-box ra-attempt-receipt">
+            <h4>اطلاعات ارسال</h4>
+            <p>@attempt.Student · تلاش @Fa(attempt.Attempt) · <bdi>@DateText(attempt.SentUtc)</bdi></p>
+            <p>سقف ثبت این تلاش: @Fa(AttemptLimit(attempt))</p>
+        </div>
+        <LmsAttemptAnswer Attempt="@attempt" />
         @if (View == "teacher" && !InitiallyReadOnly && (CanGrade || CanRelease))
         {
-            <label>نمره<input type="number" min="0" max="@AttemptLimit(attempt)" step="0.01" @bind="_score" /></label>
-            <label>بازخورد<textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirm)"></textarea></label>
-            @if (VoiceEligible)
-            {
-                <LmsVoiceRecorder @key="(attempt.Id, _gradeVoiceReset)" @ref="_teacherRecorder" TargetId="@attempt.Id" ForTeacher="true"
-                                  Existing="@_existingTeacherVoice" Disabled="@(Busy || _confirm)"
-                                  SelectionChanged="TeacherVoiceChanged" TransferChanged="active => _teacherVoiceTransfer = active" />
-            }
-            <div class="lms-row">
-                @if (CanGrade) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" OnClick="DraftGrade">ذخیرهٔ پیش‌نویس</MudButton> }
-                @if (CanRelease) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" Color="Color.Primary" OnClick="AskRelease">انتشار نمره</MudButton> }
-            </div>
+            <section class="ra-attempt-box" aria-label="ثبت نمره و بازخورد">
+                <h4>ثبت نمره و بازخورد</h4>
+                <label>نمره<input type="number" min="0" max="@AttemptLimit(attempt)" step="0.01" @bind="_score" /></label>
+                <label>بازخورد<textarea @bind="_feedback" @bind:event="oninput" maxlength="8000" disabled="@(Busy || _confirm)"></textarea></label>
+                @if (VoiceEligible)
+                {
+                    <LmsVoiceRecorder @key="(attempt.Id, _gradeVoiceReset)" @ref="_teacherRecorder" TargetId="@attempt.Id" ForTeacher="true"
+                                      Existing="@_existingTeacherVoice" Disabled="@(Busy || _confirm)"
+                                      SelectionChanged="TeacherVoiceChanged" TransferChanged="active => _teacherVoiceTransfer = active" />
+                }
+                <div class="lms-row">
+                    @if (CanGrade) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" OnClick="DraftGrade">ذخیرهٔ پیش‌نویس</MudButton> }
+                    @if (CanRelease) { <MudButton Disabled="@(Busy || _teacherVoiceTransfer || _confirm)" Color="Color.Primary" OnClick="AskRelease">انتشار نمره</MudButton> }
+                </div>
+            </section>
         }
-        <details open><summary>نسخه‌های مجاز نمره</summary>
+        <details class="ra-attempt-box ra-attempt-history" open><summary>بازخورد استاد و نسخه‌های مجاز نمره</summary>
             @foreach (var grade in attempt.Grades)
             {
-                <p>نسخه @Fa(grade.Revision) · @Fa(grade.Score) · @(grade.Published ? "منتشرشده" : "پیش‌نویس")</p>
-                <p class="lms-plain">@grade.Feedback</p>
-                @if (grade.VoiceId is { } voice) { <LmsSavedVoice Id="@voice" Label="بازخورد صوتی استاد" /> }
+                <article class="ra-attempt-grade" @key="grade.Revision">
+                    <p><strong>نسخهٔ @Fa(grade.Revision) · @Fa(grade.Score)</strong> · @(grade.Published ? "منتشرشده" : "پیش‌نویس")</p>
+                    @if (!string.IsNullOrWhiteSpace(grade.Feedback)) { <p class="lms-plain">@grade.Feedback</p> }
+                    @if (grade.VoiceId is { } voice) { <LmsSavedVoice Id="@voice" Label="بازخورد صوتی استاد" /> }
+                </article>
             }
             @if (attempt.Grades.Length == 0) { <p>نمره‌ای برای نمایش نیست.</p> }
         </details>

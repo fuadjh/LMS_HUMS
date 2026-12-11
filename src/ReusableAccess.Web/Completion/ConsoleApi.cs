@@ -152,10 +152,10 @@ public sealed class ConsoleApi(
             : data;
     }
 
-    public async Task<T> PostAsync<T>(string uri, object body)
+    public async Task<T> PostAsync<T>(string uri, object body, CancellationToken cancellationToken = default)
     {
-        using var response = await Send(HttpMethod.Post, uri, body, false);
-        return await ReadPostDataAsync<T>(response);
+        using var response = await Send(HttpMethod.Post, uri, body, false, cancellationToken: cancellationToken);
+        return await ReadPostDataAsync<T>(response, cancellationToken);
     }
 
     public async Task<(T? Data, string? Conflict)> PostExpectingConflictAsync<T>(string uri, object body)
@@ -169,10 +169,10 @@ public sealed class ConsoleApi(
         return (await ReadPostDataAsync<T>(response), null);
     }
 
-    private static async Task<T> ReadPostDataAsync<T>(HttpResponseMessage response)
+    private static async Task<T> ReadPostDataAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
         using var json = JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync());
+            await response.Content.ReadAsStringAsync(cancellationToken));
 
         var data = json.RootElement.GetProperty("data")
             .Deserialize<T>(Json);

@@ -6,7 +6,7 @@ namespace ReusableAccess.Infrastructure.Academics;
 
 internal static class LmsVoiceRetention
 {
-    internal static bool IsVoice(MediaPurpose purpose) => purpose is MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice;
+    internal static bool IsVoice(MediaPurpose purpose) => purpose is MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice or MediaPurpose.DiscussionVoice;
 
     private static IQueryable<Media> Due(LmsData data, DateTimeOffset now)
     {
@@ -17,7 +17,8 @@ internal static class LmsVoiceRetention
         return data.Read<Media>().Where(m =>
             m.Purpose == MediaPurpose.StudentAssignmentVoice && (ended.Contains(m.TargetId) ||
                 m.CreatedUtc < oldest && !data.Read<SubmissionFile>().Any(x => x.MediaId == m.Id)) ||
-            m.Purpose == MediaPurpose.TeacherAssignmentVoice && m.CreatedUtc < oldest && !data.Read<AssessmentGrade>().Any(x => x.VoiceId == m.Id));
+            m.Purpose == MediaPurpose.TeacherAssignmentVoice && m.CreatedUtc < oldest && !data.Read<AssessmentGrade>().Any(x => x.VoiceId == m.Id) ||
+            m.Purpose == MediaPurpose.DiscussionVoice && m.CreatedUtc < oldest && !data.Read<CourseDiscussionMessage>().Any(x => x.VoiceId == m.Id));
     }
 
     // Returns false when a file could not be removed; the row remains for a later run.

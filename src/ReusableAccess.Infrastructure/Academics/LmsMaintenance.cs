@@ -128,7 +128,7 @@ internal sealed class LmsMaintenance(IServiceScopeFactory provider, ILogger<LmsM
                 m.Purpose == MediaPurpose.AssignmentPrompt && !data.Read<AssignmentPromptFile>().Any(f => f.MediaId == m.Id) ||
                 m.Purpose == MediaPurpose.OfferingTitleImage && !data.Read<Offering>().Any(o => o.TitleCardImageId == m.Id) ||
                 (m.Purpose == MediaPurpose.CurriculumFile || m.Purpose == MediaPurpose.CurriculumCover) &&
-                !data.Read<LearningMaterial>().Any(r => r.MediaId == m.Id || r.CoverId == m.Id) &&
+                !data.Read<LearningMaterial>().Any(r => r.MediaId == m.Id || r.CoverId == m.Id || r.InlineImageId == m.Id) &&
                 !data.Read<TemplateVersionMedia>().Any(r => r.MediaId == m.Id)));
             temporary = await unused.Select(x => x.Id).Take(100).ToArrayAsync(ct);
             await unused.Where(x => temporary.Contains(x.Id)).ExecuteDeleteAsync(ct);

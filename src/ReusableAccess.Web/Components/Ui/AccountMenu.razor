@@ -1,6 +1,7 @@
 @inherits UiPageBase
 @inject AuthenticationStateProvider Authentication
 @inject IJSRuntime JS
+@using ReusableAccess.Web.Academics
 
 <style>
     .ra-account-name {
@@ -21,6 +22,11 @@
     .ra-profile-trigger {
         display: inline-flex;
         align-items: center;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        text-align: start;
         gap: .35rem;
         max-inline-size: 100%;
         min-block-size: 2.5rem;
@@ -36,6 +42,7 @@
             background: var(--mud-palette-action-default-hover, #998bad24);
         }
 
+    .ra-profile-text { min-inline-size: 0; display: grid; }
     .ra-profile-name {
         min-inline-size: 0;
         overflow: hidden;
@@ -90,16 +97,16 @@
         @{
             var displayName = _me?.DisplayName ?? account.User.Identity?.Name ?? "حساب کاربری";
         }
-        <div class="ra-account-name">
+        <div class="@(LmsHeader ? "ra-account-name ra-lms-account" : "ra-account-name")">
             <MudMenu AnchorOrigin="Origin.BottomLeft"
                      TransformOrigin="Origin.TopLeft"
-                     PopoverClass="ra-account-popover"
+                     PopoverClass="@(LmsHeader ? "ra-account-popover ra-lms-account-popover" : "ra-account-popover")"
                      MaxHeight="520"
                      @bind-Open="_menuOpen"
                      @bind-Open:after="MenuChanged">
                 <ActivatorContent Context="menu">
-                    <span class="ra-profile-trigger" dir="rtl"
-                          @onclick="@((MouseEventArgs args) => menu.ToggleAsync(args))">
+                    <button type="button" class="ra-profile-trigger" dir="rtl" aria-expanded="@(_menuOpen ? "true" : "false")"
+                            @onclick="@((MouseEventArgs args) => menu.ToggleAsync(args))" @onclick:stopPropagation>
                         <span class="ra-profile-avatar" aria-hidden="true">
                             @if (_loadedAvatarId is null)
                             {
@@ -108,32 +115,62 @@
                             @if (_interactive && AvatarId is { } id && id != Guid.Empty)
                             {
                                 <img @key="id" src="@($"/bff/lms/files/{id:D}")"
-                                     alt="" width="28" height="28"
+                                     alt="" width="@(LmsHeader ? 56 : 28)" height="@(LmsHeader ? 56 : 28)"
                                      class="@(_loadedAvatarId == id ? "ra-profile-photo is-ready" : "ra-profile-photo")"
                                      @onload="@(() => AvatarLoaded(id))"
                                      @onerror="@(() => AvatarFailed(id))" />
                             }
                         </span>
-                        <bdi class="ra-profile-name">@displayName</bdi>
+                        <span class="ra-profile-text"><bdi class="ra-profile-name">@displayName</bdi>
+                            @if (LmsHeader && RoleLabel is not null) { <small>@RoleLabel</small> }
+                        </span>
                         <MudIcon Class="ra-profile-arrow" Icon="@Icons.Material.Filled.KeyboardArrowDown"
                                  Size="Size.Small" aria-hidden="true" />
-                    </span>
+                    </button>
                 </ActivatorContent>
                 <ChildContent>
+                    @if (LmsHeader)
+                    {
+                        <div class="ra-menu-appearance">
+                            <span>@(Dark ? "حالت تاریک" : "حالت روشن")</span>
+                            <button type="button" class="ra-menu-theme" role="switch" aria-label="حالت تاریک"
+                                    aria-checked="@(Dark ? "true" : "false")" @onclick="ToggleAppearance" @onclick:stopPropagation>
+                                <MudIcon Icon="@Icons.Material.Filled.LightMode" aria-hidden="true" />
+                                <MudIcon Icon="@Icons.Material.Filled.DarkMode" aria-hidden="true" />
+                            </button>
+                        </div>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Palette" OnClick="() => TogglePalette.InvokeAsync()">
+                            @(Violet ? "رنگ سربرگ: بنفش" : "رنگ سربرگ: پیش‌فرض")
+                        </MudMenuItem>
+                    }
                     @if (AvatarSettings)
                     {
                         <MudMenuItem Icon="@Icons.Material.Filled.AccountCircle"
                                      OnClick="() => OpenAvatar.InvokeAsync()">
-                            تصویر پروفایل استاد
+                            @AvatarLabel
                         </MudMenuItem>
                         <MudDivider Class="my-2" />
                     }
-                    <MudText Typo="Typo.caption" Class="ra-profile-heading px-4 py-3">
-                        دسترسی‌های قابل‌انتخاب
-                    </MudText>
-                    <AccessProfilePanel AsMenu="true" RefreshVersion="@_profileVersion"
+                    @if (LmsHeader && LmsPanels.Count > 2)
+                    {
+                        <MudDivider Class="my-2" />
+                        @foreach (var panel in LmsPanels)
+                        {
+                            var current = panel == ActiveLmsPanel;
+                            <MudMenuItem @key="panel" Disabled="@current" Href="@($"/lms/panel/{panel}")"
+                                         Icon="@(current ? Icons.Material.Filled.Check : Icons.Material.Filled.ChevronLeft)">
+                                پنل @LmsLayoutRoutes.Label(panel) @(current ? "· فعال" : "")
+                            </MudMenuItem>
+                        }
+                        <MudDivider Class="my-2" />
+                    }
+                    @if (!LmsHeader)
+                    {
+                        <MudText Typo="Typo.caption" Class="ra-profile-heading px-4 py-3">دسترسی‌های قابل‌انتخاب</MudText>
+                    }
+                    <AccessProfilePanel AsMenu="true" RequireMoreThanTwoRoles="@LmsHeader" RefreshVersion="@_profileVersion"
                                         CurrentChanged="SetCurrent" />
-                    <MudDivider Class="my-2" />
+                    @if (!LmsHeader) { <MudDivider Class="my-2" /> }
                     <MudMenuItem Icon="@Icons.Material.Filled.Person" OnClick="() => _accountOpen = true">
                         ویرایش حساب کاربری
                     </MudMenuItem>
@@ -153,7 +190,7 @@
                     <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
                 </ChildContent>
             </MudMenu>
-            <div class="ra-account-current">@_activeLabel</div>
+            @if (!LmsHeader) { <div class="ra-account-current">@_activeLabel</div> }
         </div>
 
         <form id="@_logoutFormId" action="/console/logout" method="post" data-enhance="false" hidden>
@@ -183,6 +220,15 @@
 <ChangePasswordDialog @bind-Visible="_passwordOpen" />
 
 @code {
+    [Parameter] public bool LmsHeader { get; set; }
+    [Parameter] public IReadOnlyList<string> LmsPanels { get; set; } = Array.Empty<string>();
+    [Parameter] public string? ActiveLmsPanel { get; set; }
+    [Parameter] public string? RoleLabel { get; set; }
+    [Parameter] public string AvatarLabel { get; set; } = "تصویر پروفایل استاد";
+    [Parameter] public bool Dark { get; set; }
+    [Parameter] public bool Violet { get; set; }
+    [Parameter] public EventCallback TogglePalette { get; set; }
+    [Parameter] public EventCallback ToggleAppearance { get; set; }
     [Parameter] public Guid? AvatarId { get; set; }
     [Parameter] public bool AvatarSettings { get; set; }
     [Parameter] public EventCallback OpenAvatar { get; set; }

@@ -1,0 +1,99 @@
+@page "/lms/admin/ai-chat"
+@attribute [Authorize]
+@inherits UiPageBase
+
+<PageTitle>چت آزمایشی هوش مصنوعی</PageTitle>
+<div class="lms ai-admin" dir="rtl">
+    <header class="lms-head"><h1>چت آزمایشی هوش مصنوعی</h1><p>تست ارتباط با AvalAI · فقط مدیر کل سامانه</p></header>
+    <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    @if (_settings is { } settings)
+    {
+        <section class="lms-card">
+            <div class="ra-lms-section-head"><div><strong>@(settings.Enabled && settings.HasApiKey ? "آمادهٔ آزمون" : "اتصال غیرفعال یا ناقص")</strong> · مدل <bdi>@(settings.Model.Length == 0 ? "انتخاب نشده" : settings.Model)</bdi></div><MudButton Href="/lms/admin/settings/ai">تنظیمات اتصال</MudButton></div>
+            <p class="ai-warning">فقط متن آزمایشی و غیرمحرمانه وارد کنید. متن گفتگو به سرویس بیرونی فرستاده می‌شود و ممکن است هزینه داشته باشد. اطلاعات دانشجو، بیمار، گذرواژه و کلید API وارد نکنید. این بخش به داده‌ها، فایل‌ها و نمره‌های LMS دسترسی خودکار ندارد.</p>
+            <label class="lms-inline"><input type="checkbox" disabled="@Busy" @bind="_accept" /> ارسال متن این گفتگو به سرویس بیرونی و احتمال مصرف اعتبار را می‌پذیرم.</label>
+        </section>
+        <section class="lms-card ai-chat-card" aria-label="گفتگوی آزمایشی">
+            <div class="ra-lms-section-head"><h2>گفتگو</h2><div class="lms-row"><MudButton Disabled="@Busy" OnClick="Clear">گفتگوی تازه</MudButton><MudButton Disabled="@Busy" OnClick="Load">بازخوانی وضعیت اتصال</MudButton></div></div>
+            <p class="lms-muted">تاریخچه فقط در حافظهٔ همین صفحه نگه‌داری می‌شود، نه در پایگاه LMS یا مرورگر. در هر درخواست حداکثر ۱۰ رفت‌وبرگشت اخیر و مجموعاً ۲۴۰۰۰ نویسه فرستاده می‌شود؛ سیاست نگه‌داری سرویس بیرونی مستقل است.</p>
+            <div class="ai-chat-history" role="log" aria-label="پیام‌های گفتگو" aria-live="polite" aria-busy="@(Busy ? "true" : "false")">
+                @if (_history.Count == 0) { <p class="lms-muted ai-empty">هنوز پیامی ارسال نشده است.</p> }
+                @foreach (var message in _history)
+                {
+                    <article class="ai-bubble @(message.Role == "user" ? "ai-user" : "ai-assistant")">
+                        <strong>@(message.Role == "user" ? "شما" : "هوش مصنوعی")</strong><p class="ai-text" dir="auto">@message.Content</p>
+                    </article>
+                }
+            </div>
+            @if (_reply is { } reply)
+            {
+                <p class="ai-chat-meta">مدل پاسخ: <bdi>@reply.Model</bdi> · @LmsPage.Fa(reply.ElapsedMilliseconds) میلی‌ثانیه · توکن ورودی: @Tokens(reply.PromptTokens) · خروجی: @Tokens(reply.CompletionTokens) · مجموع: @Tokens(reply.TotalTokens)</p>
+                @if (reply.FinishReason == "length") { <p class="ai-warning" role="status">پاسخ به سقف خروجی رسیده و ممکن است ناتمام باشد.</p> }
+                @if (reply.RequestId is { } requestId) { <p class="lms-muted">شناسهٔ پیگیری سرویس: <bdi>@requestId</bdi></p> }
+            }
+            @if (_notice is not null) { <p class="lms-muted" role="status">@_notice</p> }
+            <form @onsubmit="Send" @onsubmit:preventDefault>
+                <label>پیام شما<textarea rows="4" maxlength="4000" disabled="@Busy" @bind="_draft" @bind:event="oninput" placeholder="یک پیام آزمایشی و غیرمحرمانه بنویسید…"></textarea></label>
+                <div class="ra-lms-section-head"><small>@LmsPage.Fa(_draft.Length) / ۴۰۰۰ نویسه</small><div class="lms-row">
+                    @if (Busy && _request is not null) { <MudButton OnClick="Cancel">توقف انتظار</MudButton> }
+                    <MudButton ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled"
+                               Disabled="@(Unavailable || !_accept || !settings.Enabled || !settings.HasApiKey || string.IsNullOrWhiteSpace(_draft))">ارسال پیام</MudButton>
+                </div></div>
+            </form>
+        </section>
+    }
+    else if (!Busy) { <MudButton Disabled="@Unavailable" OnClick="Load">دریافت وضعیت اتصال</MudButton> }
+</div>
+
+@code {
+    private const string Root = "api/lms/admin/ai";
+    private AiAdminSettings? _settings;
+    private AiAdminChatReply? _reply;
+    private readonly List<AiChatMessage> _history = [];
+    private string _draft = "";
+    private string? _notice;
+    private bool _accept;
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _request;
+    protected override Task OnInitializedAsync() => Load();
+    private Task Load() => Run(async () =>
+    {
+        var settings = await Api.GetAsync<AiAdminSettings>($"{Root}/settings", cancellationToken: _lifetime.Token);
+        if (!IsDisposed) _settings = settings;
+    });
+    private Task Send() => Run(async () =>
+    {
+        if (!_accept || string.IsNullOrWhiteSpace(_draft) || _settings is not { Enabled: true, HasApiKey: true }) return;
+        var text = _draft.Trim();
+        if (text.Length > 4000) throw new ValidationException("پیام حداکثر ۴۰۰۰ نویسه است.");
+        var context = _history.TakeLast(20).ToList();
+        var removed = false;
+        while (context.Count > 0 && context.Sum(x => x.Content.Length) + text.Length > 24000)
+        { context.RemoveRange(0, 2); removed = true; }
+        context.Add(new("user", text));
+        _notice = removed ? "قدیمی‌ترین پیام‌ها برای رعایت سقف حجم از زمینهٔ این درخواست کنار گذاشته شدند." : null;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _request = request;
+        try
+        {
+            var reply = await Api.PostAsync<AiAdminChatReply>($"{Root}/chat", new AiAdminChatInput(context.ToArray(), true), request.Token);
+            if (IsDisposed) return;
+            context.Add(new("assistant", reply.Text));
+            _history.Clear(); _history.AddRange(context.TakeLast(20));
+            _reply = reply; _draft = "";
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            if (!IsDisposed) _notice = "انتظار متوقف شد؛ لغو در سرویس بیرونی و بازگشت اعتبار تضمین نمی‌شود. تکرار خودکار انجام نشد.";
+        }
+        finally { _request = null; }
+    });
+    private void Cancel() => _request?.Cancel();
+    private void Clear() { if (Busy) return; _history.Clear(); _reply = null; _draft = ""; _notice = null; Error = null; }
+    private static string Tokens(int? value) => value.HasValue ? LmsPage.Fa(value) : "نامشخص";
+    public override void Dispose()
+    {
+        base.Dispose(); _lifetime.Cancel(); _lifetime.Dispose(); _history.Clear(); _draft = "";
+    }
+}

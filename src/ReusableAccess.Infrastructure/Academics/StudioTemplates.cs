@@ -219,6 +219,9 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
                     row.Purpose is not (MediaPurpose.CurriculumFile or MediaPurpose.TemplateMaterial or MediaPurpose.LessonMaterial) ||
                     LearningKinds.FromExtension(row.Extension) != material.Kind))
                     throw LmsError.Invalid("فایل اصلی یکی از منابع نوع‌دار به قالب اختصاص نیافته است.");
+                if (material.InlineImageId is { } inline && (!media.TryGetValue(inline, out var graphic) ||
+                    graphic.Purpose != MediaPurpose.CurriculumFile || LearningKinds.FromExtension(graphic.Extension) != LearningKind.Image))
+                    throw LmsError.Invalid("تصویر درون متن به قالب اختصاص نیافته است.");
                 if (material.CoverId is { } thumb && (!media.TryGetValue(thumb, out var picture) ||
                     picture.Purpose is not (MediaPurpose.CurriculumCover or MediaPurpose.TemplateCover) || !LearningKinds.IsCover(picture.Extension)))
                     throw LmsError.Invalid("کاور یکی از منابع نوع‌دار به قالب اختصاص نیافته است.");

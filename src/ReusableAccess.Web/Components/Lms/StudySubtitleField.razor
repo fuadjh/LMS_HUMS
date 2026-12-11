@@ -1,0 +1,46 @@
+<div class="study-block">
+    <label>@Label <InputFile OnChange="Import" accept=".srt,.vtt" disabled="@(Disabled || _loading)" /></label>
+    @if (_error is not null) { <p role="alert">@_error</p> }
+    @if (_name is not null) { <p role="status">@_name</p> }
+    else if (Existing && Value is null) { <p>زیرنویس قبلی حفظ می‌شود.</p> }
+    @if (Value is { Length: > 0 } || Existing && Value is null)
+    { <button class="course-btn quiet small" type="button" disabled="@(Disabled || _loading)" @onclick="Remove">حذف زیرنویس</button> }
+    @if (_sample is { } cue) { <p class="study-caption-sample"><bdi>@LearningUi.Time((int)cue.Start)</bdi> · @cue.Text</p> }
+</div>
+@code {
+    [Parameter] public string Label { get; set; } = "زیرنویس";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public EventCallback<bool> LoadingChanged { get; set; }
+    [Parameter] public bool Existing { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private bool _loading;
+    private string? _error, _name;
+    private SubtitleCue? _sample;
+    private async Task Import(InputFileChangeEventArgs e)
+    {
+        if (Disabled || _loading) return;
+        _loading = true; _error = null;
+        try
+        {
+            await LoadingChanged.InvokeAsync(true);
+            var file = e.File;
+            var extension = System.IO.Path.GetExtension(file.Name);
+            if (!string.Equals(extension, ".srt", StringComparison.OrdinalIgnoreCase) && !string.Equals(extension, ".vtt", StringComparison.OrdinalIgnoreCase))
+                throw new FormatException("فقط فایل SRT یا VTT انتخاب کنید.");
+            await using var stream = file.OpenReadStream(StudySubtitles.MaxChars * 4L);
+            using var reader = new System.IO.StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            var raw = await reader.ReadToEndAsync();
+            var cues = StudySubtitles.Parse(raw);
+            if (cues.Length == 0) throw new FormatException("زیرنویس خالی است.");
+            _sample = cues[0]; _name = $"{file.Name} · {LmsPage.Fa(cues.Length)} سطر زمان‌دار";
+            await ValueChanged.InvokeAsync(raw);
+        }
+        catch (FormatException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is System.IO.IOException or System.Text.DecoderFallbackException or JSException)
+        { _error = "فایل خوانده نشد؛ حجم یا کدگذاری UTF-8 را بررسی کنید."; }
+        finally { _loading = false; await LoadingChanged.InvokeAsync(false); }
+    }
+    private Task Remove()
+    { _error = null; _sample = null; _name = null; return ValueChanged.InvokeAsync(""); }
+}

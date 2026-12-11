@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -17,7 +17,7 @@ public sealed class SecurityAuditInterceptor(
         nameof(AccessScope), nameof(UserRoleAssignment),
         nameof(UserAccessBundle), nameof(UserAccessBundleRole),
         nameof(UserAccessBundleScope), nameof(WorkItem),
-        nameof(AuthenticationPolicy)
+        nameof(AuthenticationPolicy), nameof(ReusableAccess.Domain.Academics.AiProviderSetting)
     ];
 
     private static void Add(

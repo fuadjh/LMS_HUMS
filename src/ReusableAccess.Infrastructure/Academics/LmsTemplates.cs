@@ -65,7 +65,7 @@ internal sealed partial class LmsOfferings
                 var key = previous?.Key ?? lessonKeys[l.Id].Key;
                 return new StudioLesson(key, l.Title, l.Summary, l.Body, l.Position, previous?.StartDay, previous?.EndDay,
                     l.Files.Select(f => f.Id).ToArray(), l.CoverMediaId,
-                    resources[l.Id].Select(m => new StudioResource(m.Key, m.Kind, m.Title, m.Description, m.Body, m.Alt, m.MediaId, m.CoverId)).ToArray(),
+                    resources[l.Id].Select(m => new StudioResource(m.Key, m.Kind, m.Title, m.Description, m.Body, m.Alt, m.MediaId, m.CoverId, m.SubtitleFa, m.SubtitleEn, m.InlineImageId)).ToArray(),
                     lessonKeys[l.Id].FeaturedMaterialKey);
             }).ToArray();
             return new(stored?.Key ?? stableChapters[chapter.Id], chapter.Title, chapter.Position, stored?.StartDay, stored?.EndDay, lessons, [], chapter.Summary);

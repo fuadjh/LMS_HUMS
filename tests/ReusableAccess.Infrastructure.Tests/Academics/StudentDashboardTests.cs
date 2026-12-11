@@ -77,9 +77,16 @@ public sealed partial class LmsPersistenceTests
             var exit = Enroll(withdrawn, study); exit.Status = EnrollmentStatus.WithdrawnByStudent;
             var chapter = new Chapter { OfferingId = groups[10].Id, Title = "فصل", Position = 1, Active = true, PublishedUtc = start };
             var oldLesson = new Lesson { ChapterId = chapter.Id, Title = "نسخهٔ قبلی", Active = false, Position = 3 };
-            var lesson = new Lesson { ChapterId = chapter.Id, Title = "قابل نمایش", Active = true, Position = 1, StableLessonId = oldLesson.Id };
+            var lesson = new Lesson { ChapterId = chapter.Id, Title = "قابل نمایش", Body = "متن آموزشی", Active = true, Position = 1, StableLessonId = oldLesson.Id };
             var task = new Assessment { OfferingId = groups[0].Id, Title = "تکلیف", MaxAttempts = 1, MaxScore = 10, Active = true,
                 OpensUtc = start, DueUtc = start.AddHours(6), CutoffUtc = start.AddHours(10), PublishedUtc = start };
+            var quiz = new Assessment { OfferingId = groups[0].Id, Title = "آزمون", MaxAttempts = 1, MaxScore = 10, Active = true,
+                OpensUtc = start, DueUtc = start.AddHours(6), CutoffUtc = start.AddHours(10), PublishedUtc = start, QuizSpec = "{}" };
+            var hiddenQuiz = new Assessment { OfferingId = groups[0].Id, Title = "آزمون زمان‌دار", MaxAttempts = 1, MaxScore = 10, Active = true,
+                OpensUtc = start.AddHours(1), DueUtc = start.AddHours(6), CutoffUtc = start.AddHours(10), PublishedUtc = start, QuizSpec = "{}" };
+            var online = new OnlineClass { OfferingId = groups[0].Id, RequestedBy = teacher.Id, RequestedUtc = start };
+            var cancelled = new OnlineClass { OfferingId = groups[0].Id, RequestedBy = teacher.Id, RequestedUtc = start.AddMinutes(-2), EndedUtc = start.AddMinutes(-1), Cancelled = true };
+            db.AddRange(quiz, hiddenQuiz, online, cancelled);
             var visibleChat = new CohortMessage { CohortId = cohort.Id, SenderId = other.Id, SentUtc = start, Body = "سلام" };
             var ownChat = new CohortMessage { CohortId = cohort.Id, SenderId = student.Id, RecipientId = other.Id, SentUtc = start, Body = "خصوصی" };
             var discussion = new CourseDiscussionMessage { OfferingId = groups[0].Id, SenderId = teacher.Id, ByInstructor = true, SentUtc = start, Text = "پیام کلاس" };
@@ -96,6 +103,9 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(11, first.CoursesTotal); Assert.Equal(10, first.Courses.Length); Assert.Equal(2, second.Page);
             var last = Assert.Single(second.Courses);
             Assert.Equal(groups[10].Id, last.Id); Assert.Equal("#1055CC", last.Color); Assert.Equal(1, last.Lessons); Assert.Equal(1, last.Completed);
+            Assert.Equal(1, last.Materials);
+            var firstCourse = Assert.Single(first.Courses.Where(x => x.Id == groups[0].Id));
+            Assert.Equal(1, firstCourse.Assignments); Assert.Equal(1, firstCourse.Quizzes); Assert.Equal(1, firstCourse.OnlineClasses);
             Assert.Equal(1, first.AssignmentsTotal); Assert.Contains(first.Agenda, x => x.Id == task.Id && x.Kind == "assignment");
             Assert.Equal(2, first.UnreadTotal);
             Assert.Contains(first.Agenda, x => x.Id == groups[0].Id && x.Kind == "event");

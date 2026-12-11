@@ -4,8 +4,8 @@
 @inject IConfiguration Configuration
 
 <section class="ra-voice" aria-label="ضبط صدا" @ref="_root">
-    <strong>@(ForTeacher ? "بازخورد صوتی استاد" : "پاسخ صوتی دانشجو")</strong>
-    <p class="lms-muted">@(ForTeacher
+    <strong>@(ForDiscussion ? "پیام صوتی گفتگو" : ForTeacher ? "بازخورد صوتی استاد" : "پاسخ صوتی دانشجو")</strong>
+    <p class="lms-muted">@(ForDiscussion ? "پس از پیش‌شنوی، ویس را پیوست کنید. ارسال فقط با دکمهٔ ثبت پیام انجام می‌شود." : ForTeacher
         ? "بازخورد صوتی ثبت‌شدهٔ استاد با پایان نیم‌سال حذف نمی‌شود. دانشجوی مربوط آن را فقط پس از انتشار می‌شنود."
         : "با پایان نیم‌سال، ویس پاسخ شما از دسترس خارج و از مخزن فعال پاک می‌شود. متن، سایر پیوست‌ها و نمره باقی می‌مانند.")</p>
     <p class="lms-muted">لمس، ماوس، فاصله یا Enter را نگه دارید. رها کردن فقط ضبط را متوقف می‌کند. حداکثر @LmsPage.Fa(MaxSeconds) ثانیه.</p>
@@ -31,6 +31,7 @@
 
 @code {
     [Parameter, EditorRequired] public Guid TargetId { get; set; }
+    [Parameter] public bool ForDiscussion { get; set; }
     [Parameter] public bool ForTeacher { get; set; }
     [Parameter] public Guid? Existing { get; set; }
     [Parameter] public bool Disabled { get; set; }
@@ -46,7 +47,7 @@
     private Guid _ticketDraft;
     private long WebCap => UploadLimits.TransportCap(Configuration[UploadLimits.TransportKey]);
     private int MaxSeconds => (int)Math.Min(UploadLimits.VoiceSeconds, (WebCap - 44) / (2 * UploadLimits.VoiceSampleRate));
-    private MediaPurpose Purpose => ForTeacher ? MediaPurpose.TeacherAssignmentVoice : MediaPurpose.StudentAssignmentVoice;
+    private MediaPurpose Purpose => ForDiscussion ? MediaPurpose.DiscussionVoice : ForTeacher ? MediaPurpose.TeacherAssignmentVoice : MediaPurpose.StudentAssignmentVoice;
     protected override void OnInitialized() => _chosen = Existing;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -97,11 +98,11 @@
                 { _error = "دریافت قبلی هنوز تعیین تکلیف نشده است؛ کمی بعد دوباره تلاش کنید."; return false; }
             }
             var ticket = await Console.PostAsync<UploadTicket>("api/lms/uploads", new UploadStart(TargetId, Purpose,
-                ForTeacher ? "بازخورد صوتی.wav" : "پاسخ صوتی.wav", bytes));
+                ForDiscussion ? "پیام صوتی.wav" : ForTeacher ? "بازخورد صوتی.wav" : "پاسخ صوتی.wav", bytes));
             if (ticket.State != UploadState.Pending)
             {
                 _error = ticket.Code == "reported-size" ? "حجم ویس از سقف انتقال سرور بیشتر است." :
-                    "بارگذاری ویس مجاز نیست؛ وضعیت تکلیف، مجوز و مخزن خصوصی را بررسی کنید.";
+                    "بارگذاری ویس مجاز نیست؛ وضعیت، مجوز و مخزن خصوصی را بررسی کنید.";
                 return false;
             }
             _ticket = ticket.TrackingId; _ticketDraft = draftId;

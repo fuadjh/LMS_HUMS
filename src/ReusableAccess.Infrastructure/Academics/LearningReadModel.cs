@@ -39,13 +39,15 @@ internal sealed class LearningReadModel(LmsData data, LmsFiles files)
         return new(chapters, entries, await Materials(entries.Select(x => x.Lesson).ToArray(), false, false, ct));
     }
 
-    internal async Task<ILookup<Guid, LearningMaterial>> Materials(Lesson[] lessons, bool details, bool body, CancellationToken ct)
+    internal async Task<ILookup<Guid, LearningMaterial>> Materials(Lesson[] lessons, bool details, bool body, CancellationToken ct, bool subtitles = false)
     {
         var ids = lessons.Select(l => l.Id).ToArray();
         var saved = await data.Read<LearningMaterial>().Where(m => ids.Contains(m.LessonId) && !m.Removed)
             .Select(m => new LearningMaterial { Id = m.Id, Key = m.Key, LessonId = m.LessonId, Position = m.Position, Kind = m.Kind,
                 Title = m.Title, Description = details ? m.Description : null, Body = body ? m.Body : null, Alt = details ? m.Alt : null,
-                MediaId = m.MediaId, CoverId = m.CoverId }).ToListAsync(ct);
+                MediaId = m.MediaId, CoverId = m.CoverId, InlineImageId = m.InlineImageId,
+                SubtitleFa = subtitles ? m.SubtitleFa : details && m.SubtitleFa != null ? "1" : null,
+                SubtitleEn = subtitles ? m.SubtitleEn : details && m.SubtitleEn != null ? "1" : null }).ToListAsync(ct);
         var links = await (from link in data.Read<LessonFile>() join m in data.Read<Media>() on link.MediaId equals m.Id
                            where ids.Contains(link.LessonId)
                            orderby link.Position == null, link.Position, link.Id
@@ -90,7 +92,7 @@ internal sealed class LearningReadModel(LmsData data, LmsFiles files)
     }
 
     internal LearningMaterialRow MaterialRow(LearningMaterial m, bool edit = false) => new(m.Key, m.Position, m.Kind, m.Title,
-        m.Description, Thumbnail(m), m.MediaId != null, m.Alt, edit ? m.Body : null);
+        m.Description, Thumbnail(m), m.MediaId != null, m.Alt, edit ? m.Body : null, m.SubtitleFa != null, m.SubtitleEn != null, m.InlineImageId);
 
     internal async Task<HashSet<Guid>> Done(Enrollment? enrollment, CancellationToken ct) => enrollment is null ? [] :
         (await data.Read<LessonProgress>().Where(p => p.EnrollmentId == enrollment.Id && p.ClearedUtc == null)
@@ -145,9 +147,11 @@ internal sealed class LearningQueries(LmsData data, LmsAccess access, LearningAc
         var keys = pending.Select(LearningReadModel.Key).ToHashSet();
         var rows = read.Rows(tree, [], draft).Select(c => c with { Pending = keys.Contains(c.Id) }).ToArray();
         var issues = canPublish && changed ? await validation.Check(info, null, pending, ct) : [];
+        var suggest = canEdit && rows.Length == 0 && await data.Read<AiProviderSetting>()
+            .AnyAsync(s => s.Id == 1 && s.TeacherSuggestionsEnabled && s.ProtectedApiKey != "" && s.Model != "", ct);
         return new(info.Course.Title, draft ? o.DraftIntroduction ?? o.PublishedIntroduction : o.PublishedIntroduction,
             o.Revision, o.CurriculumVersion, changed, canEdit, canPublish,
-            canEdit && access.HasTeacher(LmsPermissions.LessonUpload), draft, rows, issues);
+            canEdit && access.HasTeacher(LmsPermissions.LessonUpload), draft, rows, issues, suggest);
     }
 
     public async Task<LearningCurriculum> Curriculum(Guid offering, string view, CancellationToken ct)
@@ -177,7 +181,8 @@ internal sealed class LearningQueries(LmsData data, LmsAccess access, LearningAc
             Array.IndexOf(visibleChapters, e.Chapter.Id), t.Entries.Take(i).Count(x => x.Chapter.Id == e.Chapter.Id),
             i == 0 ? null : LearningReadModel.Key(t.Entries[i - 1].Lesson),
             i == t.Entries.Length - 1 ? null : LearningReadModel.Key(t.Entries[i + 1].Lesson), ctx.CanComplete,
-            items[e.Lesson.Id].Select(m => read.MaterialRow(m, edit)).ToArray());
+            items[e.Lesson.Id].Select(m => read.MaterialRow(m, edit)).ToArray(),
+            ctx.Enrollment != null && !AcademicRules.IsClosed(ctx.Info.Term, data.Now));
     }
 
     public async Task<LearningReadMaterial> Material(Guid offering, string view, Guid lesson, Guid key, CancellationToken ct)
@@ -215,6 +220,6 @@ internal sealed class LearningQueries(LmsData data, LmsAccess access, LearningAc
             read.MaterialRow(m),
             m.Body,
             name is null ? null : mediaId,
-            name);
+            name, m.SubtitleFa, m.SubtitleEn);
     }
 }

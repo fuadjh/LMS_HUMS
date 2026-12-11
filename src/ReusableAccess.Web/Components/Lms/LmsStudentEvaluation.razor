@@ -1,50 +1,64 @@
 @inherits LmsPage
 @implements IDisposable
-<section class="lms-card" aria-label="ارزیابی دانشجویان">
-    <h2>ارزیابی دانشجویان همین ارائه</h2>
-    <p>این نتیجه پیش‌نمایش است و نمره‌ای را ثبت یا منتشر نمی‌کند.</p>
-    <div class="lms-row">
-        <label>وزن محتوا <input type="number" min="0" max="100" @bind="_content" /></label>
-        <label>وزن تکلیف <input type="number" min="0" max="100" @bind="_assignment" /></label>
-        <label>وزن کوییز <input type="number" min="0" max="100" @bind="_quiz" /></label>
-        <button type="button" disabled="@Busy" @onclick="() => Load(_page)">بازخوانی صفحه</button>
+<section class="lms-card ra-eval" aria-label="ارزیابی دانشجویان" aria-busy="@(Busy ? "true" : "false")">
+    <div class="ra-lms-section-head">
+        <div><h2>ارزیابی دانشجویان همین ارائه</h2><p class="lms-muted">این نتیجه پیش‌نمایش است و نمره‌ای را ثبت یا منتشر نمی‌کند.</p></div>
+        @if (!Busy && Error is null && Weights.IsValid && _total > 0)
+        { <a class="ra-eval-export" href="@ExportUrl" target="_blank" rel="noopener" data-enhance-nav="false">دریافت خروجی Excel</a> }
     </div>
-    <p class="lms-muted">وزن‌ها فقط تا خروج از تب باقی می‌مانند. وزن صفر یا خالی و معیار بدون داده در محاسبه لحاظ نمی‌شوند.</p>
-    @if (!Valid(_content) || !Valid(_assignment) || !Valid(_quiz))
-    { <p role="alert">وزن‌ها باید بین صفر و صد باشند.</p> }
-    @if (Error is { } error) { <p role="alert">@error</p> }
+    <form class="ra-eval-tools" @onsubmit="ApplySearch" @onsubmit:preventDefault>
+        <label>جستجوی دانشجو<input type="search" maxlength="100" placeholder="نام یا شمارهٔ دانشجویی" @bind="_searchInput" @bind:event="oninput" disabled="@Busy" /></label>
+        <button type="submit" disabled="@Busy">جستجو</button>
+        @if (_search.Length > 0) { <button type="button" disabled="@Busy" @onclick="ClearSearch">پاک‌کردن فیلتر</button> }
+    </form>
+    <fieldset class="ra-eval-weights">
+        <legend>وزن‌های پیش‌نمایش</legend>
+        <label>محتوا <input type="number" min="0" max="100" step="any" @bind="_content" @bind:event="oninput" /></label>
+        <label>تکلیف <input type="number" min="0" max="100" step="any" @bind="_assignment" @bind:event="oninput" /></label>
+        <label>آزمون <input type="number" min="0" max="100" step="any" @bind="_quiz" @bind:event="oninput" /></label>
+        <p class="lms-muted">آزمون و حضور آنلاین به امتیاز متصل نیستند. وزن صفر، وزن خالی و معیار بدون داده لحاظ نمی‌شوند.</p>
+    </fieldset>
+    @if (!Weights.IsValid) { <p role="alert">وزن‌ها باید بین صفر و صد باشند.</p> }
+    @if (Error is { } error)
+    { <p role="alert">@error</p><button type="button" disabled="@Busy" @onclick="() => Load(_page)">تلاش دوباره</button> }
     @if (Busy) { <p role="status">در حال دریافت صفحه…</p> }
-    else if (_rows.Length == 0 && Error is null) { <p>دانشجوی فعالی یافت نشد.</p> }
-    else if (_rows.Length > 0)
+    else if (Error is null && _rows.Length == 0) { <p role="status">دانشجوی فعالی مطابق فیلتر یافت نشد.</p> }
+    else if (Error is null)
     {
-        <div style="overflow:auto">
-        <table>
-            <thead><tr><th scope="col">دانشجو</th><th scope="col">تکالیف</th><th scope="col">محتوا</th><th scope="col">حضور آنلاین</th><th scope="col">کوییز</th><th scope="col">نتیجه از ۲۰</th></tr></thead>
-            <tbody>
-            @foreach (var row in _rows)
-            {
-                var mean = row.Tasks.Select(t => t.Score).Average();
-                <tr><th scope="row">@row.Name <bdi>@row.Number</bdi></th>
-                    <td>
-                        @if (mean is decimal score)
-                        { <meter min="0" max="20" low="8" high="14" optimum="20" value="@Invariant(score)">@Display(mean)</meter> }
-                        <details><summary>@Display(mean)</summary>
-                        @if (row.Tasks.Length == 0) { <p>تکلیف منتشرشده‌ای وجود ندارد.</p> }
-                        else
-                        {
-                            <ul>@foreach (var task in row.Tasks)
-                            { <li>@task.Title: @(task.Score is not null ? $"نمرهٔ منتشرشده: {Display(task.Score)}" : task.Submitted ? "تحویل‌شده؛ بدون نمرهٔ منتشرشده" : "تحویل‌نشده")</li> }</ul>
-                        }
-                    </details></td>
-                    <td>@Display(row.Content)</td><td>فاقد داده</td><td>متصل نشده</td><td>@Display(Weighted(row.Content, mean))</td>
-                </tr>
-            }
-            </tbody>
-        </table>
+        <p class="ra-eval-count" role="status">@Fa(_total) دانشجو · خروجی شامل همهٔ ردیف‌های مطابق فیلتر است.</p>
+        <div class="ra-eval-scroll" tabindex="0" role="region" aria-label="جدول ارزیابی دانشجویان">
+            <table class="ra-eval-table" aria-label="نتیجهٔ پیش‌نمایش ارزیابی">
+                <thead><tr><th scope="col">نام دانشجو</th><th scope="col">شمارهٔ دانشجویی</th><th scope="col">تکالیف</th><th scope="col">محتوا</th><th scope="col">حضور آنلاین</th><th scope="col">آزمون</th><th scope="col">نتیجه از ۲۰</th></tr></thead>
+                <tbody>
+                @foreach (var row in _rows)
+                {
+                    var mean = row.Tasks.Select(t => t.Score).Average();
+                    <tr>
+                        <th scope="row">@row.Name</th><td><bdi>@Fa(row.Number)</bdi></td>
+                        <td>
+                            @if (row.Tasks.Length == 0) { <span class="lms-muted">فاقد داده</span> }
+                            else
+                            {
+                                <details><summary>@Display(mean)</summary>
+                                    <ul>
+                                    @foreach (var task in row.Tasks)
+                                    { <li>@task.Title: @(task.Score is not null ? Display(task.Score) : task.Submitted ? "تحویل‌شده؛ بدون نمرهٔ منتشرشده" : "تحویل‌نشده")</li> }
+                                    </ul>
+                                </details>
+                            }
+                        </td>
+                        <td>@Display(row.Content)</td><td class="lms-muted">فاقد داده</td><td class="lms-muted">متصل نشده</td>
+                        <td><strong>@Display(Weights.Calculate(row.Content, mean))</strong></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
         </div>
-        <button type="button" disabled="@(_page <= 1)" @onclick="() => Load(_page - 1)">قبلی</button>
-        <span role="status">صفحهٔ @Fa(_page) از @Fa(_lastPage)</span>
-        <button type="button" disabled="@(!_more)" @onclick="() => Load(_page + 1)">بعدی</button>
+        <nav class="ra-eval-pager" aria-label="صفحه‌بندی ارزیابی">
+            <button type="button" disabled="@(_page <= 1 || Busy)" @onclick="() => Load(_page - 1)">قبلی</button>
+            <span role="status">صفحهٔ @Fa(_page) از @Fa(_lastPage)</span>
+            <button type="button" disabled="@(!_more || Busy)" @onclick="() => Load(_page + 1)">بعدی</button>
+        </nav>
     }
 </section>
 
@@ -55,6 +69,25 @@
     private int _page = 1;
     private bool _more;
     private long _lastPage = 1;
+    private string _searchInput = "", _search = "";
+    private int _total;
+    private string Root => $"offerings/{OfferingId:D}/student-evaluation";
+    private EvaluationWeights Weights => new(_content, _assignment, _quiz);
+    private string ExportUrl => $"/bff/lms/{Root}.xlsx?search={Uri.EscapeDataString(_search)}" +
+        WeightParameter("content", _content) + WeightParameter("assignment", _assignment) + WeightParameter("quiz", _quiz);
+    private static string WeightParameter(string key, decimal? value) => value is { } n
+        ? $"&{key}={n.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "";
+    private Task ApplySearch()
+    {
+        if (Busy) return Task.CompletedTask;
+        _search = _searchInput.Trim();
+        return Load(1);
+    }
+    private Task ClearSearch()
+    {
+        _searchInput = "";
+        return ApplySearch();
+    }
     private decimal? _content = 10, _assignment = 80, _quiz = 10;
     protected override Task OnInitializedAsync() => Load(1);
     private bool _disposed;
@@ -79,7 +112,7 @@
             try
             {
                 slice = await Get<LmsTableSlice<StudentEvaluationRow>>(
-                    $"offerings/{OfferingId:D}/student-evaluation?page={page}", cancellationToken);
+                    $"{Root}?page={page}&search={Uri.EscapeDataString(_search)}", cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -91,19 +124,11 @@
             }
             if (_disposed) return;
             _rows = slice.Rows;
+            _total = slice.Total;
             _page = slice.Page;
             _lastPage = slice.Size > 0 ? Math.Max(1L, ((long)slice.Total + slice.Size - 1) / slice.Size) : 1L;
             _more = slice.Page < _lastPage;
         }, inlineErrors: true);
     }
-    private static bool Valid(decimal? weight) => weight is null or (>= 0 and <= 100);
-    private decimal? Weighted(decimal? content, decimal? assignment)
-    {
-        if (!Valid(_content) || !Valid(_assignment) || !Valid(_quiz)) return null;
-        var cw = content.HasValue ? _content.GetValueOrDefault() : 0;
-        var aw = assignment.HasValue ? _assignment.GetValueOrDefault() : 0;
-        return cw + aw == 0 ? null : (cw * content.GetValueOrDefault() + aw * assignment.GetValueOrDefault()) / (cw + aw);
-    }
-    private static string Display(decimal? value) => value is decimal n ? $"{n:0.##} از ۲۰" : "فاقد داده";
-    private static string Invariant(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string Display(decimal? value) => value is decimal n ? $"{Fa(n.ToString("0.##"))} از ۲۰" : "فاقد داده";
 }

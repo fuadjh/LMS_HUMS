@@ -26,7 +26,7 @@ internal sealed class StudioMaterializer(LmsData data)
                     { LessonId = lesson.Id, MediaId = mediaId, Position = index + 1 }));
                 data.Db.AddRange((item.Materials ?? []).Select((r, index) => new LearningMaterial { LessonId = lesson.Id,
                     Key = r.Key, Kind = r.Kind, Title = r.Title, Description = r.Description, Body = r.Body, Alt = r.Alt,
-                    MediaId = r.MediaId, CoverId = r.CoverId, Position = item.MediaIds.Length + index + 1 }));
+                    MediaId = r.MediaId, CoverId = r.CoverId, SubtitleFa = r.SubtitleFa, SubtitleEn = r.SubtitleEn, InlineImageId = r.InlineImageId, Position = item.MediaIds.Length + index + 1 }));
             }
         }
     }

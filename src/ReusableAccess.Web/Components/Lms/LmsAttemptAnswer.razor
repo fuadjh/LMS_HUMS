@@ -1,0 +1,33 @@
+<div class="ra-attempt-answer">
+    <section class="ra-attempt-box" aria-label="متن پاسخ">
+        <h4>متن پاسخ</h4>
+        <p class="lms-plain">@(string.IsNullOrWhiteSpace(Attempt.Text) ? "پاسخ متنی ثبت نشده است." : Attempt.Text)</p>
+    </section>
+    <div class="ra-attempt-media">
+        <section class="ra-attempt-box" aria-label="پیوست‌های پاسخ">
+            <h4>پیوست‌ها</h4>
+            @if (!Attempt.Files.Any(x => !x.IsVoice)) { <p class="lms-muted">پیوستی ثبت نشده است.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var file in Attempt.Files.Where(x => !x.IsVoice))
+                    {
+                        <li @key="file.Id"><a class="lms-file" href="@($"/bff/lms/files/{file.Id:D}")"><bdi>@file.Name</bdi> · @LmsPage.Size(file.Bytes)</a></li>
+                    }
+                </ul>
+            }
+        </section>
+        @if (Attempt.Files.Any(x => x.IsVoice))
+        {
+            <section class="ra-attempt-box" aria-label="پاسخ صوتی دانشجو">
+                <h4>پاسخ صوتی دانشجو</h4>
+                @foreach (var file in Attempt.Files.Where(x => x.IsVoice))
+                { <LmsSavedVoice @key="file.Id" Id="@file.Id" Label="پخش پاسخ صوتی دانشجو" /> }
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AttemptRow Attempt { get; set; } = default!;
+}

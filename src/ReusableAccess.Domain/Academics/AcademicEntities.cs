@@ -4,7 +4,7 @@ namespace ReusableAccess.Domain.Academics;
 public enum TermSeason { Mehr = 1, Bahman = 2, Summer = 3 }
 public enum OfferingAudience { General = 1, Common = 2, Specialized = 3 }
 public enum EnrollmentStatus { Active = 1, WithdrawnByStudent = 2, RemovedByAdmin = 3 }
-public enum MediaPurpose { InstructorAvatar = 1, StudentAvatar = 2, LessonMaterial = 3, Submission = 4, RosterExcel = 5, TemplateMaterial = 6, TemplateCover = 7, CurriculumFile = 8, CurriculumCover = 9, OfferingRosterExcel = 10, AssignmentPrompt = 11, OfferingTitleImage = 12, CourseSyllabusExcel = 13, StudentAssignmentVoice = 14, TeacherAssignmentVoice = 15 }
+public enum MediaPurpose { InstructorAvatar = 1, StudentAvatar = 2, LessonMaterial = 3, Submission = 4, RosterExcel = 5, TemplateMaterial = 6, TemplateCover = 7, CurriculumFile = 8, CurriculumCover = 9, OfferingRosterExcel = 10, AssignmentPrompt = 11, OfferingTitleImage = 12, CourseSyllabusExcel = 13, StudentAssignmentVoice = 14, TeacherAssignmentVoice = 15, DiscussionVoice = 16 }
 public enum UploadState { Pending = 1, Receiving = 2, Stored = 3, Rejected = 4, Interrupted = 5, Incomplete = 6, Discarded = 7 }
 
 public sealed class Faculty

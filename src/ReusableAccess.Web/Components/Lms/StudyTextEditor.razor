@@ -1,0 +1,68 @@
+<section class="study-editor" aria-label="ویرایشگر محتوای آموزشی">
+    @for (var i = 0; i < _blocks.Count; i++)
+    {
+        var block = _blocks[i]; var index = i;
+        <fieldset class="study-block" @key="block">
+            <legend>@(block.Kind == "math" ? "فرمول" : block.Kind == "image" ? "تصویر درون متن" : "بند متن")</legend>
+            @if (block.Kind == "text")
+            {
+                <div class="study-track-tools">
+                    <label>جهت<select @bind="block.Direction" @bind:after="Commit" disabled="@Disabled"><option value="rtl">راست به چپ</option><option value="ltr">چپ به راست</option></select></label>
+                    <label>تراز<select @bind="block.Align" @bind:after="Commit" disabled="@Disabled"><option value="right">راست‌چین</option><option value="left">چپ‌چین</option><option value="center">وسط‌چین</option></select></label>
+                    <label>رنگ<select @bind="block.Color" @bind:after="Commit" disabled="@Disabled"><option value="normal">پیش‌فرض</option><option value="blue">آبی</option><option value="red">قرمز</option><option value="green">سبز</option></select></label>
+                    <label>اندازه<select @bind="block.Size" @bind:after="Commit" disabled="@Disabled"><option value="14">کوچک</option><option value="16">معمولی</option><option value="19">بزرگ</option><option value="23">خیلی بزرگ</option></select></label>
+                </div>
+            }
+            @if (block.Kind == "image")
+            { <label>شرح و متن جایگزین تصویر <input maxlength="250" disabled="@Disabled" @bind="block.Text" @bind:event="oninput" @bind:after="Commit" /></label> }
+            else
+            { <label>@(block.Kind == "math" ? @"فرمول ساده؛ مانند \frac{a}{b} یا x^{2}" : "متن بند")
+                <textarea dir="@block.Direction" rows="@(block.Kind == "math" ? 2 : 5)" maxlength="@(block.Kind == "math" ? 300 : 12000)" disabled="@Disabled"
+                          @bind="block.Text" @bind:event="oninput" @bind:after="Commit"></textarea></label> }
+            @if (block.Kind == "math" && block.Text.Length > 0) { <StudyMath Source="@block.Text" /> }
+            <div class="study-track-tools">
+                <button type="button" class="course-btn quiet small" disabled="@(Disabled || index == 0)" @onclick="() => Shift(index)">بالاتر</button>
+                <button type="button" class="course-btn danger small" disabled="@Disabled" @onclick="() => Remove(block)">حذف بند</button>
+            </div>
+        </fieldset>
+    }
+    <p class="edit-hint">برای فرمول درون بند از قالب <bdi dir="ltr">\(x^{2}\)</bdi> استفاده کنید.</p>
+    <div class="study-track-tools">
+        <button type="button" class="course-btn quiet small" disabled="@(Disabled || _blocks.Count >= 40)" @onclick='() => Add("text")'>بند متن</button>
+        <button type="button" class="course-btn quiet small" disabled="@(Disabled || _blocks.Count >= 40)" @onclick='() => Add("math")'>درج فرمول</button>
+        <button type="button" class="course-btn quiet small" disabled="@(Disabled || !CanImage || _blocks.Any(b => b.Kind == "image") || _blocks.Count >= 40)" @onclick='() => Add("image")'>درج جایگاه تصویر</button>
+    </div>
+    @if (_blocks.Any(b => b.Kind == "image") && (CanImage || ImageId.HasValue))
+    {
+        <p class="edit-hint">تصویر را از بخش بارگذاری زیر انتخاب کنید؛ شرح آن در محل بلوک تصویر نمایش داده می‌شود.</p>
+    }
+</section>
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool CanImage { get; set; }
+    [Parameter] public Guid? ImageId { get; set; }
+    private sealed class Block(StudyTextBlock b)
+    {
+        public string Kind { get; } = b.Kind;
+        public string Text { get; set; } = b.Text;
+        public string Direction { get; set; } = b.Direction;
+        public string Align { get; set; } = b.Align;
+        public string Color { get; set; } = b.Color;
+        public int Size { get; set; } = b.Size;
+        public StudyTextBlock Data() => new(Kind, Text, Direction, Align, Color, Size);
+    }
+    private List<Block> _blocks = [];
+    protected override void OnInitialized()
+    {
+        try { _blocks = StudyText.Read(Value).Select(b => new Block(b)).ToList(); }
+        catch (System.Text.Json.JsonException) { }
+        if (_blocks.Count == 0) _blocks.Add(new(new("text", "")));
+    }
+    private Task Add(string kind) { _blocks.Add(new(new(kind, "", kind == "math" ? "ltr" : "rtl"))); return Commit(); }
+    private Task Shift(int i) { (_blocks[i - 1], _blocks[i]) = (_blocks[i], _blocks[i - 1]); return Commit(); }
+    private Task Remove(Block b) { _blocks.Remove(b); return Commit(); }
+    private Task Commit() => ValueChanged.InvokeAsync(StudyText.Pack(_blocks.Select(b => b.Data())
+        .Where(b => b.Kind == "image" || !string.IsNullOrWhiteSpace(b.Text)).ToArray()));
+}

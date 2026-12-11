@@ -51,6 +51,12 @@
                                 <span>پیشرفت یادگیری</span><strong>@(c.Lessons == 0 ? "—" : $"{Fa(percent)}٪")</strong>
                                 <progress aria-label="@ProgressLabel(c)" max="100" value="@percent">@Fa(percent)٪</progress>
                             </div>
+                            <div class="sd-counts" role="group" aria-label="تعداد فعالیت‌های قابل مشاهده">
+                                <span>محتوا <b>@Fa(c.Materials)</b></span>
+                                <span>تکلیف <b>@Fa(c.Assignments)</b></span>
+                                <span>آزمون <b>@Fa(c.Quizzes)</b></span>
+                                <span>کلاس آنلاین <b>@Fa(c.OnlineClasses)</b></span>
+                            </div>
                             <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" Size="@MudBlazor.Size.Small" Class="sd-course-arrow" aria-hidden="true" />
                         </a>
                     }
@@ -89,15 +95,10 @@
                 { <button type="button" class="sd-more" @onclick="() => _agendaLimit += 8">نمایش موارد بیشتر</button> }
             </aside>
         </div>
-        <footer class="sd-footer">
-            <button type="button" disabled="@Busy" @onclick="Refresh">به‌روزرسانی داشبورد</button>
-            @if (Avatar.HasDelegate) { <button type="button" @onclick="() => Avatar.InvokeAsync()">تصویر پروفایل</button> }
-        </footer>
     }
 </div>
 
 @code {
-    [Parameter] public EventCallback Avatar { get; set; }
     private StudentDashboardData? _data;
     private int _agendaLimit = 8;
     private DateTimeOffset _now = DateTimeOffset.UtcNow;

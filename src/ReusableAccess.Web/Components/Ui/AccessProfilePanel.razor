@@ -1,4 +1,4 @@
-﻿@inherits UiPageBase
+@inherits UiPageBase
 @inject IJSRuntime JS
 
 <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
@@ -8,14 +8,15 @@
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
 
-@if (_loaded && _items.Count == 0)
+@if (!RequireMoreThanTwoRoles && _loaded && _items.Count == 0)
 {
     <MudText Typo="Typo.body2" Class="pa-4">
         دسترسی فعالی برای انتخاب وجود ندارد.
     </MudText>
 }
 
-@foreach (var profile in _items)
+@if (ShowRoleOptions && RequireMoreThanTwoRoles) { <MudDivider Class="my-2" /> }
+@foreach (var profile in ShowRoleOptions ? _items : Enumerable.Empty<AccessProfileOption>())
 {
     var active = profile.Matches(_current);
 
@@ -61,6 +62,8 @@
 
 @code {
     [Parameter] public bool AsMenu { get; set; }
+    [Parameter] public bool RequireMoreThanTwoRoles { get; set; }
+    private bool ShowRoleOptions => !RequireMoreThanTwoRoles || _loaded && _items.Select(x => x.RoleId).Distinct().Take(3).Count() > 2;
     [Parameter] public int RefreshVersion { get; set; }
     [Parameter]
     public EventCallback<ReusableAccess.Web.Infrastructure.ActiveAccessProfile?>

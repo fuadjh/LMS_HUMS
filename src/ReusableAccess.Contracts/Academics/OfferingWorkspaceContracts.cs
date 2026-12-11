@@ -36,6 +36,6 @@ public sealed record AssignmentTemplateRow(Guid Id, Guid FamilyId, int Number, s
     public bool IsLatest { get; init; }
 }
 public sealed record AssignmentTemplateSource(string Title, string Prompt, string? Rubric, int MaxAttempts, decimal MaxScore);
-public sealed record CourseDiscussionPost(string Text);
-public sealed record CourseDiscussionRow(Guid Id, string Sender, bool Mine, bool ByInstructor, string Text, DateTimeOffset SentUtc);
+public sealed record CourseDiscussionPost(string? Text, Guid? VoiceId = null, Guid? ReminderId = null, Guid? ReplyToId = null);
+public sealed record CourseDiscussionRow(Guid Id, string Sender, bool Mine, bool ByInstructor, string Text, DateTimeOffset SentUtc, Guid? VoiceId = null, SharedVideoRange? Clip = null, Guid? ReplyToId = null, bool Private = false);
 public sealed record CourseDiscussionPage(CourseDiscussionRow[] Rows, bool CanPost, bool HasMore);

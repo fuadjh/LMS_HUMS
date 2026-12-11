@@ -21,7 +21,7 @@ internal sealed class LearningValidation(LmsData data, LearningReadModel read, L
         var before = await data.Read<Chapter>().Where(c => oldIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var lessonRows = await data.Read<Lesson>().Where(l => ids.Contains(l.ChapterId) && l.Active).OrderBy(l => l.Position).ThenBy(l => l.Id).ToArrayAsync(ct);
         var lessons = lessonRows.ToLookup(l => l.ChapterId);
-        var materials = await read.Materials(lessonRows, true, true, ct);
+        var materials = await read.Materials(lessonRows, true, true, ct, subtitles: true);
         var same = copies.Where(c => before.TryGetValue(c.PendingBaseId!.Value, out var prior) &&
             !prior.Retired && prior.Active && c.Title == prior.Title && c.Summary == prior.Summary && c.Position == prior.Position &&
             c.VisibleFromUtc == prior.VisibleFromUtc && c.VisibleUntilUtc == prior.VisibleUntilUtc &&
@@ -32,7 +32,7 @@ internal sealed class LearningValidation(LmsData data, LearningReadModel read, L
 
         static object LessonIdentity(Lesson l) => (LearningReadModel.Key(l), l.Title, l.Summary, l.Position,
             l.VisibleFromUtc, l.VisibleUntilUtc, l.FeaturedMaterialKey, l.NeedsAvailabilityReview);
-        static object MaterialIdentity(LearningMaterial m) => (m.Key, m.Title, m.Description, m.Kind, m.Body, m.Alt, m.MediaId, m.CoverId);
+        static object MaterialIdentity(LearningMaterial m) => (m.Key, m.Title, m.Description, m.Kind, m.Body, m.Alt, m.MediaId, m.CoverId, m.SubtitleFa, m.SubtitleEn, m.InlineImageId);
     }
 
     internal async Task<LearningIssue[]> Check(OfferingInfo info, Guid? chapter, Chapter[] pending, CancellationToken ct)
@@ -135,7 +135,7 @@ internal sealed class LearningCommands(LmsData data, LmsAccess access, LmsOfferi
                     original.VisibleFromUtc == change.VisibleFromUtc && original.VisibleUntilUtc == change.VisibleUntilUtc)
                     return new(o.Revision, chapterKey, lessonKey);
             }
-            var originalMaterials = await read.Materials(oldLessons, true, true, ct);
+            var originalMaterials = await read.Materials(oldLessons, true, true, ct, subtitles: true);
             if (input.Kind == LearningEditKind.Feature && original is not null && original.FeaturedMaterialKey == materialKey &&
                 originalMaterials[original.Id].Any(m => m.Key == materialKey)) return new(o.Revision, chapterKey, lessonKey, materialKey);
             var draft = await OpenDraft(current, oldLessons, originalMaterials, ct);
@@ -227,7 +227,8 @@ internal sealed class LearningCommands(LmsData data, LmsAccess access, LmsOfferi
 
     private static IEnumerable<LearningMaterial> CopyMaterials(Guid lessonId, IEnumerable<LearningMaterial> sources) => sources.Select((m, i) =>
         new LearningMaterial { Key = m.Key, LessonId = lessonId, Position = i + 1, Kind = m.Kind, Title = m.Title,
-            Description = m.Description, Body = m.Body, Alt = m.Alt, MediaId = m.MediaId, CoverId = m.CoverId });
+            Description = m.Description, Body = m.Body, Alt = m.Alt, MediaId = m.MediaId, CoverId = m.CoverId, InlineImageId = m.InlineImageId,
+            SubtitleFa = m.SubtitleFa, SubtitleEn = m.SubtitleEn });
 
     private async Task<LearningMaterial[]> MaterializeOldLesson(Lesson lesson, LearningMaterial[] active, CancellationToken ct)
     {
@@ -252,7 +253,25 @@ internal sealed class LearningCommands(LmsData data, LmsAccess access, LmsOfferi
         if (m.Kind == LearningKind.Text)
         {
             if (input.MediaId.HasValue) throw LmsError.Invalid("محتوای متنی فایل اصلی ندارد.");
-            m.Body = LmsError.Text(input.Body, 12000);
+            if (input.RemoveInlineImage && input.InlineImageId.HasValue) throw LmsError.Invalid("حذف و جایگزینی تصویر هم‌زمان ممکن نیست.");
+            if (input.RemoveInlineImage) m.InlineImageId = null;
+            if (input.InlineImageId is { } img)
+            {
+                var image = await StagedMedia(img, MediaPurpose.CurriculumFile);
+                if (LearningKinds.FromExtension(image.Extension) != LearningKind.Image) throw LmsError.Invalid("فایل تصویر معتبر نیست.");
+                m.InlineImageId = img;
+            }
+            if (input.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true)
+            {
+                var body = LmsError.Text(input.Body, 86_000);
+                StudyTextBlock[] blocks;
+                try { blocks = StudyText.Read(body); }
+                catch (System.Text.Json.JsonException) { throw LmsError.Invalid("ساختار متن قالب‌دار معتبر نیست."); }
+                if (!StudyText.Valid(blocks) || blocks.Any(b => b.Kind == "image") != m.InlineImageId.HasValue)
+                    throw LmsError.Invalid("بلوک‌های متن، فرمول یا تصویر را بررسی کنید.");
+                m.Body = StudyText.Pack(blocks);
+            }
+            else { m.Body = LmsError.Text(input.Body, 12000); m.InlineImageId = null; }
         }
         else
         {
@@ -260,9 +279,24 @@ internal sealed class LearningCommands(LmsData data, LmsAccess access, LmsOfferi
             {
                 var file = await StagedMedia(add, MediaPurpose.CurriculumFile);
                 if (LearningKinds.FromExtension(file.Extension) != m.Kind) throw LmsError.Invalid("نوع فایل با نوع محتوا سازگار نیست.");
+                if (m.MediaId != add) m.SubtitleFa = m.SubtitleEn = null;
                 m.MediaId = add;
             }
             if (m.MediaId is not { } id || !files.Exists(id)) throw LmsError.Invalid("فایل معتبر را ابتدا بارگذاری کنید.");
+        }
+        if (input.SubtitleFa is not null || input.SubtitleEn is not null)
+        {
+            if (m.Kind != LearningKind.Video) throw LmsError.Invalid("زیرنویس فقط برای ویدئو قابل ثبت است.");
+            if (input.SubtitleFa is { } fa) m.SubtitleFa = Subtitle(fa);
+            if (input.SubtitleEn is { } en) m.SubtitleEn = Subtitle(en);
+        }
+        if (m.Kind != LearningKind.Text && (input.InlineImageId.HasValue || input.RemoveInlineImage))
+            throw LmsError.Invalid("تصویر درون متن فقط برای محتوای متنی است.");
+        static string? Subtitle(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            try { _ = StudySubtitles.Parse(value); return value; }
+            catch (FormatException e) { throw LmsError.Invalid(e.Message); }
         }
         switch (input.CoverAction)
         {

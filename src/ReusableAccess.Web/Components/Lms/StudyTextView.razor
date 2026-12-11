@@ -1,0 +1,41 @@
+<div class="study-rich-content">
+    @foreach (var block in Blocks)
+    {
+        if (block.Kind == "image" && ImageId is { } image)
+        {
+            <figure class="study-rich-image"><img loading="lazy" src="@LearningUi.File(image)" alt="@block.Text" /><figcaption>@block.Text</figcaption></figure>
+        }
+        else if (block.Kind == "math")
+        { <div class="study-math"><StudyMath Source="@block.Text" /></div> }
+        else if (block.Kind == "text")
+        {
+            <p dir="@block.Direction" class="@($"study-text align-{block.Align} color-{block.Color} size-{block.Size}")">
+                @foreach (var (part, math) in Parts(block.Text))
+                {
+                    if (math) { <StudyMath Source="@part" /> }
+                    else { <text>@part</text> }
+                }
+            </p>
+        }
+    }
+</div>
+@code {
+    [Parameter] public string? Body { get; set; }
+    [Parameter] public Guid? ImageId { get; set; }
+    private StudyTextBlock[] Blocks = [];
+    private static IEnumerable<(string Text, bool Math)> Parts(string text)
+    {
+        var index = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"\\\(([^\r\n]{1,300}?)\\\)"))
+        {
+            if (m.Index > index) yield return (text[index..m.Index], false);
+            yield return (m.Groups[1].Value, true); index = m.Index + m.Length;
+        }
+        if (index < text.Length) yield return (text[index..], false);
+    }
+    protected override void OnParametersSet()
+    {
+        try { Blocks = StudyText.Read(Body); if (Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true && !StudyText.Valid(Blocks)) Blocks = []; }
+        catch (System.Text.Json.JsonException) { Blocks = []; }
+    }
+}

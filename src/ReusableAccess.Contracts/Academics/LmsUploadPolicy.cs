@@ -33,7 +33,7 @@ public sealed record LmsUploadPolicy(long ContentFileBytes, AttachmentQuota Prom
         MediaPurpose.CurriculumFile or MediaPurpose.LessonMaterial or MediaPurpose.TemplateMaterial => ContentFileBytes,
         MediaPurpose.AssignmentPrompt => Prompt.MaxFileBytes,
         MediaPurpose.Submission => Submission.MaxFileBytes,
-        MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice => UploadLimits.VoiceBytes,
+        MediaPurpose.StudentAssignmentVoice or MediaPurpose.TeacherAssignmentVoice or MediaPurpose.DiscussionVoice => UploadLimits.VoiceBytes,
         MediaPurpose.CurriculumCover or MediaPurpose.OfferingTitleImage => UploadLimits.CurriculumCoverBytes,
         MediaPurpose.TemplateCover => UploadLimits.CoverBytes,
         MediaPurpose.RosterExcel or MediaPurpose.OfferingRosterExcel or MediaPurpose.CourseSyllabusExcel => UploadLimits.RosterBytes,

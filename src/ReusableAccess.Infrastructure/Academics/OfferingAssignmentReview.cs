@@ -9,14 +9,25 @@ namespace ReusableAccess.Infrastructure.Academics;
 
 internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, LmsGrading grading) : IOfferingAssignmentReview
 {
-    public async Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, CancellationToken ct)
+    public async Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, string? search, CancellationToken ct)
     {
         await Authorize(offeringId, ct);
+        var term = LmsError.Text(search, 100, optional: true);
         var roster = from e in data.Read<Enrollment>()
                      join study in data.Read<StudyRecord>() on e.StudyRecordId equals study.Id
                      join user in data.Read<ApplicationUser>() on study.StudentId equals user.Id
                      where e.OfferingId == offeringId && e.Status == EnrollmentStatus.Active
                      select new { e.Id, Name = user.DisplayName, study.Number };
+        if (term.Length != 0)
+        {
+            var number = string.Concat(term.Select(x => x switch
+            {
+                >= '۰' and <= '۹' => (char)('0' + x - '۰'),
+                >= '٠' and <= '٩' => (char)('0' + x - '٠'),
+                _ => x
+            }));
+            roster = roster.Where(x => x.Name.Contains(term) || x.Number.Contains(term) || x.Number.Contains(number));
+        }
         var (actual, size, total) = await AcademicPaging.Bounds(roster, page, ct);
         var students = await roster.OrderBy(x => x.Name).ThenBy(x => x.Id)
             .Skip((actual - 1) * size).Take(size).ToArrayAsync(ct);

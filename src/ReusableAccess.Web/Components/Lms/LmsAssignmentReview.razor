@@ -72,20 +72,7 @@
                     @if (!string.IsNullOrWhiteSpace(detail.Rubric)) { <p class="lms-plain">@detail.Rubric</p> }
                 </details>
             }
-            <section class="ra-review-box" aria-label="پاسخ دانشجو">
-                <h4>پاسخ دانشجو</h4>
-                <p class="lms-plain">@(string.IsNullOrWhiteSpace(attempt.Text) ? "پاسخ متنی ثبت نشده است." : attempt.Text)</p>
-                @foreach (var file in attempt.Files)
-                {
-                    @if (file.IsVoice) { <LmsSavedVoice @key="file.Id" Id="@file.Id" Label="پاسخ صوتی دانشجو" /> }
-                    else
-                    {
-                        <p @key="file.Id"><a class="ra-review-file lms-file" href="@($"/bff/lms/files/{file.Id:D}")" target="_blank" rel="noopener noreferrer">
-                            <bdi>@file.Name</bdi> · @LmsPage.Size(file.Bytes)
-                        </a></p>
-                    }
-                }
-            </section>
+            <LmsAttemptAnswer Attempt="@attempt" />
             @if (detail.CanGrade || detail.CanRelease)
             {
                 <section class="ra-review-box ra-review-editor" aria-label="ثبت نمره و بازخورد">

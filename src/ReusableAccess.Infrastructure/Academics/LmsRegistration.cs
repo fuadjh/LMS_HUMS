@@ -16,6 +16,11 @@ public static class LmsRegistration
 {
     public static IServiceCollection AddUniversityLms(this IServiceCollection services)
     {
+        services.AddSingleton<AiAdminGate>();
+        services.AddScoped<IAiAdmin, AiAdmin>();
+        services.AddScoped<AvalaiClient>();
+        services.AddHttpClient("LmsAvalai", c => c.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<LmsData>();
         services.AddScoped<ICourseSyllabi, CourseSyllabi>();
         services.AddScoped<LmsAccess>();
@@ -46,6 +51,7 @@ public static class LmsRegistration
         services.AddScoped<IAssignmentQueries, AssignmentQueries>();
         services.AddScoped<IAssignmentCommands, AssignmentCommands>();
         services.AddScoped<CourseDiscussionAccess>();
+        services.AddScoped<IVideoReminders, VideoReminders>();
         services.AddScoped<ICourseDiscussionQueries, CourseDiscussionQueries>();
         services.AddScoped<ICourseDiscussionCommands, CourseDiscussionCommands>();
         services.AddScoped<IStudentDashboard, StudentDashboard>();
@@ -57,6 +63,7 @@ public static class LmsRegistration
         services.AddScoped<LearningValidation>();
         services.AddScoped<ILearningQueries, LearningQueries>();
         services.AddScoped<ILearningCommands, LearningCommands>();
+        services.AddScoped<ITeacherAi, TeacherAi>();
         services.AddScoped<LmsUploadPolicies>();
         services.AddScoped<ILmsUploadPolicies>(p => p.GetRequiredService<LmsUploadPolicies>());
         services.AddScoped<LmsPrivateStorage>();

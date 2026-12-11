@@ -40,6 +40,10 @@
                         <div class="outline-tools">
                             <button class="course-btn quiet small" type="button" @onclick="() => Open(LearningEditKind.Introduce)">ویرایش معرفی دوره</button>
                             <button class="course-btn solid small" type="button" @onclick="() => Open(LearningEditKind.Chapter)"><LearningIcon Name="plus" Size="15" />افزودن فصل</button>
+                            @if (workspace.CanSuggestWithAi)
+                            {
+                                <LearningAiSuggestion @key="Offering.Id" OfferingId="@Offering.Id" Disabled="@(Busy || _loading)" Saved="AiSaved" />
+                            }
                         </div>
                     }
                 </section>
@@ -172,7 +176,7 @@
 </section>
 
 <NavigationLock ConfirmExternalNavigation="@(_editor && !Busy)" OnBeforeInternalNavigation="ConfirmNavigation" />
-<AppModal Visible="@_editor" VisibleChanged="CloseEditor" Title="@_editorTitle" Width="MaxWidth.Medium" CssClass="course-dialog" Busy="@FormBusy" AllowEscape="true">
+<AppModal Visible="@_editor" VisibleChanged="CloseEditor" Title="@_editorTitle" Width="MaxWidth.Large" CssClass="course-dialog study-wide-editor" Busy="@FormBusy" AllowEscape="true">
     <ChildContent>
         <EditForm Model="@_form" OnSubmit="Submit" id="@_formId">
             <div class="edit-fields">
@@ -198,13 +202,34 @@
                 }
                 @if (_form.Kind == LearningEditKind.Material)
                 {
-                    @if (_form.MediaKind == LearningKind.Text) { <label>متن محتوا<textarea maxlength="12000" required @bind="_form.Body"></textarea></label> }
+                    @if (_form.MediaKind == LearningKind.Text)
+                    {
+                        <StudyTextEditor @key="_form" @bind-Value="_form.Body" Disabled="@FormBusy" CanImage="@(_workspace?.CanUpload == true)" ImageId="@_form.ExistingImage" />
+                        @if (HasImageBlock)
+                        {
+                            @if (_workspace?.CanUpload == true)
+                            {
+                                <LmsUpload Purpose="MediaPurpose.CurriculumFile" AcceptOverride=".png,.jpg,.jpeg,.webp,.gif" TargetId="@Offering.Id"
+                                           Disabled="@Busy" Uploaded="ImageStored" TransferChanged="MainTransfer" />
+                            }
+                            <p>@(_form.Image is { } image ? $"تصویر آماده: {image.Name}" : _form.ExistingImage.HasValue ? "تصویر قبلی حفظ می‌شود." : "برای این بلوک تصویر بارگذاری کنید.")</p>
+                        }
+                    }
                     else if (_workspace?.CanUpload == true && _form.MediaKind != LearningKind.LegacyFile)
                     {
                         <div><strong>@(_form.MaterialKey.HasValue ? "فایل جایگزین (اختیاری)" : "فایل اصلی")</strong>
                             <LmsUpload @key="_form.MediaKind" Purpose="MediaPurpose.CurriculumFile" AcceptOverride="@Extensions" TargetId="@Offering.Id" Disabled="@Busy" Uploaded="MainStored" TransferChanged="MainTransfer" />
                             @if (_form.File is { } file) { <p role="status">فایل آماده: <bdi>@file.Name</bdi></p> }
                         </div>
+                    }
+                    @if (_form.MediaKind == LearningKind.Video)
+                    {
+                        <fieldset class="study-block" @key="_form">
+                            <legend>زیرنویس‌های اختیاری ویدئو</legend>
+                            <p>دو فایل SRT یا VTT مستقل. با جایگزینی ویدئو، زیرنویس‌های قبلی حفظ نمی‌شوند؛ در صورت نیاز فایل مناسب نسخهٔ جدید را انتخاب کنید.</p>
+                            <StudySubtitleField Label="زیرنویس فارسی" @bind-Value="_form.SubtitleFa" Existing="@(_form.HasFa && _form.File is null)" Disabled="@FormBusy" LoadingChanged="SubtitleLoading" />
+                            <StudySubtitleField Label="زیرنویس انگلیسی" @bind-Value="_form.SubtitleEn" Existing="@(_form.HasEn && _form.File is null)" Disabled="@FormBusy" LoadingChanged="SubtitleLoading" />
+                        </fieldset>
                     }
                     @if (_form.MediaKind == LearningKind.Image) { <label>متن جایگزین تصویر (اختیاری)<input maxlength="250" @bind="_form.Alt" /></label> }
                     <div><strong>تصویر بندانگشتی اختصاصی (اختیاری)</strong>
@@ -274,18 +299,31 @@
         public LearningKind MediaKind { get; set; } = LearningKind.Video;
         public FileRow? File { get; set; }
         public FileRow? Cover { get; set; }
+        public bool HasFa { get; init; }
+        public bool HasEn { get; init; }
+        public string? SubtitleFa { get; set; }
+        public string? SubtitleEn { get; set; }
+        public Guid? ExistingImage { get; init; }
+        public FileRow? Image { get; set; }
         public bool RemoveCover { get; set; }
     }
-    private bool _mainTransfer, _coverTransfer;
-    private bool FormBusy => Busy || _mainTransfer || _coverTransfer;
+    private bool _mainTransfer, _coverTransfer, _subtitleLoading;
+    private bool FormBusy => Busy || _mainTransfer || _coverTransfer || _subtitleLoading;
     private Task MainTransfer(bool active) { _mainTransfer = active; return Task.CompletedTask; }
     private Task CoverTransfer(bool active) { _coverTransfer = active; return Task.CompletedTask; }
     private string Extensions => _form.MediaKind switch {
         LearningKind.Video => ".mp4,.webm", LearningKind.Pdf => ".pdf", LearningKind.Audio => ".mp3,.wav,.ogg", LearningKind.Image => ".png,.jpg,.jpeg,.webp,.gif", _ => ""
     };
+    private bool HasImageBlock => StudyText.Read(_form.Body).Any(x => x.Kind == "image");
+    private Task ImageStored(FileRow f) { _form.Image = f; return Task.CompletedTask; }
+    private Task SubtitleLoading(bool active) { _subtitleLoading = active; return Task.CompletedTask; }
     private Task MainStored(FileRow f) { _form.File = f; return Task.CompletedTask; }
     private Task CoverStored(FileRow f) { _form.Cover = f; _form.RemoveCover = false; return Task.CompletedTask; }
-    private void ResetMainFile() => _form.File = null;
+    private void ResetMainFile()
+    {
+        _form.File = _form.Image = null;
+        _form.SubtitleFa = _form.SubtitleEn = _form.Body = null;
+    }
     private void CoverCleared() { if (_form.RemoveCover) _form.Cover = null; }
     private string StepUrl(string step, Guid? lesson = null) => LearningUi.Offer(Offering.Id, "teacher") + $"&step={step}" + (lesson is { } id ? $"&lesson={id:D}" : "");
     private void Move(string step, Guid? lesson = null) => Navigation.NavigateTo(StepUrl(step, lesson));
@@ -333,7 +371,7 @@
             Title = m?.Title ?? (kind == LearningEditKind.Chapter ? chapter?.Title : lesson?.Title) ?? "",
             Summary = (kind switch { LearningEditKind.Introduce => _workspace.Summary, LearningEditKind.Chapter => chapter?.Summary,
                 LearningEditKind.Lesson => lesson?.Summary, _ => m?.Description }) ?? "",
-            Body = m?.EditableBody, Alt = m?.Alt, MediaKind = m?.Kind ?? LearningKind.Video, Opens = DateInput(dates.Item1), Closes = DateInput(dates.Item2) };
+            Body = m?.EditableBody, Alt = m?.Alt, HasFa = m?.HasFa == true, HasEn = m?.HasEn == true, ExistingImage = m?.InlineImageId, MediaKind = m?.Kind ?? LearningKind.Video, Opens = DateInput(dates.Item1), Closes = DateInput(dates.Item2) };
         ClearError(); _editor = true;
     }
     private Task Submit(EditContext context) => FormBusy ? Task.CompletedTask : Run(async () =>
@@ -346,13 +384,19 @@
          f.Title, f.Summary, f.Body, f.Alt, f.MediaKind, f.File?.Id,
          f.Cover is not null ? LearningCoverAction.Replace
              : f.RemoveCover ? LearningCoverAction.Remove : LearningCoverAction.Keep,
-         f.Cover?.Id, AvailabilityDate(f.Opens), AvailabilityDate(f.Closes, true)));
+         f.Cover?.Id, AvailabilityDate(f.Opens), AvailabilityDate(f.Closes, true),
+         f.SubtitleFa, f.SubtitleEn, HasImageBlock ? f.Image?.Id : null, f.ExistingImage.HasValue && !HasImageBlock));
 
      _editor = false;
      Snack.Add("پیش‌نویس ذخیره شد.", Severity.Success);
      await Refresh(true);
      await Changed.InvokeAsync();
  });
+    private async Task AiSaved()
+    {
+        await Refresh(true);
+        await Changed.InvokeAsync();
+    }
     private Task Retry() { ClearError(); return Refresh(true); }
     private Task CloseEditor(bool open) { _editor = open; return Task.CompletedTask; }
     private Task SetConfirm(bool open) { _confirm = open; if (!open) _confirmed = null; return Task.CompletedTask; }

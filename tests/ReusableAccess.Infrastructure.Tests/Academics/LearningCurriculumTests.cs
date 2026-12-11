@@ -151,6 +151,9 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(1, current.CompletedLessons);
             var evaluation = await As(lead.Id, new GetStudentEvaluationQuery(o.Id, new(1, LmsTablePage.DefaultSize)));
             Assert.Equal(20m, Assert.Single(evaluation.Rows).Content);
+            var filteredEvaluation = await As(lead.Id, new GetStudentEvaluationQuery(o.Id, new(1, LmsTablePage.DefaultSize), "fixture-lrn-۱"));
+            Assert.Equal("fixture-lrn-1", Assert.Single(filteredEvaluation.Rows).Number);
+            Assert.Empty((await As(lead.Id, new GetStudentEvaluationQuery(o.Id, new(1, LmsTablePage.DefaultSize), "no-match"))).Rows);
             Assert.Equal(cover.Id, Assert.Single(Assert.Single(current.Chapters).Lessons).Thumbnail.CoverId);
             Assert.Equal("image/png", await ReadFile(pupil.Id, cover.Id));
             Assert.Equal(404, (await Assert.ThrowsAsync<UseCaseException>(() => ReadFile(visitor.Id, cover.Id))).StatusCode);

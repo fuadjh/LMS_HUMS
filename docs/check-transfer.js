@@ -26,7 +26,7 @@ class FakeXHR {
         this.onload();
     }
 }
-const sandbox = { window: {}, fetch, XMLHttpRequest: FakeXHR };
+const sandbox = { window: {}, fetch, XMLHttpRequest: FakeXHR, AbortController };
 vm.runInNewContext(source, sandbox);
 const adapter = sandbox.window.raLmsTransfer;
 (async () => {

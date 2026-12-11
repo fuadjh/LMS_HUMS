@@ -39,6 +39,9 @@ public sealed partial class LmsPersistenceTests
         Assert.Contains(AddStudio, db.Database.GetMigrations());
         Assert.Contains(AddWorkspace, db.Database.GetMigrations());
         Assert.Contains(AddLearning, db.Database.GetMigrations());
+        Assert.Contains("20261210220000_AddAiAdminSettings", db.Database.GetMigrations());
+        Assert.Contains("20261211120000_AddTeacherAiSuggestions", db.Database.GetMigrations());
+        Assert.Contains("20261211160000_AddStudyMediaAndDiscussion", db.Database.GetMigrations());
         Assert.False(db.Database.HasPendingModelChanges());
         foreach (var type in db.Model.GetEntityTypes().Where(t => t.GetSchema() == "lms"))
         foreach (var fk in type.GetForeignKeys()) Assert.Equal(DeleteBehavior.NoAction, fk.DeleteBehavior);

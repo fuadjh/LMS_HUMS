@@ -40,6 +40,10 @@ public sealed class CourseDiscussionMessage
     public Guid OfferingId { get; init; }
     public Guid SenderId { get; init; }
     public bool ByInstructor { get; init; }
+    public Guid? PrivateStudentId { get; init; }
+    public Guid? VoiceId { get; init; }
+    public Guid? ReplyToId { get; init; }
+    public string? ClipJson { get; init; }
     public string Text { get; init; } = "";
     public DateTimeOffset SentUtc { get; init; }
 }

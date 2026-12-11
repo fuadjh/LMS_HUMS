@@ -1,0 +1,87 @@
+@using Microsoft.AspNetCore.Components.Rendering
+<span class="study-formula" dir="ltr" role="math" aria-label="@Source">@Markup</span>
+
+@code {
+    [Parameter] public string Source { get; set; } = "";
+    private RenderFragment Markup => builder =>
+    {
+        var i = 0;
+        Row(builder, Source, ref i, 0);
+    };
+    private static void Row(RenderTreeBuilder b, string s, ref int i, int depth)
+    {
+        b.OpenElement(0, "span");
+        while (i < s.Length && s[i] != '}')
+        {
+            b.OpenRegion(1);
+            var start = i;
+            if (depth < 10 && s[i] is not ('^' or '_'))
+            {
+                // Look ahead to bind a single superscript or subscript to the immediately preceding atom.
+                var next = EndOfAtom(s, i);
+                if (next < s.Length && s[next] is ('^' or '_'))
+                {
+                    b.OpenElement(2, "span");
+                    b.OpenRegion(3); Atom(b, s, ref i, depth); b.CloseRegion();
+                    b.OpenElement(4, s[next] == '^' ? "sup" : "sub");
+                    i = next + 1;
+                    Atom(b, s, ref i, depth);
+                    b.CloseElement(); b.CloseElement();
+                }
+                else Atom(b, s, ref i, depth);
+            }
+            else Atom(b, s, ref i, depth);
+            if (i == start) i++;
+            b.CloseRegion();
+        }
+        b.CloseElement();
+    }
+    private static int EndOfGroup(string s, int i)
+    {
+        if (i >= s.Length || s[i] != '{') return Math.Min(s.Length, i + 1);
+        var nested = 1;
+        while (++i < s.Length)
+        { if (s[i] == '{') nested++; else if (s[i] == '}' && --nested == 0) return i + 1; }
+        return s.Length;
+    }
+    private static int EndOfAtom(string s, int i)
+    {
+        if (s.AsSpan(i).StartsWith("\\frac{")) return EndOfGroup(s, EndOfGroup(s, i + 5));
+        if (s.AsSpan(i).StartsWith("\\sqrt{")) return EndOfGroup(s, i + 5);
+        if (s[i] == '\\')
+        { do { i++; } while (i < s.Length && char.IsAsciiLetter(s[i])); return i; }
+        return EndOfGroup(s, i);
+    }
+    private static void Atom(RenderTreeBuilder b, string s, ref int i, int depth)
+    {
+        if (i >= s.Length || s[i] == '}') { Token(b, "mtext", " "); return; }
+        if (depth >= 10) { Token(b, "mtext", s[i++].ToString()); return; }
+        if (s[i] == '{')
+        {
+            i++; Row(b, s, ref i, depth + 1);
+            if (i < s.Length && s[i] == '}') i++;
+            return;
+        }
+        if (s.AsSpan(i).StartsWith("\\frac{") || s.AsSpan(i).StartsWith("\\sqrt{"))
+        {
+            var fraction = s[i + 1] == 'f';
+            i += 5;
+            b.OpenElement(0, "span"); b.AddAttribute(1, "class", fraction ? "study-fraction" : "study-root");
+            if (!fraction) b.AddContent(2, "√");
+            b.OpenElement(3, "span"); Atom(b, s, ref i, depth + 1); b.CloseElement();
+            if (fraction) { b.OpenElement(4, "span"); Atom(b, s, ref i, depth + 1); b.CloseElement(); }
+            b.CloseElement(); return;
+        }
+        if (s[i] == '\\')
+        {
+            var next = EndOfAtom(s, i);
+            var name = s[i..next]; i = next;
+            var symbol = name switch { "\\alpha" => "α", "\\beta" => "β", "\\pi" => "π", "\\sum" => "∑", "\\times" => "×", "\\pm" => "±", "\\le" => "≤", "\\ge" => "≥", "\\infty" => "∞", _ => name };
+            Token(b, "mo", symbol); return;
+        }
+        var c = s[i++];
+        Token(b, char.IsDigit(c) ? "mn" : char.IsLetter(c) ? "mi" : char.IsWhiteSpace(c) ? "mtext" : "mo", c.ToString());
+    }
+    private static void Token(RenderTreeBuilder b, string tag, string value)
+    { b.OpenElement(0, "span"); b.AddAttribute(1, "class", "study-math-" + tag); b.AddContent(2, value); b.CloseElement(); }
+}

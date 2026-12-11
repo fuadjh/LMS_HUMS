@@ -18,30 +18,21 @@
         <div class="ra-lms-wrap">
             <div class="ra-lms-body">
                 <header class="ra-lms-top">
-                    <div class="ra-lms-heading">
-                        <a class="ra-lms-brand" href="@HomeUrl">@UniversityName</a>
-                        <SectionOutlet SectionId="@OverviewSection" />
-                        @if (EffectiveMode != "entry")
-                        { <span class="ra-lms-role-tag">پنل @LmsLayoutRoutes.Label(EffectiveMode)</span> }
-                        @if (EffectiveMode == "teacher" && _home?.TeacherLabel is { Length: > 0 } label)
-                        { <small class="ra-lms-heading-sub">@LmsPage.Fa(label)</small> }
-                    </div>
-                    <div class="ra-lms-logo-frame">
-                        @if (_logoUrl is { } src)
-                        { <img src="@src" alt="نشان دانشگاه" /> }
-                        else
-                        { <MudIcon Icon="@Icons.Material.Filled.School" aria-hidden="true" /> }
-                    </div>
+                    <a class="ra-lms-brand" href="@HomeUrl">
+                        <span class="ra-lms-logo-frame" aria-hidden="true">
+                            @if (_logoUrl is { } src)
+                            { <img src="@src" alt="" /> }
+                            else
+                            { <MudIcon Icon="@Icons.Material.Filled.School" /> }
+                        </span>
+                        <span>@UniversityName<small>سامانهٔ مدیریت یادگیری</small></span>
+                    </a>
                     <div class="ra-lms-user">
-                        <div class="ra-lms-header-buttons">
-                            <MudIconButton Icon="@(_dark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
-                                           aria-label="حالت تیره" aria-pressed="@(_dark ? "true" : "false")" OnClick="ToggleTheme" />
-                            <MudIconButton Icon="@Icons.Material.Filled.Palette"
-                                           aria-label="رنگ بنفش سربرگ" aria-pressed="@(_violet ? "true" : "false")" OnClick="TogglePalette" />
-                        </div>
-                        <AccountMenu AvatarId="@AvatarId"
-                                     AvatarSettings="@(EffectiveMode == "teacher" && _home?.Teacher == true && _home.Permissions.Contains(LmsPermissions.OwnAvatar))"
-                                     OpenAvatar="@(() => _avatarOpen = true)" />
+                        <AccountMenu LmsHeader="true" AvatarId="@AvatarId" AvatarSettings="@CanSetAvatar"
+                                     LmsPanels="@ProfilePanels" ActiveLmsPanel="@EffectiveMode"
+                                     AvatarLabel="@(EffectiveMode == "teacher" ? "تصویر پروفایل استاد" : "تصویر پروفایل دانشجو")"
+                                     RoleLabel="@(EffectiveMode == "entry" ? null : LmsLayoutRoutes.Label(EffectiveMode))"
+                                     OpenAvatar="@(() => _avatarOpen = true)" Dark="@_dark" ToggleAppearance="ToggleTheme" Violet="@_violet" TogglePalette="ChangePalette" />
                     </div>
                 </header>
                 <aside class="ra-lms-sidebar">
@@ -66,20 +57,19 @@
                 <main class="ra-lms-main">
                     <UiFlashNotice />
                     @if (_error is not null) { <MudAlert Severity="Severity.Warning" Variant="Variant.Text">@_error</MudAlert> }
+                    <div class="ra-lms-heading"><SectionOutlet SectionId="@OverviewSection" /></div>
                     <CascadingValue Name="LmsMode" Value="@EffectiveMode">
                         <CascadingValue Name="LmsBrandingSaved" Value="@BrandingSaved" IsFixed="true">
-                            <CascadingValue Name="LmsStudentAvatarChanged" Value="@StudentAvatarChanged" IsFixed="true">
-                                @ChildContent
-                            </CascadingValue>
+                            @ChildContent
                         </CascadingValue>
                     </CascadingValue>
                 </main>
             </div>
         </div>
-        @if (EffectiveMode == "teacher" && _home is { } teacher && teacher.Permissions.Contains(LmsPermissions.OwnAvatar))
+        @if (CanSetAvatar && _home is { } profile)
         {
-            <LmsDialog @bind-Visible="_avatarOpen" Title="تصویر پروفایل استاد" Lead="فایل فقط از مسیر خصوصی و مجاز در دسترس است.">
-                <LmsUpload TargetId="@teacher.UserId" Purpose="MediaPurpose.InstructorAvatar" Uploaded="AvatarChanged" />
+            <LmsDialog @bind-Visible="_avatarOpen" Title="تصویر پروفایل" Lead="فایل فقط از مسیر خصوصی و مجاز در دسترس است.">
+                <LmsUpload TargetId="@profile.UserId" Purpose="@AvatarPurpose" Uploaded="AvatarChanged" />
             </LmsDialog>
         }
     </div>
@@ -105,19 +95,18 @@
         _ => null
     };
     private EventCallback<UniversityBranding> BrandingSaved => EventCallback.Factory.Create<UniversityBranding>(this, ApplyBranding);
-    private EventCallback<FileRow> StudentAvatarChanged => EventCallback.Factory.Create<FileRow>(this, ApplyStudentAvatar);
+    private IReadOnlyList<string> ProfilePanels => _home is { } home ? LmsLayoutRoutes.Available(home) : Array.Empty<string>();
+    private bool CanSetAvatar => (EffectiveMode is "student" or "teacher") && _home?.Permissions.Contains(LmsPermissions.OwnAvatar) == true;
+    private MediaPurpose AvatarPurpose => EffectiveMode == "teacher" ? MediaPurpose.InstructorAvatar : MediaPurpose.StudentAvatar;
     private void ApplyBranding(UniversityBranding branding)
     {
         _branding = branding;
         _logoUrl = branding.LogoPng is { Length: > 0 } logo ? "data:image/png;base64," + Convert.ToBase64String(logo) : null;
     }
-    private void ApplyStudentAvatar(FileRow row)
-    {
-        if (EffectiveMode == "student" && _home is not null) _home = _home with { StudentAvatar = row.Id };
-    }
     private Task AvatarChanged(FileRow row)
     {
-        if (_home is not null) _home = _home with { TeacherAvatar = row.Id };
+        if (_home is { } home)
+            _home = EffectiveMode == "teacher" ? home with { TeacherAvatar = row.Id } : home with { StudentAvatar = row.Id };
         return Task.CompletedTask;
     }
     private string? _error;
@@ -140,6 +129,8 @@
                         new("قلمروهای آموزشی", "/lms/admin/grants", Icons.Material.Filled.Security, LmsPermissions.Grant, true),
                         new("کلاس‌های آنلاین", "/lms/admin/online", Icons.Material.Filled.List, LmsPermissions.Assign),
                         new("تنظیمات کلاس آنلاین", "/lms/admin/settings/online", Icons.Material.Filled.Settings, Platform: true),
+                        new("اتصال هوش مصنوعی", "/lms/admin/settings/ai", Icons.Material.Filled.Settings, Platform: true),
+                        new("چت آزمایشی هوش مصنوعی", "/lms/admin/ai-chat", Icons.Material.Filled.Chat, Platform: true),
                         new("تنظیمات بارگذاری", "/lms/admin/settings/uploads", Icons.Material.Filled.Settings, Platform: true),
                         new("عملیات سامانه", "/lms/admin/operations", Icons.Material.Filled.Settings, LmsPermissions.Logs, true),
                         new("نقش‌ها و مجوزها", "/lms/admin/roles", Icons.Material.Filled.ManageAccounts, LmsPermissions.Grant, true)],
@@ -184,16 +175,16 @@
         }
         catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
     }
+    private async Task ChangePalette()
+    {
+        _violet = !_violet;
+        try { await JS.InvokeVoidAsync("raUi.setLmsViolet", _violet); }
+        catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
+    }
     private async Task ToggleTheme()
     {
         _dark = !_dark;
         try { await JS.InvokeVoidAsync("raUi.setDark", _dark); }
-        catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
-    }
-    private async Task TogglePalette()
-    {
-        _violet = !_violet;
-        try { await JS.InvokeVoidAsync("raUi.setLmsViolet", _violet); }
         catch (Exception ex) when (ex is JSDisconnectedException || ex is JSException) { }
     }
 }

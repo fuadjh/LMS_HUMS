@@ -1,0 +1,104 @@
+@page "/lms/admin/settings/ai"
+@attribute [Authorize]
+@inherits UiPageBase
+
+<PageTitle>تنظیمات اتصال هوش مصنوعی</PageTitle>
+<div class="lms ai-admin" dir="rtl">
+    <header class="lms-head"><h1>اتصال به AvalAI</h1><p>تنظیمات محرمانه و آزمون ارتباط · فقط مدیر کل سامانه</p></header>
+    <AppError Error="@Error" NeedsLogin="@NeedsLogin" />
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    @if (_settings is { } s)
+    {
+        <section class="lms-card ai-settings-card" aria-label="تنظیمات اتصال">
+            <div class="ra-lms-section-head">
+                <h2>پیکربندی سرویس</h2>
+                <span class="ai-state">@(s.Enabled ? "اتصال آزمایشی فعال" : "غیرفعال") · @(s.HasApiKey ? "کلید ثبت شده" : "بدون کلید")</span>
+            </div>
+            <div class="ai-settings-grid">
+                <label class="ai-wide">آدرس پایهٔ سرویس<input type="url" value="@s.BaseUrl" dir="ltr" readonly aria-describedby="ai-base-help" /></label>
+                <p class="lms-muted ai-wide" id="ai-base-help">مقصد به آدرس رسمی AvalAI محدود است؛ امکان واردکردن مقصد دلخواه یا دنبال‌کردن تغییر مسیر وجود ندارد.</p>
+                <label class="ai-wide">شناسهٔ دقیق مدل متنی<input dir="ltr" maxlength="160" placeholder="شناسهٔ مدل از داشبورد AvalAI" disabled="@Busy" @bind="_model" @bind:event="oninput" /></label>
+                <label class="ai-wide">کلید API جدید<input type="password" dir="ltr" maxlength="1024" autocomplete="new-password" spellcheck="false" disabled="@Busy" @bind="_key" @bind:event="oninput" /></label>
+                <small class="lms-muted ai-wide">فقط خود کلید را بدون Bearer وارد کنید. خالی یعنی حفظ کلید قبلی؛ کلید ذخیره‌شده دوباره نمایش داده نمی‌شود.</small>
+                <label class="lms-inline ai-wide"><input type="checkbox" disabled="@Busy" @bind="_removeKey" /> حذف کلید ذخیره‌شده (برای حذف، هر دو قابلیت را غیرفعال کنید)</label>
+                <label>سقف توکن خروجی<input type="number" min="64" max="4096" disabled="@Busy" @bind="_tokens" /></label>
+                <label>پارامتر سقف خروجی<select dir="ltr" disabled="@Busy" @bind="_tokenField"><option value="max_completion_tokens">max_completion_tokens</option><option value="max_tokens">max_tokens</option></select></label>
+                <label>مهلت پاسخ (ثانیه)<input type="number" min="10" max="60" disabled="@Busy" @bind="_timeout" /></label>
+                <label class="ai-wide">پیام سیستمی (اختیاری)<textarea rows="3" maxlength="2000" disabled="@Busy" @bind="_system" @bind:event="oninput"></textarea></label>
+                <label class="lms-inline ai-wide"><input type="checkbox" disabled="@Busy" @bind="_enabled" /> فعال‌کردن اتصال آزمایشی مدیر</label>
+                <label class="lms-inline ai-wide"><input type="checkbox" disabled="@Busy" @bind="_teacherSuggestions" /> فعال‌کردن پیشنهاد هوش مصنوعی برای مدرس مسئول</label>
+                <small class="lms-muted ai-wide">پیشنهاد مدرس از مدل، کلید و سقف توکن همین تنظیمات استفاده می‌کند. مدل باید با خروجی JSON Schema سازگار باشد. پیام سیستمی چت مدیر به سرویس پیشنهاد مدرس منتقل نمی‌شود.</small>
+            </div>
+            <p class="lms-muted">مدل باید از چت متنی پشتیبانی کند؛ برخی مدل‌ها فقط یکی از دو پارامتر سقف خروجی را می‌پذیرند. پارامتر دما و ابزارها ارسال نمی‌شوند. ذخیره‌سازی، آزمون اتصال انجام نمی‌دهد و هزینه‌ای از AvalAI درخواست نمی‌کند.</p>
+            <div class="lms-row">
+                <MudButton Disabled="@Unavailable" Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">ذخیرهٔ تنظیمات</MudButton>
+                <MudButton Disabled="@Busy" OnClick="Load">بازخوانی تنظیمات</MudButton>
+                <MudButton Href="/lms/admin/ai-chat">رفتن به چت آزمایشی</MudButton>
+            </div>
+            <p class="lms-muted">آخرین ذخیره: @LmsPage.DateText(s.UpdatedUtc)</p>
+        </section>
+        <section class="lms-card ai-test-card" aria-label="آزمون اتصال">
+            <h2>آزمون تنظیمات ذخیره‌شده</h2>
+            <p>آزمون، پیام کوتاه «فقط واژهٔ متصل را بنویس» را همراه پیام سیستمی ذخیره‌شده می‌فرستد. اعتبار حساب ممکن است مصرف شود؛ نتیجهٔ آن در گفتگوهای آموزشی استفاده نمی‌شود.</p>
+            <label class="lms-inline"><input type="checkbox" disabled="@Busy" @bind="_accept" /> ارسال متن آزمون و پیام سیستمی به سرویس بیرونی و احتمال مصرف اعتبار را می‌پذیرم.</label>
+            @if (Dirty) { <p class="lms-muted">تغییر ذخیره‌نشده دارید؛ ابتدا ذخیره کنید یا بازخوانی بزنید.</p> }
+            <MudButton Disabled="@(Unavailable || !_accept || !s.Enabled || !s.HasApiKey || Dirty)" Variant="Variant.Outlined" OnClick="Test">آزمون اتصال</MudButton>
+            @if (_test is { } result)
+            {
+                <div class="ai-test-result" role="status"><strong>پاسخ دریافت شد</strong><p class="ai-text">@result.Text</p><small>مدل: <bdi>@result.Model</bdi> · زمان: @LmsPage.Fa(result.ElapsedMilliseconds) میلی‌ثانیه · توکن: @LmsPage.Fa(result.TotalTokens?.ToString() ?? "نامشخص")</small></div>
+            }
+        </section>
+    }
+    else if (!Busy) { <MudButton Disabled="@Unavailable" OnClick="Load">دریافت تنظیمات</MudButton> }
+</div>
+
+@code {
+    private const string Root = "api/lms/admin/ai";
+    private AiAdminSettings? _settings;
+    private AiAdminChatReply? _test;
+    private string _key = "", _model = "", _system = "", _tokenField = "max_completion_tokens";
+    private bool _enabled, _teacherSuggestions, _removeKey, _accept;
+    private int _tokens = 512, _timeout = 45;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool Dirty => _settings is { } s && (_key.Length != 0 || _removeKey || s.Enabled != _enabled || s.TeacherSuggestionsEnabled != _teacherSuggestions || s.Model != _model.Trim() ||
+        s.SystemPrompt != _system.Trim() || s.TokenLimitField != _tokenField || s.MaxOutputTokens != _tokens || s.TimeoutSeconds != _timeout);
+    protected override Task OnInitializedAsync() => Load();
+    private Task Load() => Run(async () =>
+    {
+        var settings = await Api.GetAsync<AiAdminSettings>($"{Root}/settings", cancellationToken: _lifetime.Token);
+        if (!IsDisposed) Apply(settings);
+    });
+    private void Apply(AiAdminSettings s)
+    {
+        _settings = s; _enabled = s.Enabled; _teacherSuggestions = s.TeacherSuggestionsEnabled; _model = s.Model; _system = s.SystemPrompt; _tokens = s.MaxOutputTokens;
+        _tokenField = s.TokenLimitField; _timeout = s.TimeoutSeconds; _removeKey = false; _key = ""; _test = null;
+    }
+    private Task Save() => Run(async () =>
+    {
+        var input = new AiAdminSettingsEdit
+        {
+            Enabled = _enabled, TeacherSuggestionsEnabled = _teacherSuggestions, Model = _model, SystemPrompt = _system, MaxOutputTokens = _tokens,
+            TokenLimitField = _tokenField, TimeoutSeconds = _timeout, ApiKey = _key,
+            RemoveApiKey = _removeKey, ExpectedRevision = _settings?.Revision
+        };
+        _key = ""; _test = null;
+        try
+        {
+            var result = await Api.PostAsync<AiAdminSettings>($"{Root}/settings", input, _lifetime.Token);
+            if (!IsDisposed) Apply(result);
+        }
+        finally { input.ApiKey = null; }
+    }, "تنظیمات ذخیره شد؛ برای بررسی واقعی، آزمون اتصال را اجرا کنید.", writing: true);
+    private Task Test() => Run(async () =>
+    {
+        if (!_accept || Dirty || _settings is not { Enabled: true, HasApiKey: true }) return;
+        _test = null;
+        var result = await Api.PostAsync<AiAdminChatReply>($"{Root}/chat",
+            new AiAdminChatInput([new("user", "فقط واژهٔ متصل را بنویس.")], true), _lifetime.Token);
+        if (!IsDisposed) _test = result;
+    });
+    public override void Dispose()
+    {
+        base.Dispose(); _key = ""; _lifetime.Cancel(); _lifetime.Dispose();
+    }
+}

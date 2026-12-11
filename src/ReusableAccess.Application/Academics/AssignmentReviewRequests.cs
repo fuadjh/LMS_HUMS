@@ -7,7 +7,7 @@ namespace ReusableAccess.Application.Academics;
 public interface IOfferingAssignmentReview
 {
     Task<LmsTableSlice<AssignmentReviewRow>> ListAsync(Guid offeringId, bool pending, string? search, LmsTablePage page, CancellationToken ct);
-    Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, CancellationToken ct);
+    Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, string? search, CancellationToken ct);
     Task<AssignmentReviewDetail> DetailAsync(Guid offeringId, Guid submissionId, CancellationToken ct);
     Task<Guid> GradeAsync(Guid offeringId, Guid submissionId, AssignmentReviewGradeInput input, CancellationToken ct);
 }

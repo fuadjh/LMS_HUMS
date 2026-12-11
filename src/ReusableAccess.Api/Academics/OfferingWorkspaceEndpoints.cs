@@ -25,11 +25,15 @@ internal static class OfferingWorkspaceEndpoints
             Send(s, new ExtendOfferingAssignmentCommand(id, assessment, body), ct)).WithName("lms.assignment.extend");
         r.MapGet("/teaching/assignment-queue", (ISender s, CancellationToken ct) =>
             Send(s, new GetAssignmentQueueQuery(), ct)).WithName("lms.assignment.queue");
-        r.MapGet("/offerings/{id:guid}/student-evaluation", (Guid id, int? page, ISender s, HttpContext c, CancellationToken ct) =>
+        r.MapGet("/offerings/{id:guid}/student-evaluation", (Guid id, int? page, string? search, ISender s, HttpContext c, CancellationToken ct) =>
         {
             c.Response.Headers.CacheControl = "private, no-store";
-            return Send(s, new GetStudentEvaluationQuery(id, new(page ?? 1, LmsTablePage.DefaultSize)), ct);
+            return Send(s, new GetStudentEvaluationQuery(id, new(page ?? 1, LmsTablePage.DefaultSize), search), ct);
         }).WithName("lms.student.evaluation");
+        r.MapGet("/offerings/{id:guid}/student-evaluation.xlsx",
+            (Guid id, string? search, decimal? content, decimal? assignment, decimal? quiz, ISender s, HttpContext c, CancellationToken ct) =>
+                StudentEvaluationWorkbook.Download(id, search, new(content, assignment, quiz), s, c, ct))
+            .WithName("lms.student.evaluation.export").RequireRateLimiting("lms-sensitive");
         var review = r.MapGroup("/offerings/{id:guid}/assignment-review");
         review.AddEndpointFilter(async (context, next) =>
         {
@@ -51,8 +55,11 @@ internal static class OfferingWorkspaceEndpoints
         r.MapPost("/assignment-templates", (AssignmentTemplateInput body, ISender s, CancellationToken ct) =>
             Send(s, new SaveAssignmentTemplateCommand(body), ct))
             .WithMetadata(new RequestSizeLimitAttribute(160_000)).WithName("lms.assignment.template.save");
-        r.MapGet("/offerings/{id:guid}/discussion", (Guid id, string view, int? page, ISender s, CancellationToken ct) =>
-            Send(s, new GetOfferingDiscussionQuery(id, view, page ?? 1), ct)).WithName("lms.course-discussion.read");
+        r.MapGet("/offerings/{id:guid}/discussion", (Guid id, string view, int? page, ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetOfferingDiscussionQuery(id, view, page ?? 1), ct);
+        }).WithName("lms.course-discussion.read");
         r.MapPost("/offerings/{id:guid}/discussion", (Guid id, string view, CourseDiscussionPost body, ISender s, CancellationToken ct) =>
             Send(s, new PostOfferingDiscussionCommand(id, view, body), ct))
             .WithMetadata(new RequestSizeLimitAttribute(16_000)).WithName("lms.course-discussion.post");

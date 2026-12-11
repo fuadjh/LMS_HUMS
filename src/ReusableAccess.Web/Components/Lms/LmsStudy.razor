@@ -2,11 +2,15 @@
 @page "/lms/offer/{Id:guid}/{View}/learn/{LessonId:guid}/{MaterialKey:guid}"
 @attribute [Authorize]
 <PageTitle>مطالعهٔ درس</PageTitle>
-<LearningStudent OfferingId="@Id" View="@View" LessonId="@LessonId" MaterialKey="@MaterialKey" Draft="@(Draft == true && View == "preview")" />
+<LearningStudent OfferingId="@Id" View="@View" LessonId="@LessonId" MaterialKey="@MaterialKey" StartAt="@StartAt" EndAt="@EndAt" VideoVersion="@Version" ReturnTab="@Back" Draft="@(Draft == true && View == "preview")" />
 @code {
     [Parameter] public Guid Id { get; set; }
     [Parameter] public string View { get; set; } = "student";
     [Parameter] public Guid LessonId { get; set; }
     [Parameter] public Guid? MaterialKey { get; set; }
+    [SupplyParameterFromQuery(Name = "start")] public int? StartAt { get; set; }
+    [SupplyParameterFromQuery(Name = "end")] public int? EndAt { get; set; }
+    [SupplyParameterFromQuery(Name = "version")] public Guid? Version { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Back { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public bool? Draft { get; set; }
 }

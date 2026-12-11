@@ -139,7 +139,7 @@ public static class LmsEndpoints
             var file = await files.DownloadAsync(id, ct);
             // Assignment files are downloads even for media types shown inline in the curriculum.
             var inline = !file.ForceAttachment && (file.ContentType is "image/png" or "image/jpeg" or "image/webp" or "image/gif" or
-                "video/mp4" or "video/webm" or "audio/mpeg" or "audio/wav" or "audio/ogg");
+                "application/pdf" or "video/mp4" or "video/webm" or "audio/mpeg" or "audio/wav" or "audio/ogg");
             return Results.File(file.Body, file.ContentType, inline ? null : file.Name,
                 lastModified: file.CreatedUtc, enableRangeProcessing: true);
         }).WithName("lms.file.read");
@@ -155,13 +155,20 @@ public static class LmsEndpoints
         learning.MapGet("/teacher", (Guid id, ISender s, CancellationToken ct) => Send(s, new GetLearningTeacherQuery(id), ct)).WithName("lms.learning.teacher");
         learning.MapGet("/curriculum", (Guid id, string view, ISender s, CancellationToken ct) => Send(s, new GetLearningCurriculumQuery(id, view), ct)).WithName("lms.learning.curriculum");
         learning.MapGet("/lessons/{lesson:guid}", (Guid id, Guid lesson, string view, ISender s, CancellationToken ct) => Send(s, new GetLearningLessonQuery(id, view, lesson), ct)).WithName("lms.learning.lesson");
-        learning.MapGet("/lessons/{lesson:guid}/materials/{key:guid}", (Guid id, Guid lesson, Guid key, string view, ISender s, CancellationToken ct) => Send(s, new GetLearningMaterialQuery(id, view, lesson, key), ct)).WithName("lms.learning.material");
-        learning.MapPost("/draft", (Guid id, LearningEdit edit, ISender s, CancellationToken ct) => Send(s, new SaveLearningCommand(id, edit), ct)).WithName("lms.learning.draft");
+        learning.MapGet("/lessons/{lesson:guid}/materials/{key:guid}", (Guid id, Guid lesson, Guid key, string view, ISender s, HttpContext c, CancellationToken ct) =>
+        {
+            c.Response.Headers.CacheControl = "private, no-store";
+            return Send(s, new GetLearningMaterialQuery(id, view, lesson, key), ct);
+        }).WithName("lms.learning.material");
+        learning.MapPost("/draft", (Guid id, LearningEdit edit, ISender s, CancellationToken ct) => Send(s, new SaveLearningCommand(id, edit), ct)).WithMetadata(new RequestSizeLimitAttribute(1_500_000)).WithName("lms.learning.draft");
         learning.MapPost("/publish", (Guid id, LearningPublish edit, ISender s, CancellationToken ct) => Send(s, new PublishLearningCommand(id, edit), ct)).WithName("lms.learning.publish");
         learning.MapPost("/lessons/{lesson:guid}/completion", (Guid id, Guid lesson, LearningCompletion edit, ISender s, CancellationToken ct) =>
             Send(s, new CompleteLearningLessonCommand(id, lesson, edit.Completed), ct)).WithName("lms.learning.completion");
         r.MapLmsStudio();
         r.MapOnlineClasses();
+        r.MapAiAdmin();
+        learning.MapTeacherAi();
+        learning.MapVideoReminders();
         r.MapCourseSyllabi();
         r.MapOfferingWorkspace();
         return app;

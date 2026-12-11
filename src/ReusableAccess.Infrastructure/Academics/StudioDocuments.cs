@@ -73,7 +73,7 @@ internal static class StudioDocuments
 
     internal static Guid[] MediaIds(StudioContent content) => content.Chapters.SelectMany(c => c.Lessons)
         .SelectMany(l => l.MediaIds.Concat(l.CoverId is { } cover ? new[] { cover } : Array.Empty<Guid>())
-            .Concat((l.Materials ?? []).SelectMany(m => new[] { m.MediaId, m.CoverId }).OfType<Guid>())).Distinct().ToArray();
+            .Concat((l.Materials ?? []).SelectMany(m => new[] { m.MediaId, m.CoverId, m.InlineImageId }).OfType<Guid>())).Distinct().ToArray();
 
     internal static StudioContent Validate(StudioContent? content)
     {
@@ -110,8 +110,23 @@ internal static class StudioDocuments
                 {
                     if (m.MediaId == Guid.Empty || m.CoverId == Guid.Empty || (m.Kind == LearningKind.Text) == m.MediaId.HasValue)
                         throw LmsError.Invalid("فایل اصلی برای نوع محتوا معتبر نیست.");
+                    if (m.Kind != LearningKind.Video && (m.SubtitleFa != null || m.SubtitleEn != null) ||
+                        m.InlineImageId is not null && (m.Kind != LearningKind.Text || m.InlineImageId == Guid.Empty))
+                        throw LmsError.Invalid("پیوست متن یا زیرنویس با نوع منبع سازگار نیست.");
+                    try
+                    {
+                        if (m.SubtitleFa is { } fa) _ = StudySubtitles.Parse(fa);
+                        if (m.SubtitleEn is { } en) _ = StudySubtitles.Parse(en);
+                        if (m.Kind == LearningKind.Text && m.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true)
+                        {
+                            var blocks = StudyText.Read(m.Body);
+                            if (!StudyText.Valid(blocks) || blocks.Any(b => b.Kind == "image") != m.InlineImageId.HasValue)
+                                throw LmsError.Invalid("ساختار متن قالب معتبر نیست.");
+                        }
+                    }
+                    catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { throw LmsError.Invalid("ساختار متن یا زیرنویس قالب معتبر نیست."); }
                     return m with { Title = LmsError.Text(m.Title, 180), Description = LmsError.Text(m.Description, 450, true),
-                        Body = m.Kind == LearningKind.Text ? LmsError.Text(m.Body, 32000) : null, Alt = LmsError.Text(m.Alt, 250, true) };
+                        Body = m.Kind == LearningKind.Text ? LmsError.Text(m.Body, m.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true ? 86_000 : 32000) : null, Alt = LmsError.Text(m.Alt, 250, true) };
                 }).ToArray();
                 if (body == "" && l.MediaIds.Length == 0 && materials.Length == 0) throw LmsError.Invalid("درسک باید متن یا پیوست آموزشی داشته باشد.");
                 return l with { Title = LmsError.Text(l.Title, 180), Summary = LmsError.Text(l.Summary, 320), Body = body, Materials = materials };

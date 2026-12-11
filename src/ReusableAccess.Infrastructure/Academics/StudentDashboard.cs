@@ -60,7 +60,7 @@ internal sealed class StudentDashboard(LmsData data, LmsAccess access, IConfigur
     {
         var actor = access.ActorId;
         var rooms = ReadableDiscussionOfferings(studyId, now);
-        return data.Read<CourseDiscussionMessage>().Where(m => m.SenderId != actor && rooms.Contains(m.OfferingId)).Select(m => m.Id);
+        return data.Read<CourseDiscussionMessage>().Where(m => m.SenderId != actor && (m.PrivateStudentId == null || m.PrivateStudentId == actor) && rooms.Contains(m.OfferingId)).Select(m => m.Id);
     }
 
     private UniversityBranding Brand(UniversityDashboardSettings? row) =>
@@ -144,15 +144,41 @@ internal sealed class StudentDashboard(LmsData data, LmsAccess access, IConfigur
                       (c.VisibleFromUtc == null || c.VisibleFromUtc <= now) && (c.VisibleUntilUtc == null || now < c.VisibleUntilUtc) &&
                       l.Active && !l.NeedsAvailabilityReview && (l.VisibleFromUtc == null || l.VisibleFromUtc <= now) &&
                       (l.VisibleUntilUtc == null || now < l.VisibleUntilUtc)
-                select new { c.OfferingId, Key = l.StableLessonId ?? l.Id }).ToArrayAsync(ct);
+                select new
+                {
+                    c.OfferingId, Key = l.StableLessonId ?? l.Id,
+                    Materials = data.Read<LearningMaterial>().Count(m => m.LessonId == l.Id && !m.Removed) +
+                        (from link in data.Read<LessonFile>() join media in data.Read<Media>() on link.MediaId equals media.Id
+                         where link.LessonId == l.Id select link.Id).Count() + (l.Body == "" ? 0 : 1)
+                }).ToArrayAsync(ct);
             var done = (await data.Read<LessonProgress>().Where(p => enrollments.Contains(p.EnrollmentId) && p.ClearedUtc == null)
                 .Select(p => new { p.EnrollmentId, p.LessonId }).ToArrayAsync(ct)).Select(p => (p.EnrollmentId, p.LessonId)).ToHashSet();
             var grouped = visible.ToLookup(l => l.OfferingId);
+            // Count readable, configured tasks (not hidden windows or unpublished drafts).
+            var assessmentsOnPage = await (from a in data.Read<Assessment>()
+                join o in data.Read<Offering>() on a.OfferingId equals o.Id
+                join term in Current(now) on o.TermId equals term.Id
+                where ids.Contains(o.Id) && a.Active && a.PublishedUtc != null &&
+                      a.DueUtc != null && a.CutoffUtc != null && a.DueUtc >= term.StartsUtc && a.DueUtc <= term.EndsUtc &&
+                      a.CutoffUtc >= a.DueUtc && a.CutoffUtc <= term.EndsUtc &&
+                      (a.OpensUtc == null || a.OpensUtc >= term.StartsUtc && a.OpensUtc < a.DueUtc && a.OpensUtc <= now) &&
+                      (a.VisibleUntilUtc == null || now < a.VisibleUntilUtc)
+                group a by new { a.OfferingId, Quiz = a.QuizSpec != null } into g
+                select new { g.Key, Total = g.Count() }).ToDictionaryAsync(g => (g.Key.OfferingId, g.Key.Quiz), g => g.Total, ct);
+            var onlineOnPage = await data.Read<OnlineClass>().Where(x => ids.Contains(x.OfferingId) && !x.Cancelled)
+                .GroupBy(x => x.OfferingId).Select(g => new { OfferingId = g.Key, Total = g.Count() })
+                .ToDictionaryAsync(g => g.OfferingId, g => g.Total, ct);
             foreach (var x in pageRows)
             {
                 var lessons = grouped[x.Id];
                 cards.Add(new(x.Id, x.Title, x.GroupCode, $"{LmsError.Season(x.Season)} {x.Year}", x.TitleCardColor,
-                    lessons.Count(l => done.Contains((x.EnrollmentId, l.Key))), lessons.Count()));
+                    lessons.Count(l => done.Contains((x.EnrollmentId, l.Key))), lessons.Count())
+                {
+                    Materials = lessons.Sum(l => l.Materials),
+                    Assignments = assessmentsOnPage.GetValueOrDefault((x.Id, false)),
+                    Quizzes = assessmentsOnPage.GetValueOrDefault((x.Id, true)),
+                    OnlineClasses = onlineOnPage.GetValueOrDefault(x.Id)
+                });
             }
         }
 
