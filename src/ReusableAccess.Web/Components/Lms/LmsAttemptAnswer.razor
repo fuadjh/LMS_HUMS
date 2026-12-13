@@ -1,7 +1,7 @@
 <div class="ra-attempt-answer">
     <section class="ra-attempt-box" aria-label="متن پاسخ">
         <h4>متن پاسخ</h4>
-        <p class="lms-plain">@(string.IsNullOrWhiteSpace(Attempt.Text) ? "پاسخ متنی ثبت نشده است." : Attempt.Text)</p>
+        <RichBodyView Body="@(string.IsNullOrWhiteSpace(Attempt.Text) ? "پاسخ متنی ثبت نشده است." : Attempt.Text)" />
     </section>
     <div class="ra-attempt-media">
         <section class="ra-attempt-box" aria-label="پیوست‌های پاسخ">

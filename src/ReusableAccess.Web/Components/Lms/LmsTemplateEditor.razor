@@ -78,7 +78,11 @@
                             <label>روز شروع درسک<input type="number" min="0" max="730" @bind="lesson.StartDay" disabled="@Busy" /></label>
                             <label>تا پایان روز (اختیاری)<input type="number" min="0" max="730" @bind="lesson.EndDay" disabled="@Busy" /></label>
                         </div>
-                        <label>متن درسک<textarea @bind="lesson.Body" maxlength="32000" disabled="@Busy"></textarea></label>
+                        <button type="button" class="course-btn quiet" disabled="@Busy" @onclick="() => SelectRich(lesson)">@(ReferenceEquals(_richLesson, lesson) ? "ثبت متن در فرم و بستن" : "ویرایش متن درسک")</button>
+                        @if (ReferenceEquals(_richLesson, lesson))
+                        { <LmsRichEditor @key="lesson.Key" @ref="_richEditor" Label="متن درسک" Value="@lesson.Body" Disabled="@Busy" CanImage="@_canUpload" Changed="MarkDirty" /> }
+                        else if (!string.IsNullOrWhiteSpace(lesson.Body))
+                        { <details><summary>پیش‌نمایش متن درسک</summary><RichBodyView Body="@lesson.Body" /></details> }
                         <div class="lms-row">
                             <MudButton OnClick="() => Move(chapter.Lessons, lesson, -1)" Disabled="@(Busy || chapter.Lessons.IndexOf(lesson) == 0)">درسک به بالا</MudButton>
                             <MudButton OnClick="() => Move(chapter.Lessons, lesson, 1)" Disabled="@(Busy || chapter.Lessons.IndexOf(lesson) == chapter.Lessons.Count - 1)">درسک به پایین</MudButton>
@@ -190,6 +194,7 @@
         var data = await Get<StudioTemplateDetails>(Root + (version is { } key ? $"?versionId={key:D}" : ""));
         _detail = data;
         _model = new(data);
+        _richLesson = null; _richEditor = null;
         await LoadVersions();
     }
     private async Task LoadVersions() => _versions = await Get<StudioVersionList>($"{Root}/versions?page={_versionPage}");
@@ -201,6 +206,7 @@
         await Run(async () =>
         {
             if (_model is not { } model || _detail is not { } detail) return;
+            if (_richLesson is { } lesson && _richEditor is not null) lesson.Body = await _richEditor.ReadAsync();
             var saved = await Post<StudioVersionSaved>($"{Root}/versions", new StudioSaveVersion(detail.Template.Revision, model.Title, model.Description, model.Content(), updateCurrent));
             _dirty = false;
             await Load(saved.VersionId);
@@ -209,6 +215,14 @@
         if (navigate) Navigation.NavigateTo($"/lms/templates/{TemplateId:D}", replace: true);
     }
 
+    private LmsRichEditor? _richEditor;
+    private StudioLessonForm? _richLesson;
+    private Task SelectRich(StudioLessonForm lesson) => Run(async () =>
+    {
+        if (_richLesson is { } active && _richEditor is not null) active.Body = await _richEditor.ReadAsync();
+        _richLesson = ReferenceEquals(_richLesson, lesson) ? null : lesson;
+        _richEditor = null;
+    });
     private void MarkDirty() => _dirty = true;
     private void AddChapter() { _model?.Chapters.Add(StudioChapterForm.Fresh()); MarkDirty(); }
     private void RemoveChapter(StudioChapterForm c)
@@ -220,6 +234,7 @@
     private void RemoveLesson()
     {
         if (_deleteChapter is not { } c || _deleteLesson is not { } l) return;
+        if (ReferenceEquals(_richLesson, l)) { _richLesson = null; _richEditor = null; }
         c.Lessons.Remove(l);
         _remove = false;
         MarkDirty();

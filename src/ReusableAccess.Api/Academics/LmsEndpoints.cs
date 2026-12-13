@@ -90,7 +90,7 @@ public static class LmsEndpoints
 
         r.MapGet("/assessments/{id:guid}/work", (Guid id, string view, ISender s, CancellationToken ct) => Send(s, new GetAssessmentWorkQuery(id, view), ct)).WithName("lms.grading.work");
         r.MapPost("/assessments/{id:guid}/work", (Guid id, AttemptInput input, ISender s, CancellationToken ct) => Send(s, new SubmitAssessmentCommand(id, input), ct))
-            .WithMetadata(new RequestSizeLimitAttribute(250_000)).WithName("lms.assessment.submit");
+            .WithMetadata(new RequestSizeLimitAttribute(500_000)).WithName("lms.assessment.submit");
         r.MapPost("/submissions/{id:guid}/grade", (Guid id, GradeEdit input, ISender s, CancellationToken ct) => Send(s, new SaveAssessmentGradeCommand(id, input), ct)).WithName("lms.grading.assessment");
         r.MapGet("/enrollments/{id:guid}/grade", (Guid id, ISender s, CancellationToken ct) => Send(s, new GetFinalGradesQuery(id), ct)).WithName("lms.grading.final-history");
         r.MapPost("/enrollments/{id:guid}/grade", (Guid id, GradeEdit input, ISender s, CancellationToken ct) => Send(s, new SaveFinalGradeCommand(id, input), ct)).WithName("lms.grading.final");

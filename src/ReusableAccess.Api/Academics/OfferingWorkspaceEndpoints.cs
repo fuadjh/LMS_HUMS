@@ -54,7 +54,7 @@ internal static class OfferingWorkspaceEndpoints
             Send(s, new GetAssignmentTemplatesQuery(search, page ?? 1), ct)).WithName("lms.assignment.template.read");
         r.MapPost("/assignment-templates", (AssignmentTemplateInput body, ISender s, CancellationToken ct) =>
             Send(s, new SaveAssignmentTemplateCommand(body), ct))
-            .WithMetadata(new RequestSizeLimitAttribute(160_000)).WithName("lms.assignment.template.save");
+            .WithMetadata(new RequestSizeLimitAttribute(450_000)).WithName("lms.assignment.template.save");
         r.MapGet("/offerings/{id:guid}/discussion", (Guid id, string view, int? page, ISender s, HttpContext c, CancellationToken ct) =>
         {
             c.Response.Headers.CacheControl = "private, no-store";

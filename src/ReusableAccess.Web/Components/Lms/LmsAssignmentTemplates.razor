@@ -65,7 +65,7 @@
         <div class="lms lms-teacher">
             <label>نام الگو<InputText @bind-Value="form.Title" maxlength="180" placeholder="تمرین هفتهٔ اول" /></label>
             <p class="lms-muted">فقط نام الگو را وارد کنید؛ نیم‌سال بر اساس تاریخ روزِ تهران به‌طور خودکار افزوده می‌شود.</p>
-            <label>صورت تکلیف<InputTextArea @bind-Value="form.Prompt" maxlength="16000" /></label>
+            <LmsRichEditor @key="form" @ref="_promptEditor" Label="صورت تکلیف" Value="@form.Prompt" Disabled="@Busy" CanImage="@_canRichImages" />
             <label>معیار تصحیح<InputTextArea @bind-Value="form.Rubric" maxlength="8000" /></label>
             <div class="lms-grid">
                 <label>سقف پایه<InputNumber @bind-Value="form.MaxScore" min="0.01" max="1000" step="0.01" /></label>
@@ -83,13 +83,15 @@
     {
         public Guid? Previous { get; init; }
         [Required(ErrorMessage = "نام الگو لازم است.")] public string Title { get; set; } = "";
-        [Required(ErrorMessage = "صورت تکلیف لازم است.")] public string Prompt { get; set; } = "";
+        public string Prompt { get; set; } = "";
         public string? Rubric { get; set; }
         public int MaxAttempts { get; set; } = 1;
         public decimal MaxScore { get; set; } = 20;
     }
 
     private AssignmentTemplateForm _form = new();
+    private LmsRichEditor? _promptEditor;
+    private bool _canRichImages;
     private AssignmentTemplateRow[] _rows = [];
     private AssignmentTemplateSource? _source;
     private string _search = "", _currentSearch = "";
@@ -99,7 +101,12 @@
     private bool SourceRequested => SourceOffering is not null || SourceAssignment is not null;
     private bool CanOpenEditor => _authorized && (!SourceRequested || _source is not null);
 
-    protected override Task OnInitializedAsync() => Search();
+    protected override Task OnInitializedAsync() => Run(async () =>
+    {
+        _canRichImages = (await Get<LmsHome>("me")).Permissions.Contains(LmsPermissions.LessonUpload);
+        _currentSearch = _search;
+        await Load(1);
+    }, inlineErrors: true);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -161,6 +168,7 @@
     }
     private Task Save(AssignmentTemplateForm form) => Run(async () =>
     {
+        if (_promptEditor is not null) form.Prompt = await _promptEditor.ReadAsync();
         var revised = form.Previous.HasValue;
         _ = await Post<Guid>("assignment-templates", new AssignmentTemplateInput(form.Previous, form.Title, form.Prompt,
             form.Rubric, form.MaxAttempts, form.MaxScore));

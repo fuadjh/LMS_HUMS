@@ -204,16 +204,7 @@
                 {
                     @if (_form.MediaKind == LearningKind.Text)
                     {
-                        <StudyTextEditor @key="_form" @bind-Value="_form.Body" Disabled="@FormBusy" CanImage="@(_workspace?.CanUpload == true)" ImageId="@_form.ExistingImage" />
-                        @if (HasImageBlock)
-                        {
-                            @if (_workspace?.CanUpload == true)
-                            {
-                                <LmsUpload Purpose="MediaPurpose.CurriculumFile" AcceptOverride=".png,.jpg,.jpeg,.webp,.gif" TargetId="@Offering.Id"
-                                           Disabled="@Busy" Uploaded="ImageStored" TransferChanged="MainTransfer" />
-                            }
-                            <p>@(_form.Image is { } image ? $"تصویر آماده: {image.Name}" : _form.ExistingImage.HasValue ? "تصویر قبلی حفظ می‌شود." : "برای این بلوک تصویر بارگذاری کنید.")</p>
-                        }
+                        <LmsRichEditor @key="_form" @ref="_richContent" Label="متن آموزشی" Value="@_form.Body" Disabled="@FormBusy" CanImage="@(_workspace?.CanUpload == true)" ImageId="@_form.ExistingImage" />
                     }
                     else if (_workspace?.CanUpload == true && _form.MediaKind != LearningKind.LegacyFile)
                     {
@@ -304,7 +295,6 @@
         public string? SubtitleFa { get; set; }
         public string? SubtitleEn { get; set; }
         public Guid? ExistingImage { get; init; }
-        public FileRow? Image { get; set; }
         public bool RemoveCover { get; set; }
     }
     private bool _mainTransfer, _coverTransfer, _subtitleLoading;
@@ -314,14 +304,13 @@
     private string Extensions => _form.MediaKind switch {
         LearningKind.Video => ".mp4,.webm", LearningKind.Pdf => ".pdf", LearningKind.Audio => ".mp3,.wav,.ogg", LearningKind.Image => ".png,.jpg,.jpeg,.webp,.gif", _ => ""
     };
-    private bool HasImageBlock => StudyText.Read(_form.Body).Any(x => x.Kind == "image");
-    private Task ImageStored(FileRow f) { _form.Image = f; return Task.CompletedTask; }
+    private LmsRichEditor? _richContent;
     private Task SubtitleLoading(bool active) { _subtitleLoading = active; return Task.CompletedTask; }
     private Task MainStored(FileRow f) { _form.File = f; return Task.CompletedTask; }
     private Task CoverStored(FileRow f) { _form.Cover = f; _form.RemoveCover = false; return Task.CompletedTask; }
     private void ResetMainFile()
     {
-        _form.File = _form.Image = null;
+        _form.File = null;
         _form.SubtitleFa = _form.SubtitleEn = _form.Body = null;
     }
     private void CoverCleared() { if (_form.RemoveCover) _form.Cover = null; }
@@ -378,6 +367,11 @@
  {
      if (_workspace is not { CanEdit: true } current || !_editor) return;
      var f = _form;
+     if (f.Kind == LearningEditKind.Material && f.MediaKind == LearningKind.Text && _richContent is not null)
+         f.Body = await _richContent.ReadAsync();
+     var keepImage = f.Kind == LearningEditKind.Material && f.MediaKind == LearningKind.Text && f.ExistingImage.HasValue &&
+         (RichDocument.IsRich(f.Body) ? f.Body!.Contains("src=\"" + RichDocument.LegacyImage + "\"", StringComparison.Ordinal) :
+            StudyText.Read(f.Body).Any(x => x.Kind == "image"));
 
      _ = await Post<LearningSaved>($"{Root}/draft", new LearningEdit(
          current.Revision, f.Kind, f.ChapterId, f.LessonId, f.MaterialKey,
@@ -385,7 +379,7 @@
          f.Cover is not null ? LearningCoverAction.Replace
              : f.RemoveCover ? LearningCoverAction.Remove : LearningCoverAction.Keep,
          f.Cover?.Id, AvailabilityDate(f.Opens), AvailabilityDate(f.Closes, true),
-         f.SubtitleFa, f.SubtitleEn, HasImageBlock ? f.Image?.Id : null, f.ExistingImage.HasValue && !HasImageBlock));
+         f.SubtitleFa, f.SubtitleEn, null, f.ExistingImage.HasValue && !keepImage));
 
      _editor = false;
      Snack.Add("پیش‌نویس ذخیره شد.", Severity.Success);

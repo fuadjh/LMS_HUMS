@@ -97,7 +97,7 @@ internal static class StudioDocuments
                 Position(l.Position, lessonPositions);
                 Window(l.StartDay, l.EndDay);
                 ParentWindow(c, l.StartDay, l.EndDay);
-                var body = LmsError.Text(l.Body, 32000, true);
+                var body = RichBody.Text(l.Body, 32000, true);
                 if (l.MediaIds is not { Length: <= 16 } || l.MediaIds.Any(m => m == Guid.Empty) || l.MediaIds.Distinct().Count() != l.MediaIds.Length ||
                     (l.CoverId is { } cover && (cover == Guid.Empty || l.MediaIds.Contains(cover))))
                     throw LmsError.Invalid("شناسهٔ فایل/کاور معتبر نیست یا بیش از ۱۶ پیوست وارد شده است.");
@@ -126,7 +126,8 @@ internal static class StudioDocuments
                     }
                     catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { throw LmsError.Invalid("ساختار متن یا زیرنویس قالب معتبر نیست."); }
                     return m with { Title = LmsError.Text(m.Title, 180), Description = LmsError.Text(m.Description, 450, true),
-                        Body = m.Kind == LearningKind.Text ? LmsError.Text(m.Body, m.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true ? 86_000 : 32000) : null, Alt = LmsError.Text(m.Alt, 250, true) };
+                        Body = m.Kind != LearningKind.Text ? null : RichDocument.IsRich(m.Body) ? RichBody.Text(m.Body, 32000, legacyAllowed: true, expectLegacy: m.InlineImageId.HasValue) :
+                        LmsError.Text(m.Body, m.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true ? 86_000 : 32000), Alt = LmsError.Text(m.Alt, 250, true) };
                 }).ToArray();
                 if (body == "" && l.MediaIds.Length == 0 && materials.Length == 0) throw LmsError.Invalid("درسک باید متن یا پیوست آموزشی داشته باشد.");
                 return l with { Title = LmsError.Text(l.Title, 180), Summary = LmsError.Text(l.Summary, 320), Body = body, Materials = materials };

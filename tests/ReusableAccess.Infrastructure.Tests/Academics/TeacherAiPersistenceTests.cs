@@ -13,6 +13,7 @@ using ReusableAccess.Application.Errors;
 using ReusableAccess.Contracts;
 using ReusableAccess.Domain.Academics;
 using ReusableAccess.Infrastructure;
+using ReusableAccess.Infrastructure.Academics;
 using ReusableAccess.Infrastructure.Persistence;
 
 namespace ReusableAccess.Infrastructure.Tests.Academics;

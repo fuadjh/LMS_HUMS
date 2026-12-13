@@ -238,18 +238,9 @@
 .course-dialog.teacher-ai-review legend{padding-inline:6px;font-weight:700}
 .course-dialog.teacher-ai-review .outline-tools{display:flex;gap:6px;flex-wrap:wrap}
 
-/* Study workspace: the chapter rail is on the leading (right) edge in Persian. */
-.course-dialog.study-modal.mud-dialog{width:min(1150px,calc(100vw - 22px));max-width:1150px;max-height:94dvh}
+/* Study content and instructor editor. */
 .course-dialog.study-wide-editor.mud-dialog{width:min(910px,calc(100vw - 22px));max-width:910px;max-height:94dvh}
-.study-modal-grid{display:grid;grid-template-columns:minmax(154px,220px) minmax(0,1fr);align-items:start;gap:clamp(10px,2vw,22px)}
-.study-modal-side{padding:10px;border:1px solid var(--mud-palette-lines-default,#ded5ee);border-radius:14px;background:var(--mud-palette-surface,#fff);max-height:65dvh;overflow:auto}
-.study-modal-side>summary,.study-note-box>summary{font-weight:700;cursor:pointer}
-.study-lesson-link{display:grid;grid-template-columns:55px minmax(0,1fr);gap:8px;align-items:center;padding:6px;text-decoration:none;color:inherit;border-radius:8px;margin-block:4px}
-.study-lesson-link img{display:block;width:55px;aspect-ratio:16/9;object-fit:cover;border-radius:5px}
-.study-lesson-link[aria-current=page],.study-content-tabs [aria-current=page]{outline:2px solid #8064bc;background:var(--mud-palette-action-default-hover,#eee5fd)}
-.study-modal-main{display:grid;gap:10px;min-width:0}
-.study-modal-main>.study-rich-content{min-width:0}
-.study-modal-main img{max-width:100%;height:auto}
+.study-note-box>summary{font-weight:700;cursor:pointer}
 .study-content-tabs,.study-track-tools{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
 .study-pdf{width:100%;height:clamp(360px,60dvh,860px);border:1px solid var(--mud-palette-lines-default,#ded5ee);border-radius:10px;background:white}
 .study-video-shell video{display:block;width:100%;max-height:58dvh;border-radius:12px;background:#11101a;color:white}
@@ -265,16 +256,14 @@
 .study-block legend{padding-inline:5px;font-weight:700}
 .study-note-box textarea,.study-editor textarea{width:100%}
 .study-editor,.study-reminders{display:grid;gap:10px}
-.course-dialog .study-rich-content .study-text{font-size:16px;color:inherit;line-height:1.9;margin-block:7px}
-.course-dialog .study-rich-content .size-14{font-size:14px}.course-dialog .study-rich-content .size-19{font-size:19px}.course-dialog .study-rich-content .size-23{font-size:23px}
-.course-dialog .study-rich-content .color-blue{color:var(--mud-palette-info,#2164b1)}.course-dialog .study-rich-content .color-red{color:var(--mud-palette-error,#ac2542)}.course-dialog .study-rich-content .color-green{color:var(--mud-palette-success,#197646)}
+:is(.course-dialog,.study-page) .study-rich-content .study-text{font-size:16px;color:inherit;line-height:1.9;margin-block:7px}
+:is(.course-dialog,.study-page) .study-rich-content .size-14{font-size:14px}:is(.course-dialog,.study-page) .study-rich-content .size-19{font-size:19px}:is(.course-dialog,.study-page) .study-rich-content .size-23{font-size:23px}
+:is(.course-dialog,.study-page) .study-rich-content .color-blue{color:var(--mud-palette-info,#2164b1)}:is(.course-dialog,.study-page) .study-rich-content .color-red{color:var(--mud-palette-error,#ac2542)}:is(.course-dialog,.study-page) .study-rich-content .color-green{color:var(--mud-palette-success,#197646)}
 .study-rich-content .align-left{text-align:left}.study-rich-content .align-right{text-align:right}.study-rich-content .align-center{text-align:center}
 .study-rich-image{text-align:center;margin:8px auto;max-width:100%}.study-rich-image img{max-width:100%;max-height:64dvh;object-fit:contain}.study-rich-image figcaption{font-size:.9em}
 .study-math,.study-caption-sample{overflow:auto;padding:7px;background:var(--mud-palette-action-default-hover,#f6f1fe);border-radius:8px}
 .study-clip-link,.study-privacy{display:block;margin-top:5px}.study-privacy{color:var(--mud-palette-primary,#6d449b);font-weight:700}
 @media (max-width:680px){
- .study-modal-grid{grid-template-columns:minmax(0,1fr)}.study-modal-side{max-height:160px}.study-lesson-link{grid-template-columns:50px minmax(0,1fr)}
- .course-dialog.study-modal .mud-dialog-title,.course-dialog.study-modal .mud-dialog-content,.course-dialog.study-modal .mud-dialog-actions{padding-inline:12px}
  .study-pdf{height:55dvh}.study-transcript{max-height:180px}
 }
 .study-formula{display:inline-block;white-space:nowrap;unicode-bidi:isolate;direction:ltr;font:1.05em Cambria Math,Georgia,serif;padding-inline:.15em}
@@ -286,54 +275,27 @@
 .study-math-mtext{white-space:pre}
 .study-note-box .study-track-tools input[dir=ltr]{width:110px;font-variant-numeric:tabular-nums}
 
-/* master16-compact-lesson-rail */
-.study-modal .study-modal-side .study-lesson-link {
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 6px;
-    padding: 4px 5px;
-    min-height: 28px;
-    font-size: 12px;
-    line-height: 1.45;
+/* Full-page lesson reader and navigation. */
+.learning-scope .study-page{max-inline-size:1120px;margin-inline:auto;gap:14px}
+.learning-scope .study-page-heading,.learning-scope .study-page-content{display:grid;gap:12px;min-inline-size:0}
+.learning-scope .study-page-heading h1{font-size:clamp(1.25rem,3vw,1.8rem);margin:0}
+.study-page-chapter{font-size:.86rem;font-weight:700;color:var(--ct-muted)}
+.study-page-return,.study-page-completion{display:flex;flex-wrap:wrap;gap:8px}
+.study-page-content img{max-inline-size:100%;height:auto}
+.study-page-content .study-content-tabs{border-bottom:1px solid var(--ct-line);padding-bottom:12px}
+.learning-scope .study-page-content .study-content-tabs a[aria-current=page]{background:var(--ct-soft);border-color:#8064bc;color:var(--ct-dark)}
+.study-page-content .study-note-box textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--ct-line);padding:6px;border-radius:8px}
+.study-page-content :is(input:not([type=checkbox]),select){font:inherit;color:inherit;background:var(--mud-palette-surface,#fff);border:1px solid var(--ct-line);border-radius:7px;padding:4px 6px}
+.study-page-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding-block:8px;border-top:1px solid var(--ct-line)}
+.study-page-nav-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.study-page-step{display:flex;align-items:center;gap:7px;min-inline-size:0;min-block-size:52px;padding:8px 10px;border:1px solid var(--ct-line);border-radius:12px;text-decoration:none;color:var(--ct-ink);background:var(--mud-palette-surface,#fff)}
+a.study-page-step:hover{border-color:#8064bc;background:var(--ct-soft)}
+.study-page-step.is-unavailable{color:var(--ct-muted);background:transparent;border-style:dashed}
+.study-page-step-arrow{font-size:1.25rem;line-height:1;flex:none;unicode-bidi:isolate}
+.study-page-step-copy{min-inline-size:0;display:grid;gap:2px;line-height:1.45}
+.study-page-step-copy strong{font-size:.85rem}
+.study-page-step-copy small{font-size:.72rem;color:var(--ct-muted);overflow-wrap:anywhere}
+@media (max-width:650px){
+    .study-page-nav{gap:8px}
+    .study-page-nav-group{grid-template-columns:minmax(0,1fr)}
 }
-.study-modal .study-modal-side .study-lesson-link > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-.study-modal .study-modal-side .study-lesson-link .lesson-thumb {
-    display: block;
-    position: relative;
-    width: 28px;
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    border-radius: 4px;
-    background: var(--mud-palette-background-gray, #ece5f7);
-}
-.study-modal .study-modal-side .study-lesson-link .lesson-thumb > img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    aspect-ratio: auto;
-    border-radius: 0;
-    object-fit: cover;
-    object-position: center;
-}
-.study-modal .study-modal-side .study-lesson-link .thumb-mark {
-    position: absolute;
-    inset-inline-end: 1px;
-    inset-block-end: 1px;
-    display: grid;
-    place-items: center;
-    width: 10px;
-    height: 10px;
-    padding: 0;
-    border-radius: 2px;
-    color: white;
-    background: #282240d9;
-}
-.study-modal .study-modal-side .study-lesson-link .thumb-mark .learning-icon {
-    display: block;
-    width: 7px;
-    height: 7px;
-    filter: brightness(0) invert(1);
-}
-/* end master16-compact-lesson-rail */

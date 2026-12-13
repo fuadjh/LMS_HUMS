@@ -50,7 +50,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         var a = i.Assessment;
         var enrollment = await access.ActiveEnrollment(a.OfferingId, ct);
         var attempts = Attempts(a.Id, enrollment.Id);
-        var body = LmsError.Text(input.Text, 32000, true);
+        var body = a.QuizSpec is null ? RichBody.Text(input.Text, 32000, true) : LmsError.Text(input.Text, 32000, true);
         if (input.FileIds is { Length: > UploadLimits.AttachmentMaxFiles } || input.Answers is { Length: > 30 } || input.RequestId == Guid.Empty)
             throw LmsError.Invalid("شناسهٔ درخواست یا تعداد فایل‌ها یا گزینه‌ها معتبر نیست.");
         var ids = (input.FileIds ?? []).Distinct().OrderBy(x => x).ToArray();
@@ -83,6 +83,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         else if (body.Length == 0 && hashIds.Length == 0 || input.Answers is not null)
             throw LmsError.Invalid("متن پاسخ یا دست‌کم یک فایل لازم است.");
         var actor = access.ActorId;
+        if (RichBody.IntroducesImages(body)) await access.AsStudent(LmsPermissions.SubmissionUpload, ct);
         if (ids.Length != 0)
         {
             await access.AsStudent(LmsPermissions.SubmissionUpload, ct);

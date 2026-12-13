@@ -39,7 +39,10 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
         {
             ScoreAndAttempts(input.MaxScore, input.MaxAttempts);
             a.Title = LmsError.Text(input.Title, 180);
-            a.Prompt = LmsError.Text(input.Prompt, 16000);
+            var prompt = input.Quiz is null ? RichBody.Text(input.Prompt, 16000) : LmsError.Text(input.Prompt, 16000);
+            if (input.Quiz is not null && RichDocument.IsRich(prompt)) throw LmsError.Invalid("صورت آزمون باید متن ساده باشد.");
+            if (RichBody.IntroducesImages(prompt, a.Prompt)) await access.AsTeaching(info, LmsPermissions.LessonUpload, ct);
+            a.Prompt = prompt;
             a.Rubric = LmsError.Text(input.Rubric, 8000, true);
             a.MaxScore = input.MaxScore;
             a.MaxAttempts = input.MaxAttempts;
@@ -160,8 +163,10 @@ internal sealed class AssignmentCommands(LmsData data, LmsAccess access, LmsOffe
             family = previous.FamilyId;
             number = checked(previous.Number + 1);
         }
+        var prompt = RichBody.Text(input.Prompt, 16000);
+        if (RichBody.IntroducesImages(prompt)) await access.AsTeacher(LmsPermissions.LessonUpload, ct);
         data.Db.Add(new AssignmentTemplateVersion { Id = id, FamilyId = family, OwnerId = access.ActorId, Number = number,
-            Title = title, Prompt = LmsError.Text(input.Prompt, 16000),
+            Title = title, Prompt = prompt,
             Rubric = LmsError.Text(input.Rubric, 8000, true), MaxAttempts = input.MaxAttempts, MaxScore = input.MaxScore, CreatedUtc = data.Now });
         return await data.Finish(tx, id, id, ct);
     }

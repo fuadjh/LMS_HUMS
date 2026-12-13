@@ -57,7 +57,7 @@
         <section class="ra-assignment-prompt" aria-label="صورت ارزیابی">
             <h3>@(Quizzes ? "صورت و دستور آزمون" : "صورت تکلیف")</h3>
             @if (!assignment.CanRead) { <p class="lms-muted">صورت ارزیابی در حال حاضر در دسترس نیست؛ سابقهٔ مجاز از موعد مستقل است.</p> }
-            @if (assignment.Prompt is not null) { <p class="lms-plain">@assignment.Prompt</p> }
+            @if (assignment.Prompt is not null) { <RichBodyView Body="@assignment.Prompt" /> }
             @if (assignment.CanRead && assignment.PromptFiles.Length > 0)
             {
                 <h3 class="mt-3">پیوست‌های صورت تکلیف</h3>
@@ -113,7 +113,7 @@
                 }
                 else
                 {
-                    <label>متن پاسخ<textarea @bind="_answer" @bind:event="oninput" @bind:after="FreshRequest" maxlength="32000" disabled="@(Busy || _confirm)"></textarea></label>
+                    <LmsRichEditor @key="(assignment.Id, _voiceReset, 1)" @ref="_answerEditor" Label="متن پاسخ" Value="@_answer" Disabled="@(Busy || _confirm)" CanImage="@(assignment.UploadQuota is not null)" />
                     @if (assignment.UploadQuota is not null)
                     {
                         <LmsVoiceRecorder @key="(assignment.Id, _voiceReset)" @ref="_studentRecorder" TargetId="@assignment.Id"
@@ -129,7 +129,7 @@
                                                   TransferChanged="active => AnswerTransfer(assignment.Id, active)" />
                     }
                 }
-                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _answerTransfer || _studentVoiceTransfer || _confirm)" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _readAnswer || _answerTransfer || _studentVoiceTransfer || _confirm)" OnClick="AskSubmit">ثبت تلاش تازه</MudButton>
             </section>
         }
         @if (assignment.CanReadWork)
@@ -165,14 +165,17 @@
     else
     {
         <label>عنوان<input @bind="_title" maxlength="180" /></label>
-        <label>صورت سؤال یا تکلیف<textarea @bind="_prompt" maxlength="16000"></textarea></label>
+        @if (_isQuiz)
+        { <label>صورت سؤال یا تکلیف<textarea @bind="_prompt" maxlength="16000"></textarea></label> }
+        else
+        { <LmsRichEditor @ref="_promptEditor" Label="صورت تکلیف" Value="@_prompt" Disabled="@Busy" CanImage="@CanEmbedPromptImage" /> }
         <label>معیار تصحیح<textarea @bind="_rubric" maxlength="8000"></textarea></label>
         <div class="lms-grid">
             <label>سقف پایه<input type="number" step="0.01" min="0.01" max="1000" @bind="_maxScore" /></label>
             <label>تعداد تلاش<input type="number" min="1" max="20" @bind="_maxAttempts" /></label>
         </div>
         @if (_editId is not null)
-        { <label class="lms-inline"><input type="checkbox" @bind="_isQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label> }
+        { <label class="lms-inline"><input type="checkbox" @bind:get="_isQuiz" @bind:set="ChangeQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label> }
         @if (_isQuiz)
         {
             @foreach (var question in _questions)
@@ -273,6 +276,10 @@
     private string Root => $"offerings/{OfferingId:D}/assignments";
     private AssignmentPanel? _panel;
     private AssessmentRow? _detail;
+    private LmsRichEditor? _promptEditor, _answerEditor;
+    private bool _readAnswer;
+    private bool CanEmbedPromptImage => _allowRichImages;
+    private bool _allowRichImages;
     private AttemptRow[] _work = [];
     private AttemptRow? _picked;
     private AssignmentTemplateRow[] _templateRows = [];
@@ -316,6 +323,7 @@
 
     protected override Task OnInitializedAsync() => Run(async () =>
     {
+        if (View == "teacher" && !Quizzes) _allowRichImages = (await Get<LmsHome>("me")).Permissions.Contains(LmsPermissions.LessonUpload);
         await Load();
         if (InitialAssignmentId is { } id) await LoadDetail(id, true);
     });
@@ -379,11 +387,24 @@
         _templateRows = await Get<AssignmentTemplateRow[]>($"assignment-templates?page={page}");
         _templatePage = page; _chosenTemplate = null;
     }
+    private Task ChangeQuiz(bool selected) => Run(async () =>
+    {
+        if (selected && !_isQuiz && _promptEditor is not null)
+        {
+            var body = await _promptEditor.ReadAsync();
+            if (RichDocument.IsRich(body))
+                throw new ArgumentException("برای تبدیل تکلیف قالب‌دار به آزمون، یک پیش‌نویس آزمون جدا ایجاد کنید.");
+            _prompt = body;
+        }
+        _isQuiz = selected;
+    });
     private Task SaveEditor() => _promptTransfer ? Task.CompletedTask : Run(async () =>
     {
         if (_fromTemplate && !_chosenTemplate.HasValue) throw new ArgumentException("نسخهٔ الگو را انتخاب کنید.");
         if (_isQuiz && _promptFiles.Length != 0) throw new ArgumentException("پیش از تبدیل تکلیف به آزمون، پیوست‌ها را جدا کنید.");
         if (_isQuiz && _questions.Count == 0) throw new ArgumentException("برای آزمون دست‌کم یک سؤال ثبت کنید.");
+        if (!_fromTemplate && !_isQuiz && _promptEditor is not null) _prompt = await _promptEditor.ReadAsync();
+        if (_isQuiz && RichDocument.IsRich(_prompt)) throw new ArgumentException("برای تبدیل به آزمون ابتدا صورت را به متن ساده تغییر دهید.");
         var quiz = _isQuiz ? _questions.Select(q => new QuizQuestionRow(q.Prompt, q.Choices, q.Correct)).ToArray() : null;
         var due = AvailabilityDate(_due, true) ?? throw new ArgumentException("پایان مهلت اصلی را وارد کنید.");
         var id = await Post<Guid>(Root, new AssessmentEdit(_editId, _revision, _title, _prompt, _rubric,
@@ -436,10 +457,27 @@
     private void TeacherVoiceChanged(Guid? value) => _teacherVoice = value;
     private async Task AskSubmit()
     {
-        if (_answerTransfer || _studentVoiceTransfer || _detail is not { CanSubmit: true } a) return;
+        if (_readAnswer || Busy || _confirm || _answerTransfer || _studentVoiceTransfer || _detail is not { CanSubmit: true } a) return;
+        _readAnswer = true;
+        try { await PrepareSubmit(a); }
+        finally { _readAnswer = false; }
+    }
+    private async Task PrepareSubmit(AssessmentRow a)
+    {
+        var generation = _voiceReset;
         if (_studentRecorder is not null && await _studentRecorder.HasLocalAsync())
         { ShowInlineError("ابتدا ویس محلی را پیوست یا حذف کنید."); return; }
         ClearError();
+        if (!a.Summary.IsQuiz && _answerEditor is not null)
+        {
+            try
+            {
+                var text = await _answerEditor.ReadAsync();
+                if (!string.Equals(text, _answer, StringComparison.Ordinal)) { _answer = text; FreshRequest(); }
+            }
+            catch (ArgumentException e) { ShowInlineError(e.Message); return; }
+        }
+        if (_detail?.Id != a.Id || _voiceReset != generation || _answerTransfer || _studentVoiceTransfer) return;
         var input = new AttemptInput(a.Summary.IsQuiz ? null : _answer,
             _files.Select(f => f.Id).ToArray(), a.Summary.IsQuiz ? _answers.ToArray() : null, _requestId)
             { VoiceId = a.Summary.IsQuiz ? null : _studentVoice };

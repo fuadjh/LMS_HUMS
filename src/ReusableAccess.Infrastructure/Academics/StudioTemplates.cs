@@ -154,6 +154,9 @@ internal sealed class StudioTemplates(LmsData data, LmsAccess access, StudioFlag
         await using var tx = await data.Transaction(ct);
         var template = await Own(templateId, true, ct);
         RequireRevision(template.Revision, input.ExpectedRevision);
+        if (content.Chapters.SelectMany(c => c.Lessons).Any(l => RichBody.IntroducesImages(l.Body) ||
+            (l.Materials ?? []).Any(r => RichBody.IntroducesImages(r.Body))))
+            await access.AsTeacher(LmsPermissions.LessonUpload, ct);
         await VerifyMedia(template, content, ct);
         template.Title = StudioDocuments.StampTitle(input.Title, data.Now);
         template.Description = LmsError.Text(input.Description, 180, true);

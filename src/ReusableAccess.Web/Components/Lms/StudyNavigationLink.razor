@@ -1,0 +1,21 @@
+@if (Target is { } target && Url is not null)
+{
+    <a class="study-page-step" href="@Url">
+        <span aria-hidden="true" class="study-page-step-arrow">@Arrow</span>
+        <span class="study-page-step-copy"><strong>@Label</strong><small>@target.Title</small></span>
+    </a>
+}
+else
+{
+    <span class="study-page-step is-unavailable" aria-disabled="true">
+        <span aria-hidden="true" class="study-page-step-arrow">@Arrow</span>
+        <span class="study-page-step-copy"><strong>@Label</strong><small>وجود ندارد</small></span>
+    </span>
+}
+
+@code {
+    [Parameter] public StudyNavigation.Target? Target { get; set; }
+    [Parameter] public string? Url { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Arrow { get; set; } = "";
+}

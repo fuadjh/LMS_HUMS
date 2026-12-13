@@ -261,7 +261,13 @@ internal sealed class LearningCommands(LmsData data, LmsAccess access, LmsOfferi
                 if (LearningKinds.FromExtension(image.Extension) != LearningKind.Image) throw LmsError.Invalid("فایل تصویر معتبر نیست.");
                 m.InlineImageId = img;
             }
-            if (input.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true)
+            if (RichDocument.IsRich(input.Body))
+            {
+                var rich = RichBody.Text(input.Body, 12000, legacyAllowed: true, expectLegacy: m.InlineImageId.HasValue);
+                if (RichBody.IntroducesImages(rich, m.Body)) await access.AsTeaching(info, LmsPermissions.LessonUpload, ct);
+                m.Body = rich;
+            }
+            else if (input.Body?.StartsWith(StudyText.Prefix, StringComparison.Ordinal) == true)
             {
                 var body = LmsError.Text(input.Body, 86_000);
                 StudyTextBlock[] blocks;

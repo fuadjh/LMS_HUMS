@@ -1,0 +1,66 @@
+@using System.Xml.Linq
+@using Microsoft.AspNetCore.Components.Rendering
+@if (RichDocument.IsRich(Body))
+{
+    if (_document is null) { <p class="lms-muted" role="status">متن قالب‌دار قابل نمایش نیست.</p> }
+    else { <div class="ck-content ra-rich-document" dir="rtl">@Nodes(_document)</div> }
+}
+else if (StudyTextLegacy)
+{
+    <StudyTextView Body="@Body" ImageId="@ImageId" />
+}
+else
+{
+    <p class="lms-plain" dir="rtl">@Body</p>
+}
+@code {
+    [Parameter] public string? Body { get; set; }
+    [Parameter] public Guid? ImageId { get; set; }
+    [Parameter] public bool StudyTextLegacy { get; set; }
+    private XElement? _document;
+    private static readonly System.Text.RegularExpressions.Regex Formula = new(@"\\\(([^\r\n]{1,300}?)\\\)");
+    protected override void OnParametersSet()
+    {
+        _document = null;
+        if (!RichDocument.IsRich(Body)) return;
+        try { _document = RichDocument.Read(Body!, 32000, ImageId.HasValue, out _, out _); }
+        catch (Exception e) when (e is System.Xml.XmlException or FormatException or ArgumentException) { }
+    }
+    private RenderFragment Nodes(XElement root) => b => AddChildren(b, root);
+    private void AddChildren(RenderTreeBuilder b, XElement root)
+    {
+        foreach (var node in root.Nodes())
+        {
+            b.OpenRegion(7); Add(b, node); b.CloseRegion();
+        }
+    }
+    private void Add(RenderTreeBuilder b, XNode node)
+    {
+        if (node is XText text)
+        {
+            var start = 0;
+            foreach (System.Text.RegularExpressions.Match m in Formula.Matches(text.Value))
+            {
+                b.AddContent(0, text.Value[start..m.Index]);
+                b.OpenComponent<StudyMath>(1);
+                b.AddAttribute(2, nameof(StudyMath.Source), m.Groups[1].Value);
+                b.CloseComponent();
+                start = m.Index + m.Length;
+            }
+            b.AddContent(3, text.Value[start..]);
+            return;
+        }
+        if (node is not XElement e) return;
+        b.OpenElement(4, e.Name.LocalName);
+        foreach (var a in e.Attributes())
+        {
+            if (a.Name == "src" && a.Value == RichDocument.LegacyImage)
+            {
+                if (ImageId is { } id) b.AddAttribute(5, "src", LearningUi.File(id));
+            }
+            else b.AddAttribute(6, a.Name.LocalName, a.Value);
+        }
+        AddChildren(b, e);
+        b.CloseElement();
+    }
+}

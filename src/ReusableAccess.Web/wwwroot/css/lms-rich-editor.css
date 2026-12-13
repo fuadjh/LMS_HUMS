@@ -1,0 +1,17 @@
+@font-face{font-family:"Noto Naskh Arabic";src:url("../fonts/rich/NotoNaskhArabic-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"Noto Naskh Arabic";src:url("../fonts/rich/NotoNaskhArabic-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:"Noto Sans Arabic";src:url("../fonts/rich/NotoSansArabic-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"Noto Sans Arabic";src:url("../fonts/rich/NotoSansArabic-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:"Noto Kufi Arabic";src:url("../fonts/rich/NotoKufiArabic-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"Noto Kufi Arabic";src:url("../fonts/rich/NotoKufiArabic-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:"Amiri";src:url("../fonts/rich/Amiri-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"Amiri";src:url("../fonts/rich/Amiri-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+.ra-rich-editor{margin-block:.75rem;min-width:0;width:100%}.ra-rich-editor .ck{--ck-font-face:"Vazirmatn Learning",Vazirmatn,Tahoma,sans-serif}.ra-rich-editor .ck-editor__editable_root{min-height:13rem;max-height:50vh;overflow:auto;color:#182333;background:white}.ra-rich-editor .ck-toolbar__items{flex-wrap:wrap}.ra-rich-status{color:#6a3a16}.ra-rich-document{overflow-wrap:anywhere}.ra-rich-document img{max-width:100%;height:auto}.ra-rich-document figure.table{display:block;max-width:100%;overflow-x:auto}.ra-rich-document :is(p,li,td,th){white-space:pre-wrap}.ck.ck-balloon-panel{--ck-z-panel:2500}
+
+.ra-rich-document,.ra-rich-editor .ck-content{--ck-content-font-family:Vazirmatn,Tahoma,sans-serif;font-family:Vazirmatn,Tahoma,sans-serif}
+.ra-rich-editor .ra-rich-status:empty{display:none}
+
+/* Stored image widths are percentages of the available text width. */
+.ra-rich-document figure.image[style]{box-sizing:border-box;display:block;max-width:100%}
+.ra-rich-document figure.image[style]>img{width:100%;height:auto}
+.ra-rich-document img[style]{max-width:100%;height:auto}

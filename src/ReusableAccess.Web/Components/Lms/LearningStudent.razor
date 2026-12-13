@@ -1,101 +1,118 @@
 @inherits LmsPage
 @inject IJSRuntime JS
-@inject NavigationManager Navigation
 @implements IDisposable
 
 <section class="learning-scope" aria-label="فضای یادگیری دوره" aria-busy="@(_loading ? "true" : "false")">
     <LearningHeader Offering="@(Offering ?? _offering)" Id="@OfferingId" View="@View" Title="@Title" Summary="@_course?.Summary" Draft="@Draft"
                     Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" StudentActionsInHero="@ResumeChanged.HasDelegate" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
         <Toolbar>
-            @if (First is { } item)
+            @if (LessonId is null && First is { } item)
             { <a class="course-btn mint" href="@LessonUrl(item.Id)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
-            else if (View == "student" && _course?.VisibleLessons > 0)
+            else if (LessonId is null && View == "student" && _course?.VisibleLessons > 0)
             { <span class="course-btn mint"><LearningIcon Name="check" Size="15" />همه درس‌ها تکمیل شده‌اند</span> }
         </Toolbar>
     </LearningHeader>
     @if (_loadError is not null)
     {
         <section class="course-card study-intro" role="alert"><h2 tabindex="-1" @ref="_heading">@_loadError</h2>
-            <a class="course-btn quiet small publish-next" href="@ReturnUrl"><LearningIcon Name="back" Size="15" /> بازگشت</a>
+            <nav class="study-page-return" aria-label="مسیر بازگشت">
+                <a class="course-btn quiet small" href="@CourseUrl"><LearningIcon Name="back" Size="15" /> بازگشت به فهرست محتوا</a>
+                @if (ReturnLabel is { } origin)
+                { <a class="course-btn quiet small" href="@ReturnUrl">@origin</a> }
+            </nav>
         </section>
     }
     else if (_loading && _course is null && _lesson is null && _material is null)
     { <p class="empty-course" role="status">در حال دریافت محتوای دوره…</p> }
     else if (LessonId.HasValue && _lesson is { } lesson)
     {
-        <section class="course-card study-intro">
-            <a class="course-btn quiet small" href="@ReturnUrl">بازگشت</a>
-            <p>@lesson.ChapterTitle · @lesson.Lesson.Title</p>
-        </section>
-        <AppModal Visible="true" VisibleChanged="CloseStudy" Title="@lesson.ChapterTitle" Width="MaxWidth.Large" CssClass="course-dialog study-modal" AllowEscape="true">
-            <ChildContent>
-                <div class="study-modal-grid" dir="rtl">
-                    <details class="study-modal-side" open>
-                        <summary>درسک‌های فصل</summary>
-                        @foreach (var l in ChapterLessons)
+        var navigation = StudyNavigation.For(_course?.Chapters, lesson.Lesson.Id);
+        <article class="study-page course-stack" aria-label="مطالعهٔ درسک">
+            <header class="course-card study-intro study-page-heading">
+                <nav class="study-page-return" aria-label="مسیر بازگشت">
+                    <a class="course-btn quiet small" href="@CourseUrl"><LearningIcon Name="back" Size="15" /> بازگشت به فهرست محتوا</a>
+                    @if (ReturnLabel is { } origin)
+                    { <a class="course-btn quiet small" href="@ReturnUrl">@origin</a> }
+                </nav>
+                <span class="study-page-chapter">@lesson.ChapterTitle</span>
+                <h1 tabindex="-1" @ref="_heading">@lesson.Lesson.Title</h1>
+                @if (!string.IsNullOrWhiteSpace(lesson.Lesson.Summary)) { <p>@lesson.Lesson.Summary</p> }
+            </header>
+            <section class="course-card study-page-content" aria-label="محتوای درسک" aria-busy="@(_loading ? "true" : "false")">
+                @if (lesson.Materials.Length > 1)
+                {
+                    <nav class="study-content-tabs" aria-label="انتخاب محتوای همین درسک">
+                        @foreach (var material in lesson.Materials)
                         {
-                            <a class="study-lesson-link" href="@ModalUrl(l.Id)" aria-current="@(l.Id == lesson.Lesson.Id ? "page" : null)">
-                                <LearningThumbnailView Thumbnail="@l.Thumbnail" /><span>@l.Title</span>
+                            <a @key="material.Key" class="course-btn quiet small" href="@StudyUrl(lesson.Lesson.Id, material.Key)"
+                               aria-current="@(material.Key == SelectedMaterialKey ? "page" : null)">
+                                <LearningIcon Name="@LearningUi.Icon(material.Kind)" Size="14" /> @material.Title
                             </a>
                         }
-                    </details>
-                    <section class="study-modal-main" aria-label="محتوای درسک">
-                        <h2 tabindex="-1" @ref="_heading">@lesson.Lesson.Title</h2>
-                        @if (!string.IsNullOrWhiteSpace(lesson.Lesson.Summary)) { <p>@lesson.Lesson.Summary</p> }
-                        @if (lesson.Materials.Length > 1)
-                        {
-                            <nav class="study-content-tabs" aria-label="محتواهای درسک">
-                                @foreach (var material in lesson.Materials)
-                                { <a class="course-btn quiet small" href="@ModalUrl(lesson.Lesson.Id, material.Key)" aria-current="@(material.Key == _material?.Material.Key ? "page" : null)">@material.Title</a> }
-                            </nav>
-                        }
-                        @if (_mediaError is { } mediaError)
-                        {
-                            <p role="alert">@mediaError</p>
-                            <a class="course-btn quiet small" href="@ModalUrl(lesson.Lesson.Id, lesson.Materials.Any(m => m.Key == MaterialKey) ? MaterialKey : null)">بازکردن محتوای فعلی بدون بازه</a>
-                        }
-                        else if (_material is { } detail)
-                        {
-                            <h3>@detail.Material.Title</h3>
-                            @if (detail.Material.Description is { Length: > 0 } description) { <p>@description</p> }
-                            @if (detail.Material.Kind == LearningKind.Text)
-                            { <StudyTextView Body="@detail.Body" ImageId="@detail.Material.InlineImageId" /> }
-                            else if (detail.FileId is { } file)
-                            {
-                                var src = LearningUi.File(file);
-                                @if (detail.Material.Kind == LearningKind.Video)
-                                {
-                                    <StudyVideo @key="(file, StartAt, EndAt)" OfferingId="@OfferingId" LessonId="@lesson.Lesson.Id"
-                                        MaterialKey="@detail.Material.Key" FileId="@file" Title="@detail.Material.Title" Poster="@LearningUi.Cover(detail.Material.Thumbnail)"
-                                        FaSubtitle="@detail.SubtitleFa" EnSubtitle="@detail.SubtitleEn" Start="@StartAt" End="@EndAt" CanNote="@(View == "student" && lesson.CanSaveReminder)" />
-                                }
-                                else if (detail.Material.Kind == LearningKind.Pdf)
-                                {
-                                    <iframe class="study-pdf" title="@detail.Material.Title" src="@src"></iframe>
-                                    <a class="course-btn quiet small" href="@src" target="_blank" rel="noopener">باز کردن PDF در صفحهٔ جدا</a>
-                                }
-                                else if (detail.Material.Kind == LearningKind.Audio)
-                                { <audio controls preload="none" src="@src" aria-label="@detail.Material.Title"></audio> }
-                                else if (detail.Material.Kind == LearningKind.Image)
-                                { <img class="preview-art" src="@src" alt="@(detail.Material.Alt ?? detail.Material.Title)" /> }
-                                <div><a class="course-btn quiet small" href="@src" download="@detail.FileName"><LearningIcon Name="download" Size="16" />دانلود فایل</a></div>
-                            }
-                            else { <p>فایل در دسترس نیست.</p> }
-                        }
-                        else if (_loading) { <p role="status">در حال دریافت محتوا…</p> }
-                        else { <p>این درسک هنوز محتوایی ندارد.</p> }
-                        @if (Error is not null) { <p role="alert">@Error</p> }
-                    </section>
-                </div>
-            </ChildContent>
-            <Actions>
-                @if (lesson.CanComplete && View == "student")
-                {
-                    <button class="course-btn @(lesson.Lesson.Completed ? "quiet" : "solid")" type="button" @onclick="Toggle" disabled="@Busy" aria-pressed="@(lesson.Lesson.Completed ? "true" : "false")">@(lesson.Lesson.Completed ? "لغو تکمیل درسک" : "تکمیل درسک")</button>
+                    </nav>
                 }
-                <a class="course-btn quiet" href="@ReturnUrl">بستن</a>
-            </Actions>
-        </AppModal>
+                @if (_mediaError is { } mediaError)
+                {
+                    <p role="alert">@mediaError</p>
+                    <div class="study-page-return">
+                        @if (StartAt.HasValue || EndAt.HasValue || VideoVersion.HasValue)
+                        {
+                            <a class="course-btn quiet small" href="@StudyUrl(lesson.Lesson.Id, lesson.Materials.Any(m => m.Key == MaterialKey) ? MaterialKey : null)">بازکردن محتوا بدون بازه</a>
+                        }
+                        @if (MaterialKey.HasValue)
+                        { <a class="course-btn quiet small" href="@StudyUrl(lesson.Lesson.Id)">بازکردن محتوای اصلی درسک</a> }
+                        <button class="course-btn quiet small" type="button" @onclick="RetryStudy">تلاش دوباره</button>
+                    </div>
+                }
+                else if (_material is { } detail)
+                {
+                    <h3>@detail.Material.Title</h3>
+                    @if (detail.Material.Description is { Length: > 0 } description) { <p>@description</p> }
+                    @if (detail.Material.Kind == LearningKind.Text)
+                    { <RichBodyView Body="@detail.Body" ImageId="@detail.Material.InlineImageId" StudyTextLegacy="true" /> }
+                    else if (detail.FileId is { } file)
+                    {
+                        var src = LearningUi.File(file);
+                        @if (detail.Material.Kind == LearningKind.Video)
+                        {
+                            <StudyVideo @key="(lesson.Lesson.Id, detail.Material.Key, file, StartAt, EndAt)" OfferingId="@OfferingId" LessonId="@lesson.Lesson.Id"
+                                MaterialKey="@detail.Material.Key" FileId="@file" Title="@detail.Material.Title" Poster="@LearningUi.Cover(detail.Material.Thumbnail)"
+                                FaSubtitle="@detail.SubtitleFa" EnSubtitle="@detail.SubtitleEn" Start="@StartAt" End="@EndAt" CanNote="@(View == "student" && lesson.CanSaveReminder)" />
+                        }
+                        else if (detail.Material.Kind == LearningKind.Pdf)
+                        {
+                            <iframe class="study-pdf" title="@detail.Material.Title" src="@src"></iframe>
+                            <a class="course-btn quiet small" href="@src" target="_blank" rel="noopener">باز کردن PDF در صفحهٔ جدا</a>
+                        }
+                        else if (detail.Material.Kind == LearningKind.Audio)
+                        { <audio controls preload="none" src="@src" aria-label="@detail.Material.Title"></audio> }
+                        else if (detail.Material.Kind == LearningKind.Image)
+                        { <img class="preview-art" src="@src" alt="@(detail.Material.Alt ?? detail.Material.Title)" /> }
+                        <div><a class="course-btn quiet small" href="@src" download="@detail.FileName"><LearningIcon Name="download" Size="16" />دانلود فایل</a></div>
+                    }
+                    else { <p>فایل در دسترس نیست.</p> }
+                }
+                else if (_loading) { <p role="status">در حال دریافت محتوا…</p> }
+                else { <p>این درسک هنوز محتوایی ندارد.</p> }
+            </section>
+            @if (lesson.CanComplete && View == "student")
+            {
+                <div class="study-page-completion">
+                    <button class="course-btn @(lesson.Lesson.Completed ? "quiet" : "solid")" type="button" @onclick="Toggle" disabled="@Busy" aria-pressed="@(lesson.Lesson.Completed ? "true" : "false")">@(lesson.Lesson.Completed ? "لغو تکمیل درسک" : "تکمیل درسک")</button>
+                </div>
+            }
+            @if (Error is not null) { <p class="learning-toast" role="alert">@Error</p> }
+            <nav class="study-page-nav" aria-label="هدایت بین درسک‌ها و فصل‌ها">
+                <div class="study-page-nav-group">
+                    <StudyNavigationLink Label="درسک قبل" Arrow="›" Target="@navigation.PreviousLesson" Url="@TargetUrl(navigation.PreviousLesson)" />
+                    <StudyNavigationLink Label="فصل قبل" Arrow="»" Target="@navigation.PreviousChapter" Url="@TargetUrl(navigation.PreviousChapter)" />
+                </div>
+                <div class="study-page-nav-group">
+                    <StudyNavigationLink Label="فصل بعد" Arrow="«" Target="@navigation.NextChapter" Url="@TargetUrl(navigation.NextChapter)" />
+                    <StudyNavigationLink Label="درسک بعد" Arrow="‹" Target="@navigation.NextLesson" Url="@TargetUrl(navigation.NextLesson)" />
+                </div>
+            </nav>
+        </article>
     }
     else if (_course is { } curriculum)
     {
@@ -178,7 +195,7 @@
     [Parameter] public bool Embedded { get; set; }
     [Parameter] public RenderFragment? AfterStudyGuide { get; set; }
     [Parameter] public EventCallback<(Guid Offering, Guid? Lesson, bool Completed)> ResumeChanged { get; set; }
-    private (Guid, string, Guid?, Guid?, bool, int?, int?, Guid?, string?)? _current;
+    private (Guid OfferingId, string View, Guid? LessonId, Guid? MaterialKey, bool Draft, int? StartAt, int? EndAt, Guid? VideoVersion, string? ReturnTab)? _current;
     private CancellationTokenSource? _request;
     private OfferingRow? _offering;
     private LearningCurriculum? _course;
@@ -198,11 +215,16 @@
         "discussion" => $"/lms/offer/{OfferingId:D}/{(View == "preview" ? "teacher" : "student")}?tab=discussion",
         _ => CourseUrl
     };
-    private LearningLessonRow[] ChapterLessons => _course?.Chapters.FirstOrDefault(c => c.Lessons.Any(l => l.Id == LessonId))?.Lessons ?? [];
-    private string ModalUrl(Guid lesson, Guid? media = null) => LessonUrl(lesson, media) +
-        (ReturnTab is "discussion" or "reminders" ? (Draft ? "&" : "?") + "back=" + ReturnTab : "");
-    private Task CloseStudy(bool visible)
-    { if (!visible) Navigation.NavigateTo(ReturnUrl); return Task.CompletedTask; }
+    private string? ReturnLabel => ReturnTab switch
+    {
+        "reminders" when View == "student" => "بازگشت به یادآورهای من",
+        "discussion" => "بازگشت به گفتگوی درس",
+        _ => null
+    };
+    private Guid? SelectedMaterialKey => MaterialKey ?? _lesson?.Lesson.FeaturedKey ?? _lesson?.Materials.FirstOrDefault()?.Key;
+    private string StudyUrl(Guid lesson, Guid? media = null) => LessonUrl(lesson, media) +
+        (ReturnLabel is not null ? (Draft ? "&" : "?") + "back=" + ReturnTab : "");
+    private string? TargetUrl(StudyNavigation.Target? target) => target is null ? null : StudyUrl(target.LessonId);
     private string LessonUrl(Guid lesson, Guid? media = null) => LearningUi.Study(OfferingId, View, lesson, media, Draft);
     private string ChapterAnchor(Guid chapter) => $"chapter-{OfferingId:N}-{chapter:N}";
     private async Task Jump(Guid chapter) => await JS.InvokeVoidAsync("raLearning.jump", ChapterAnchor(chapter));
@@ -210,16 +232,23 @@
     {
         var next = (OfferingId, View, LessonId, MaterialKey, Draft, StartAt, EndAt, VideoVersion, ReturnTab);
         if (_current == next) return;
+        // Selecting another resource in this lesson keeps the surrounding lesson and its navigation in place.
+        // The resource itself is still fetched through the authorized API on every selection.
+        var keepLesson = _current is { } prior && prior.OfferingId == next.OfferingId && prior.View == next.View &&
+            prior.Draft == next.Draft && prior.LessonId == next.LessonId && next.LessonId is { } same &&
+            _course is not null && _lesson?.Lesson.Id == same && _loadError is null;
         _current = next;
         _request?.Cancel(); _request?.Dispose(); _request = new();
         var ct = _request.Token;
-        _course = null; _lesson = null; _material = null; _offering = null; _loadError = _mediaError = null; _canPreviewDraft = false;
+        if (!keepLesson) { ClearError(); _course = null; _lesson = null; _offering = null; _canPreviewDraft = false; }
+        _material = null; _loadError = _mediaError = null;
+        _focus = false;
         _loading = true;
         try
         {
             if (View is not ("preview" or "student")) { _loadError = "این نما یافت نشد."; return; }
             var context = Draft ? "draft" : View;
-            if (Offering is null)
+            if (!keepLesson && Offering is null)
             {
                 var meta = await Get<OfferingDetails>($"offerings/{OfferingId:D}?view={View}&includeContent=false", ct);
                 ct.ThrowIfCancellationRequested(); _offering = meta.Offering; _canPreviewDraft = meta.CanPreviewDraft;
@@ -232,10 +261,13 @@
             }
             else
             {
-                var course = await Get<LearningCurriculum>($"{root}/curriculum?view={context}", ct);
-                var lesson = await Get<LearningLessonView>($"{root}/lessons/{l:D}?view={context}", ct);
-                ct.ThrowIfCancellationRequested(); _course = course; _lesson = lesson;
-                var key = next.MaterialKey ?? lesson.Lesson.FeaturedKey ?? lesson.Materials.FirstOrDefault()?.Key;
+                if (!keepLesson)
+                {
+                    var course = await Get<LearningCurriculum>($"{root}/curriculum?view={context}", ct);
+                    var lesson = await Get<LearningLessonView>($"{root}/lessons/{l:D}?view={context}", ct);
+                    ct.ThrowIfCancellationRequested(); _course = course; _lesson = lesson;
+                }
+                var key = SelectedMaterialKey;
                 if (key is not { } m) return;
                 try
                 {
@@ -249,27 +281,35 @@
                     }
                     _material = material;
                 }
-                catch (ConsoleApiException e) when (e.StatusCode == 404 && !ct.IsCancellationRequested)
-                { _mediaError = "این محتوا دیگر در دسترس نیست؛ از فهرست درسک، محتوای دیگری را باز کنید."; }
+                catch (ConsoleApiException e) when (!ct.IsCancellationRequested)
+                {
+                    _mediaError = e.StatusCode == 404 ? "این محتوا دیگر در دسترس نیست؛ محتوای دیگری را انتخاب کنید." : e.Message;
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (ConsoleApiException e)
         { if (!ct.IsCancellationRequested) _loadError = e.StatusCode == 404 ? next.MaterialKey.HasValue ? "این محتوا یافت نشد." : next.LessonId.HasValue ? "این درس یافت نشد." : "این ارائه یافت نشد." : e.Message; }
-        finally { if (!ct.IsCancellationRequested) { _loading = false; _focus = true; } }
+        finally { if (!ct.IsCancellationRequested) { _loading = false; _focus = !keepLesson; } }
+    }
+    private Task RetryStudy()
+    {
+        _current = null;
+        return OnParametersSetAsync();
     }
     private Task Toggle() => Run(async () =>
     {
         if (_lesson is not { CanComplete: true } record || View != "student" || Draft) return;
-        var route = _current;
+        var offering = OfferingId;
         var done = await Post<bool>($"{Root}/lessons/{record.Lesson.Id:D}/completion", new LearningCompletion(!record.Lesson.Completed));
-        if (_current == route) _lesson = record with { Lesson = record.Lesson with { Completed = done } };
+        if (OfferingId == offering && View == "student" && !Draft && _lesson is { } current && current.Lesson.Id == record.Lesson.Id)
+            _lesson = current with { Lesson = current.Lesson with { Completed = done } };
     });
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!_focus) return;
         _focus = false;
-        try { await _heading.FocusAsync(preventScroll: true); }
+        try { await _heading.FocusAsync(preventScroll: !LessonId.HasValue); }
         catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
     }
     public void Dispose() { _request?.Cancel(); _request?.Dispose(); }

@@ -68,7 +68,7 @@
             {
                 <details>
                     <summary>صورت تکلیف و معیار تصحیح</summary>
-                    <p class="lms-plain">@detail.Prompt</p>
+                    <RichBodyView Body="@detail.Prompt" />
                     @if (!string.IsNullOrWhiteSpace(detail.Rubric)) { <p class="lms-plain">@detail.Rubric</p> }
                 </details>
             }
