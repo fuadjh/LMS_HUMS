@@ -15,3 +15,17 @@
 .ra-rich-document figure.image[style]{box-sizing:border-box;display:block;max-width:100%}
 .ra-rich-document figure.image[style]>img{width:100%;height:auto}
 .ra-rich-document img[style]{max-width:100%;height:auto}
+
+/* Flat, LMS-scoped resize selectors: keep controls visible independently of the vendor's nested display/position rules. */
+.ra-rich-image-hint{display:block;margin-block:.3rem;color:#42536b;font-size:.82rem}
+.ra-rich-editor .ck-editor__editable.ck-focused:not(.ck-read-only) :is(.image,.image-inline).ck-widget_with-resizer.ck-widget_selected
+  >.ck-widget__resizer:not(.ck-hidden){display:block;z-index:2;outline:2px solid #2859b5}
+.ra-rich-editor .ck-editor__editable :is(.image,.image-inline)>.ck-widget__resizer>.ck-widget__resizer__handle{
+    box-sizing:border-box;width:16px;height:16px;border:2px solid #fff;border-radius:3px;
+    background:#2859b5;box-shadow:0 0 0 1px #183d80;touch-action:none
+}
+.ra-rich-editor .ck-editor__editable .ck-widget__resizer>.ck-widget__resizer__handle-top-left{top:-5px;left:-5px;cursor:nwse-resize}
+.ra-rich-editor .ck-editor__editable .ck-widget__resizer>.ck-widget__resizer__handle-top-right{top:-5px;right:-5px;cursor:nesw-resize}
+.ra-rich-editor .ck-editor__editable .ck-widget__resizer>.ck-widget__resizer__handle-bottom-left{bottom:-5px;left:-5px;cursor:nesw-resize}
+.ra-rich-editor .ck-editor__editable .ck-widget__resizer>.ck-widget__resizer__handle-bottom-right{bottom:-5px;right:-5px;cursor:nwse-resize}
+.ra-rich-editor .ck-editor__editable.ck-read-only .ck-widget>.ck-widget__resizer{display:none}

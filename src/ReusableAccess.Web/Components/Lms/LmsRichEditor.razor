@@ -4,6 +4,10 @@
     <strong>@Label</strong>
     <div @ref="_host"></div>
     @if (ImageId.HasValue || Label == "متن آموزشی") { <small>برای فرمول ساده از <bdi dir="ltr">\(x+2\)</bdi> استفاده کنید.</small> }
+    @if (!Disabled && (CanImage || ImageId.HasValue))
+    {
+        <small class="ra-rich-image-hint">برای تغییر اندازه، روی خود تصویر کلیک کنید و یکی از چهار دستگیرهٔ گوشه را بکشید.</small>
+    }
     <p class="ra-rich-status" @ref="_status" role="status"></p>
     @if (_error is not null) { <p role="alert">@_error</p> }
 </div>
@@ -28,7 +32,7 @@
             if (firstRender)
             {
                 var initialHtml = RichEditorHtml.Read(Value, ImageId);
-                var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/lms-rich-editor.js?v=18.2");
+                var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/lms-rich-editor.js?v=18.3");
                 if (_disposed) { await module.DisposeAsync(); return; }
                 _module = module;
                 _self = DotNetObjectReference.Create(this);
