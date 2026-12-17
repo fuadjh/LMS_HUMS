@@ -1,0 +1,185 @@
+@page "/lms/question-bank"
+@attribute [Authorize]
+@inherits LmsPage
+
+<PageTitle>بانک سؤال</PageTitle>
+<div class="lms lms-teacher" dir="rtl">
+    <header class="lms-head"><h1>بانک سؤال</h1><p>سؤال‌های چندگزینه‌ای خصوصی شما، به تفکیک درس.</p></header>
+    @if (!_editor && Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
+    <section class="lms-card">
+        <div class="lms-row">
+            <label>درس
+                <select value="@_course" @onchange="SelectCourse" disabled="@Busy">
+                    <option value="" selected="@(!_course.HasValue)">انتخاب درس</option>
+                    @foreach (var c in _courses) { <option value="@c.Id" selected="@(c.Id == _course)">@c.Title · @c.Code</option> }
+                </select>
+            </label>
+            @if (_course.HasValue)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewQuestion" Disabled="@Busy">افزودن سؤال</MudButton>
+                <MudButton OnClick="ToggleImport" Disabled="@Busy">ورود سؤال از Word</MudButton>
+                <MudButton OnClick="Reload" Disabled="@Busy">تازه‌سازی</MudButton>
+            }
+        </div>
+        @if (_showImport && _course.HasValue)
+        {
+            <div class="import-panel">
+                <label>قالب آزمون (DOCX، حداکثر ۲ مگابایت)
+                    <InputFile OnChange="PreviewFile" accept=".docx" disabled="@Busy" @key="_filePicker" />
+                </label>
+                @if (_preview is { } preview)
+                {
+                    <p role="status">@Fa(preview.Valid) سؤال معتبر · @Fa(preview.Placeholders) جدول جای‌نگهدار. هنوز ثبت نشده است.</p>
+                    <details open><summary>ریز بررسی جدول‌ها</summary>
+                        <ul class="import-rows">
+                        @foreach (var row in preview.Rows)
+                        {
+                            <li><strong>@(row.Number is { } n ? $"سؤال {Fa(n)}" : $"جدول {Fa(row.Table)}")</strong> — @ImportStatus(row.Status)
+                                @if (row.Preview is not null) { <span> · @row.Preview</span> }
+                                @if (row.Note is not null) { <p>@row.Note</p> }
+                            </li>
+                        }
+                        </ul>
+                    </details>
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || !preview.CanCommit)" OnClick="CommitImport">ثبت سؤال‌های پیش‌نمایش</MudButton>
+                }
+            </div>
+        }
+        @if (_bank is { } bank)
+        {
+            <div class="ra-data-table-frame" tabindex="0" role="region" aria-label="سؤال‌های درس">
+            <table class="ra-data-table">
+                <caption>سؤال‌های درس</caption>
+                <thead><tr><th scope="col">ترتیب</th><th scope="col">تنهٔ سؤال</th><th scope="col">نوع</th><th scope="col">دشواری</th><th scope="col">اقدام</th></tr></thead>
+                <tbody>
+                @foreach (var row in bank.Items)
+                {
+                  <tr @key="row.Id">
+                    <td>@Fa(row.Position)</td>
+                    <td><div class="exam-stem"><RichBodyView Body="@row.Stem" /></div></td>
+                    <td>چندگزینه‌ای</td>
+                    <td><span class="exam-level" data-level="@((int?)row.Difficulty ?? 0)">@DifficultyLabel((int?)row.Difficulty ?? 0)</span></td>
+                    <td><div class="lms-row">
+                        <MudButton Disabled="@Busy" OnClick="() => EditQuestion(row)">ویرایش</MudButton>
+                        <MudButton aria-label="یک ردیف بالاتر" Disabled="@(Busy || row.Position <= 1)" OnClick="() => Move(row, -1)">↑</MudButton>
+                        <MudButton aria-label="یک ردیف پایین‌تر" Disabled="@(Busy || row.Position >= bank.Total)" OnClick="() => Move(row, 1)">↓</MudButton>
+                    </div></td>
+                  </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+            @if (bank.Total == 0) { <p>هنوز سؤالی برای این درس ثبت نشده است.</p> }
+            @if (bank.Total > 20)
+            {
+                <div class="lms-row">
+                    <MudButton Disabled="@(Busy || bank.Page == 1)" OnClick="() => ChangePage(-1)">صفحهٔ قبل</MudButton>
+                    <span>صفحهٔ @Fa(bank.Page) · @Fa(bank.Total) سؤال</span>
+                    <MudButton Disabled="@(Busy || bank.Page * 20 >= bank.Total)" OnClick="() => ChangePage(1)">صفحهٔ بعد</MudButton>
+                </div>
+            }
+        }
+    </section>
+</div>
+<LmsDialog @bind-Visible="_editor" Title="@(_editingId is null ? "افزودن سؤال" : "ویرایش سؤال")" Busy="@Busy" Error="@Error" OnSave="SaveQuestion">
+    <div class="lms" dir="rtl">
+        <LmsRichEditor @key="_form" @ref="_stem" Label="تنهٔ سؤال" Value="@_form.Stem" CanImage="false" Disabled="@Busy" />
+        <fieldset class="exam-options">
+            <legend>گزینه‌ها — فقط یک پاسخ صحیح را انتخاب کنید</legend>
+            @for (var i = 0; i < _form.Options.Length; i++)
+            {
+                var index = i;
+                <div class="exam-option" @key="index">
+                    <label class="key-label"><input type="radio" name="exam-correct" checked="@(_form.CorrectOption == index+1)"
+                       @onchange="() => Pick(index+1)" disabled="@Busy" /> پاسخ صحیح @Fa(index+1)</label>
+                    <label>متن گزینهٔ @Fa(index+1)<textarea rows="2" maxlength="4000" @bind="_form.Options[index]" disabled="@Busy"></textarea></label>
+                </div>
+            }
+            @if (_form.Options.Length < 20) { <MudButton Disabled="@Busy" OnClick="AddOption">افزودن جایگاه گزینه</MudButton> }
+            @if (_form.Options.Length > 4) { <MudButton Disabled="@Busy" OnClick="RemoveLastOption">حذف آخرین جایگاه خالی</MudButton> }
+        </fieldset>
+        <label class="exam-difficulty">دشواری برآورد استاد: <strong>@DifficultyLabel(_difficulty)</strong>
+            <input type="range" min="0" max="4" step="1" @bind="_difficulty" @bind:event="oninput" aria-valuetext="@DifficultyLabel(_difficulty)" disabled="@Busy" />
+        </label>
+        <details><summary>مشخصات اختیاری سؤال</summary>
+            <label>نام آزمون/درس در قالب Word<input @bind="_form.Title" maxlength="500" disabled="@Busy" /></label>
+            <label>زمان سؤال (ثانیه)<input type="number" min="1" @bind="_form.Seconds" disabled="@Busy" /></label>
+            <label>منبع<textarea @bind="_form.Source" maxlength="4000" disabled="@Busy"></textarea></label>
+            <label>توضیح پاسخ<textarea @bind="_form.Explanation" maxlength="12000" disabled="@Busy"></textarea></label>
+        </details>
+    </div>
+</LmsDialog>
+
+@code {
+    private const int MaxWordBytes = 2*1024*1024;
+    private ExamBankCourse[] _courses = [];
+    private ExamBankPage? _bank;
+    private Guid? _course, _editingId;
+    private bool _editor, _showImport;
+    private int _page = 1, _difficulty, _filePicker;
+    private ExamQuestionEdit _form = new();
+    private LmsRichEditor? _stem;
+    private byte[]? _file;
+    private ExamWordPreview? _preview;
+    private string Base => $"exam-bank/courses/{_course!.Value:D}";
+    protected override Task OnInitializedAsync() => Run(async () => { _courses = await Get<ExamBankCourse[]>("exam-bank/courses"); });
+    private async Task Load()
+    {
+        if (!_course.HasValue) { _bank = null; return; }
+        _bank = await Get<ExamBankPage>($"{Base}/questions?page={_page}"); _page = _bank.Page;
+    }
+    private Task SelectCourse(ChangeEventArgs e) => Run(async () =>
+    {
+        _course = Guid.TryParse(e.Value?.ToString(),out var id) && _courses.Any(x => x.Id == id) ? id : null;
+        _bank = null; _page = 1; _showImport = false; ClearImport(); await Load();
+    });
+    private Task Reload() => Run(Load);
+    private Task ChangePage(int delta) => Run(async () => { _page += delta; await Load(); });
+    private void ToggleImport() { _showImport = !_showImport; ClearImport(); }
+    private void ClearImport() { _file = null; _preview = null; _filePicker++; }
+    private Task PreviewFile(InputFileChangeEventArgs e) => Run(async () =>
+    {
+        _file = null; _preview = null;
+        if (!e.File.Name.EndsWith(".docx",StringComparison.OrdinalIgnoreCase) || e.File.Size > MaxWordBytes)
+            throw new ArgumentException("یک فایل DOCX حداکثر ۲ مگابایتی انتخاب کنید.");
+        await using var stream = e.File.OpenReadStream(MaxWordBytes);
+        using var memory = new MemoryStream();
+        try { await stream.CopyToAsync(memory); }
+        catch (IOException) { throw new ArgumentException("خواندن فایل کامل نشد؛ فایل را دوباره انتخاب کنید."); }
+        var file = memory.ToArray();
+        _preview = await Post<ExamWordPreview>($"{Base}/word/preview",new ExamWordInput { File = file }); _file = file;
+    });
+    private Task CommitImport() => Run(async () =>
+    {
+        if (_file is not { } file || _preview is not { CanCommit: true } preview) return;
+        var added = await Post<int>($"{Base}/word/commit",new ExamWordInput { File = file, PreviewHash = preview.Hash });
+        ClearImport(); _showImport = false;
+        Snack.Add($"{Fa(added)} سؤال ثبت شد.", Severity.Success);
+        await Load();
+    });
+    private void NewQuestion() { ClearError(); Open(null,new()); }
+    private Task EditQuestion(ExamBankRow row) => Run(async () => Open(row.Id,await Get<ExamQuestionEdit>($"{Base}/questions/{row.Id:D}")));
+    private void Open(Guid? id, ExamQuestionEdit form)
+    { _editingId = id; _form = form; _difficulty = (int?)form.Difficulty ?? 0; _stem = null; _editor = true; }
+    private void Pick(int n) => _form.CorrectOption = n;
+    private void AddOption() => _form.Options = [.. _form.Options, null];
+    private void RemoveLastOption()
+    {
+        if (_form.Options.Length <= 4 || !string.IsNullOrWhiteSpace(_form.Options[^1]) || _form.CorrectOption == _form.Options.Length) return;
+        _form.Options = _form.Options[..^1];
+    }
+    private Task SaveQuestion() => Run(async () =>
+    {
+        if (_stem is null) throw new ArgumentException("ویرایشگر هنوز آماده نیست.");
+        _form.Stem = await _stem.ReadAsync();
+        _form.Difficulty = _difficulty == 0 ? null : (ExamDifficulty)_difficulty;
+        string path = _editingId is { } id ? $"{Base}/questions/{id:D}" : $"{Base}/questions";
+        _ = await Post<Guid>(path,_form);
+        _editor = false; _form = new(); _stem = null; Snack.Add("سؤال ثبت شد.",Severity.Success); await Load();
+    },inlineErrors: true);
+    private Task Move(ExamBankRow row,int direction) => Run(async () =>
+    { _ = await Post<Guid>($"{Base}/questions/{row.Id:D}/move",new ExamQuestionMove(row.Revision,direction)); await Load(); });
+    private static string DifficultyLabel(int x) => x switch { 1 => "آسان", 2 => "متوسط", 3 => "سخت", 4 => "دشوار", _ => "تعیین‌نشده" };
+    private static string ImportStatus(string status) => status switch { "valid" => "معتبر", "placeholder" => "جای‌نگهدار؛ ثبت نمی‌شود", _ => "نیازمند اصلاح" };
+}

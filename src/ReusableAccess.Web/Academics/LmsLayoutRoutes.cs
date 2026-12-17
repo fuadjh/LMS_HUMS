@@ -9,6 +9,8 @@ internal static class LmsLayoutRoutes
     internal static Type For(Type type, IReadOnlyDictionary<string, object?> values)
     {
         if (type.Namespace != typeof(LmsDashboard).Namespace) return typeof(MainLayout);
+        if (type == typeof(LmsExamDesk)) return typeof(LmsEntryLayout);
+        if (type == typeof(LmsExamAccess)) return typeof(LmsAdminLayout);
         if (type == typeof(LmsDashboard)) return Mode(Value(values, "Mode"));
         if (type == typeof(LmsOffering) || type == typeof(LmsOfferingList) || type == typeof(LmsCalendarPage) || type == typeof(LmsStudy))
             return Mode(Value(values, "View"));

@@ -165,6 +165,7 @@ public static class LmsEndpoints
         learning.MapPost("/lessons/{lesson:guid}/completion", (Guid id, Guid lesson, LearningCompletion edit, ISender s, CancellationToken ct) =>
             Send(s, new CompleteLearningLessonCommand(id, lesson, edit.Completed), ct)).WithName("lms.learning.completion");
         r.MapLmsStudio();
+        r.MapExamDesign();
         r.MapOnlineClasses();
         r.MapAiAdmin();
         learning.MapTeacherAi();

@@ -65,6 +65,11 @@ public static class LmsBff
             using var req = new HttpRequestMessage(HttpMethod.Get, $"api/lms/offerings/{id:D}/student-evaluation.xlsx{query}");
             await Relay(c, req, clients);
         });
+        g.MapGet("/exam-design/staff/{exam:guid}/questions.docx", async (Guid exam, HttpContext c, IHttpClientFactory clients) =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"api/lms/exam-design/staff/{exam:D}/questions.docx");
+            await Relay(c, req, clients);
+        });
         return app;
     }
     private static async Task Relay(HttpContext c, HttpRequestMessage req, IHttpClientFactory clients)

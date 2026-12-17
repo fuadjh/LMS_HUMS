@@ -1,0 +1,291 @@
+using System.Security.Cryptography;
+using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using ReusableAccess.Application.Academics;
+using ReusableAccess.Contracts;
+using ReusableAccess.Domain.Academics;
+
+namespace ReusableAccess.Infrastructure.Academics;
+
+internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOfferings offerings,
+    ExamDesignProtection crypto,ExamDesignAi ai,IConfiguration config) : IExamDesign
+{
+    private bool Enabled => config.GetValue<bool>("ExamDesign:Enabled");
+    private void DemandEnabled() { if (!Enabled) throw LmsError.Missing(); }
+    private const int PageSize=20;
+    private static int N(ExamDesignState s)=>(int)s;
+    private static int N(ExamDesignMode s)=>(int)s;
+    private async Task<OfferingInfo> Teacher(Guid offering, bool write, CancellationToken ct)
+    {
+        DemandEnabled();
+        var info=write?await offerings.Editable(offering,LmsPermissions.Content,ct):await access.Offering(offering,ct);
+        if(!write)await access.AsTeacher(LmsPermissions.Teach,ct);
+        if(info.Offering.LeadId!=access.ActorId)throw LmsError.Denied();
+        return info;
+    }
+    private static void Rev(Guid actual,Guid? expected){if(actual!=expected)throw LmsError.Conflict("نسخه تغییر کرده است؛ ابتدا بازخوانی کنید. چیزی ثبت نشد.");}
+    private static string TermLabel(OfferingInfo info)=>LmsError.Season(info.Term.Season)+" "+info.Term.Year;
+    private async Task<T> Write<T>(Func<Task<T>> f)
+    {
+        try{return await f();}
+        catch(DbUpdateConcurrencyException){throw LmsError.Conflict("تغییر هم‌زمان؛ ابتدا بازخوانی کنید.");}
+        catch(SqlException ex) when(ex.Number==1205){throw LmsError.Conflict("عملیات هم‌زمان؛ پیش از تکرار وضعیت را بررسی کنید.");}
+    }
+    private IQueryable<ExamDesignBankItem> OwnBank(Guid course)=>data.Read<ExamDesignBankItem>().Where(x=>x.CourseId==course && x.OwnerId==access.ActorId);
+    private IQueryable<ExamDesignDraft> Own(IQueryable<ExamDesignDraft> q,Guid offering)=>q.Where(x=>x.OfferingId==offering && x.OwnerId==access.ActorId);
+    private async Task<ExamDesignDraft> OwnExam(Guid offering,Guid id,bool tracking,CancellationToken ct)=>
+        await Own(tracking?data.Db.Set<ExamDesignDraft>():data.Read<ExamDesignDraft>(),offering).SingleOrDefaultAsync(x=>x.Id==id,ct)??throw LmsError.Missing();
+    private ExamDesignForm Body(ExamDesignDraft row,bool includeKey=false)
+    {
+        var f=crypto.Open<ExamDesignForm>("draft",row.Id,row.OfferingId,row.OwnerId,row.Body);
+        if(includeKey)
+        {
+            var keys=ExamKeys(row); for(int i=0;i<keys.Length;i++)f.Items[i].Key=keys[i];
+        }
+        f.StartsUtc=row.StartsUtc; f.LastStartUtc=row.LastStartUtc; f.ExpectedRevision=row.Revision;
+        return f;
+    }
+    private int[] ExamKeys(ExamDesignDraft row)
+    {
+        var key=crypto.Open<int[]>("draft-key",row.Id,row.OfferingId,row.OwnerId,row.Answer);
+        if(key.Length!=row.Count)throw LmsError.Conflict("تعداد کلید و سؤال برابر نیست.");return key;
+    }
+    private void Protect(ExamDesignDraft row,ExamDesignForm form)
+    {
+        row.Answer=crypto.Pack("draft-key",row.Id,row.OfferingId,row.OwnerId,form.Items.Select(q=>q.Key!.Value).ToArray());
+        row.Body=crypto.Pack("draft",row.Id,row.OfferingId,row.OwnerId,new ExamDesignForm{
+            Id=row.Id, Mode=form.Mode, Title=form.Title, Description=form.Description, StartsUtc=form.StartsUtc,
+            LastStartUtc=form.LastStartUtc, EndsUtc=form.EndsUtc, Minutes=form.Minutes, Timing=form.Timing, CanGoBack=form.CanGoBack,
+            DefaultQuestionSeconds=form.DefaultQuestionSeconds,ScoreScale=form.ScoreScale, Items=form.Items.Select(q=>Clone(q,false)).ToArray()});
+    }
+    private static ExamDesignQuestion Clone(ExamDesignQuestion q,bool key=true,bool newId=false)=>new()
+    {
+        Id=newId?Guid.NewGuid():q.Id, OriginalNumber=q.OriginalNumber, BankId=q.BankId, Stem=q.Stem, Options=q.Options.ToArray(),
+        Key=key?q.Key:null, Level=q.Level, Topic=q.Topic, ScenarioTitle=q.ScenarioTitle, Scenario=q.Scenario, KeepScenarioTogether=q.KeepScenarioTogether,
+        BankCluster=q.BankCluster,ClusterSize=q.ClusterSize,Seconds=q.Seconds, Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed
+    };
+    private ExamDesignQuestion BankBody(ExamDesignBankItem x,bool key=false)
+    {
+        var q=crypto.Open<ExamDesignQuestion>("bank",x.Id,x.CourseId,x.OwnerId,x.Body);
+        if(key)q.Key=crypto.Open<int[]>("bank-key",x.Id,x.CourseId,x.OwnerId,x.Answer).Single();
+        q.BankId=x.Id;q.Level=(ExamDesignLevel?)x.Level;
+        return q;
+    }
+    private ExamDesignBankItem NewBankItem(ExamDesignQuestion q,Guid course,Guid? origin)
+    {
+        var id=Guid.NewGuid();
+        return new(){Id=id,CourseId=course,OwnerId=access.ActorId,OriginExamId=origin,Level=(int?)q.Level,CreatedUtc=data.Now,
+            Body=crypto.Pack("bank",id,course,access.ActorId,Clone(q,false)), Answer=crypto.Pack("bank-key",id,course,access.ActorId,new[]{q.Key!.Value})};
+    }
+    private ExamDesignRow Row(ExamDesignDraft r,OfferingInfo o)=>new(r.Id,r.OfferingId,o.Course.Title,o.Offering.GroupCode,TermLabel(o),r.Title,
+        r.CreatedUtc,r.StartsUtc,(ExamDesignMode)r.Mode,(ExamDesignState)r.State,(ExamDesignHeld)r.Held,r.Count);
+    private ExamDesignDetail Detail(ExamDesignDraft r,OfferingInfo o)=>new(Row(r,o),Body(r,true),r.QuestionApproved,r.RosterApproved,History(r).QuestionIssue,History(r).Trail);
+    private sealed record Journal(string? QuestionIssue,string? RosterIssue,ExamDesignTrail[] Trail);
+    private Journal History(ExamDesignDraft r)=>r.Trail is {Length:>0}?crypto.Open<Journal>("review",r.Id,r.OfferingId,r.OwnerId,r.Trail):new(null,null,[]);
+    private void Log(ExamDesignDraft r,string action,Func<Journal,Journal>? edit=null)
+    {
+        var b=History(r); if(edit is not null)b=edit(b);
+        b=b with { Trail=[..b.Trail.TakeLast(59),new(data.Now,action)] };
+        r.Trail=crypto.Pack("review",r.Id,r.OfferingId,r.OwnerId,b);
+    }
+
+    public async Task<ExamDesignHome> Home(Guid offering,CancellationToken ct)
+    {
+        if(!Enabled)return new(false,false,false,"","","",[],[]);
+        var info=await Teacher(offering,false,ct);
+        var self=access.ActorId;
+        var list=await (from r in data.Read<ExamDesignDraft>()
+                        join o in data.Read<Offering>() on r.OfferingId equals o.Id
+                        join c in data.Read<CatalogCourse>() on r.CourseId equals c.Id
+                        join t in data.Read<Term>() on o.TermId equals t.Id
+                        where r.OwnerId==self && o.LeadId==self
+                        orderby (o.Id==offering) descending, r.CreatedUtc descending
+                        select new {r,o.GroupCode,c.Title,t.Year,t.Season}).Take(300).ToArrayAsync(ct);
+        var mapped=list.Select(x=>new ExamDesignRow(x.r.Id,x.r.OfferingId,x.Title,x.GroupCode,LmsError.Season(x.Season)+" "+x.Year,x.r.Title,
+            x.r.CreatedUtc,x.r.StartsUtc,(ExamDesignMode)x.r.Mode,(ExamDesignState)x.r.State,(ExamDesignHeld)x.r.Held,x.r.Count)).ToArray();
+        return new(true,ai.Enabled,ai.PdfText,info.Course.Title,info.Offering.GroupCode,TermLabel(info),mapped.Where(x=>x.OfferingId==offering).ToArray(),mapped);
+    }
+    public async Task<ExamDesignBankPage> Bank(Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int page,CancellationToken ct)
+    {
+        var o=await Teacher(offering,false,ct);
+        var q=OwnBank(o.Course.Id);
+        if(difficulty.HasValue) q=difficulty==0?q.Where(x=>x.Level==null):q.Where(x=>x.Level==difficulty);
+        if(origin.HasValue)q=q.Where(x=>x.OriginExamId==origin);
+        var rows=await q.OrderByDescending(x=>x.CreatedUtc).ThenBy(x=>x.Id).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
+        if(rows.Length>ExamDesignRules.MaxBank)throw LmsError.Conflict("سقف بازیابی بانک تجاوز کرده است.");
+        var query=ExamDesignRules.Norm(ExamDesignRules.Optional(term,140)); var top=ExamDesignRules.Norm(ExamDesignRules.Optional(topic,100));
+        page=Math.Clamp(page,1,100);
+        var result=new List<ExamDesignBankRow>();int skip=(page-1)*PageSize;
+        foreach(var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();var v=BankBody(row);
+            if((scenario.HasValue && scenario!=(v.ScenarioTitle is not null)) || (top!="" && !ExamDesignRules.Norm(v.Topic).Contains(top,StringComparison.Ordinal)) ||
+                (query!="" && !ExamDesignRules.Norm(ExamDesignRules.Plain(v.Stem)+" "+string.Join(" ",v.Options)).Contains(query,StringComparison.Ordinal)))continue;
+            if(skip>0){skip--;continue;}
+            result.Add(new(row.Id,v.Stem,v.Level,v.Topic,v.ScenarioTitle,row.OriginExamId));
+            if(result.Count>PageSize)break;
+        }
+        return new(result.Take(PageSize).ToArray(),page,result.Count>PageSize);
+    }
+    public async Task<ExamDesignQuestion> BankItem(Guid offering,Guid item,CancellationToken ct)
+    {
+        var o=await Teacher(offering,false,ct);
+        return Clone(BankBody(await OwnBank(o.Course.Id).FirstOrDefaultAsync(x=>x.Id==item,ct)??throw LmsError.Missing(),true),newId:true);
+    }
+    public async Task<ExamDesignQuestion[]> BankPick(Guid offering,Guid item,CancellationToken ct)
+    {
+        var info=await Teacher(offering,true,ct);var db=OwnBank(info.Course.Id);
+        var row=await db.SingleOrDefaultAsync(x=>x.Id==item,ct)??throw LmsError.Missing();var q=BankBody(row,true);
+        if(!q.KeepScenarioTogether)return [Clone(q,newId:true)];
+        var rows=await db.Where(x=>x.OriginExamId==row.OriginExamId).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
+        var group=rows.Select(x=>(R:x,Q:BankBody(x))).Where(x=>x.Q.KeepScenarioTogether && q.BankCluster.HasValue && x.Q.BankCluster==q.BankCluster)
+            .OrderBy(x=>x.Q.OriginalNumber).ThenBy(x=>x.R.Id).ToArray();
+        if(group.Length!=q.ClusterSize)throw LmsError.Conflict("سناریوی یکپارچه در بانک کامل نیست؛ از بانک آزمون انتخاب کنید.");
+        return group.Select(x=>Clone(BankBody(x.R,true),newId:true)).ToArray();
+    }
+    public async Task<ExamDesignQuickResult> Quick(Guid offering,ExamDesignQuickInput input,CancellationToken ct)
+    {
+        var o=await Teacher(offering,true,ct); var need=ExamDesignRules.Quotas(input.Quotas,input.Total);
+        if(input.ExcludeIds is not {Length:<=ExamDesignRules.MaxItems})throw LmsError.Invalid("فهرست سؤال‌های فعلی نامعتبر است.");
+        var excluded=input.ExcludeIds.ToHashSet();var topic=ExamDesignRules.Norm(ExamDesignRules.Optional(input.Topic,100));
+        var rows=await OwnBank(o.Course.Id).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
+        if(rows.Length>ExamDesignRules.MaxBank)throw LmsError.Conflict("سقف بازیابی بانک تجاوز کرده است.");
+        var entries=rows.Select(x=>(Row:x,Q:BankBody(x))).ToArray();
+        bool Eligible(ExamDesignQuestion q)=>!excluded.Contains(q.BankId!.Value) && (input.IncludeScenarios||q.ScenarioTitle is null) &&
+            q.Level is not null && (topic==""||ExamDesignRules.Norm(q.Topic).Contains(topic,StringComparison.Ordinal));
+        var chosen=new List<ExamDesignBankItem>();
+        // Locked scenario blocks are source-version-bound. A filter or exclusion never silently splits them.
+        var groups=entries.Where(x=>x.Q.KeepScenarioTogether && x.Q.ScenarioTitle!=null)
+            .Where(x=>x.Q.BankCluster.HasValue).GroupBy(x=>x.Q.BankCluster!.Value).ToArray();
+        var singles=entries.Where(x=>!x.Q.KeepScenarioTogether && Eligible(x.Q)).ToArray();
+        var available=new int[4]; foreach(var x in singles)available[(int)x.Q.Level!.Value-1]++;
+        foreach(var b in groups.OrderBy(_=>RandomNumberGenerator.GetInt32(int.MaxValue)))
+        {
+            ct.ThrowIfCancellationRequested(); var items=b.ToArray();if(items.Any(x=>!Eligible(x.Q)||x.Q.ClusterSize!=items.Length))continue;
+            var take=new int[4];foreach(var x in items)take[(int)x.Q.Level!.Value-1]++;
+            if(Enumerable.Range(0,4).Any(i=>take[i]>need[i]) || !Enumerable.Range(0,4).Any(i=>take[i]>0 && available[i]<need[i]))continue;
+            chosen.AddRange(items.OrderBy(x=>x.Q.OriginalNumber).ThenBy(x=>x.Row.Id).Select(x=>x.Row));
+            for(int i=0;i<4;i++)need[i]-=take[i];
+        }
+        for(int i=0;i<4;i++)
+        {
+            var take=singles.Where(x=>(int)x.Q.Level!.Value==i+1).OrderBy(_=>RandomNumberGenerator.GetInt32(int.MaxValue)).Take(need[i]).ToArray();
+            chosen.AddRange(take.Select(x=>x.Row));need[i]-=take.Length;
+        }
+        return new(chosen.Select(x=>Clone(BankBody(x,true),newId:true)).ToArray(),new(need[0],need[1],need[2],need[3]));
+    }
+    public async Task<ExamDesignImport> InspectWord(Guid offering,ExamDesignUpload input,CancellationToken ct)
+    { await Teacher(offering,true,ct);return ExamDesignOfficeFiles.Import(input.Bytes,ct); }
+    public async Task<string> ExtractSource(Guid offering,ExamDesignUpload input,CancellationToken ct)
+    { await Teacher(offering,true,ct);return await ai.Extract(input,ct); }
+    public async Task<ExamDesignQuestion[]> Suggest(Guid offering,ExamDesignAiInput input,CancellationToken ct)
+    { await Teacher(offering,true,ct);return await ai.Generate(input,ct); }
+
+    public Task<ExamDesignSaved> Save(Guid offering,ExamDesignForm input,CancellationToken ct)=>Write(async ()=>
+    {
+        ExamDesignRules.Validate(input);
+        await using var tx=await data.Transaction(ct);
+        var info=await Teacher(offering,true,ct); var course=info.Course.Id;
+        ExamDesignDraft? exam=null;
+        if(input.Mode!=ExamDesignMode.Bank)
+        {
+            if(input.ExpectedRevision.HasValue)
+            {
+                exam=await OwnExam(offering,input.Id,true,ct);
+                Rev(exam.Revision,input.ExpectedRevision);
+                if(exam.State!=N(ExamDesignState.Draft) || exam.Mode!=(int)input.Mode || exam.QuestionApproved)
+                    throw LmsError.Conflict("این نسخه قابل ویرایش نیست؛ برای تغییر مسیر یک پیش‌نویس تازه بسازید.");
+                if(History(exam).QuestionIssue is not null)
+                {
+                    var prior=Body(exam);
+                    if(input.StartsUtc!=prior.StartsUtc || input.Minutes!=prior.Minutes)
+                        throw LmsError.Conflict("در اصلاح سؤال ارجاع‌شده، زمان و مدت اجرایی به قوت خود باقی می‌ماند.");
+                }
+            }
+            else
+            {
+                if(await data.Read<ExamDesignDraft>().AnyAsync(x=>x.Id==input.Id,ct)) throw LmsError.Conflict("همین طرح قبلاً ثبت شده است؛ فهرست را بازخوانی کنید.");
+                exam=new(){Id=input.Id,OfferingId=offering,CourseId=course,OwnerId=access.ActorId,Mode=(int)input.Mode,
+                    State=N(ExamDesignState.Draft),CreatedUtc=data.Now};
+                data.Db.Add(exam);
+            }
+        }
+        else if(input.ExpectedRevision.HasValue)throw LmsError.Invalid("ثبت بانک، ویرایش آزمون موجود نیست.");
+        var known=await OwnBank(course).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
+        var pool=new List<ExamDesignRules.Similar>();
+        foreach(var r in known){ct.ThrowIfCancellationRequested();pool.Add(new(BankBody(r,true)));}
+        double threshold=config.GetValue<double?>("ExamDesign:SimilarityThreshold")??.85;
+        if(!double.IsFinite(threshold)||threshold<.6||threshold>.90)threshold=.85;
+        var review=new List<ExamDesignCandidate>();int added=0;
+        // Group metadata is generated server-side for each bank import, never trusted from the client.
+        var clusters=input.Items.Where(q=>q.KeepScenarioTogether).GroupBy(q=>ExamDesignRules.Norm(q.ScenarioTitle))
+            .ToDictionary(g=>g.Key,g=>(Token:Guid.NewGuid(),Size:g.Count()));
+        foreach(var (q,index) in input.Items.Select((q,i)=>(q,i+1)))
+        {
+            ct.ThrowIfCancellationRequested(); var find=new ExamDesignRules.Similar(q);
+            var (best,score)=pool.Select(p=>(p,ExamDesignRules.Similarity(find,p))).OrderByDescending(pair=>pair.Item2).FirstOrDefault();
+            q.BankId=null;
+            if(best is not null && score>=threshold)
+            {
+                var conflict=ExamDesignRules.Conflict(find,best);
+                if(!conflict && score==1)q.BankId=best.Item.BankId;
+                review.Add(new(index,best.Item.BankId,conflict?"conflict":score==1?"duplicate":"similar",(int)Math.Round(score*100)));
+                continue;
+            }
+            if(pool.Count>=ExamDesignRules.MaxBank)
+            { review.Add(new(index,null,"capacity",null));continue; }
+            if(q.KeepScenarioTogether)
+            { var pair=clusters[ExamDesignRules.Norm(q.ScenarioTitle)]; q.BankCluster=pair.Token; q.ClusterSize=pair.Size; }
+            else { q.BankCluster=null; q.ClusterSize=null; }
+            var fresh=NewBankItem(q,course,exam?.Id);q.BankId=fresh.Id;
+            data.Db.Add(fresh);pool.Add(new(q));added++;
+        }
+        Guid? revision=null;
+        if(exam is not null)
+        {
+            exam.Title=input.Title;exam.StartsUtc=input.StartsUtc;exam.LastStartUtc=input.LastStartUtc;
+            exam.Count=input.Items.Length;exam.Revision=Guid.NewGuid();revision=exam.Revision;
+            Protect(exam,input);Log(exam,input.ExpectedRevision is null?"ثبت طرح":"ثبت نسخهٔ طرح");
+        }
+        return await data.Finish(tx,new ExamDesignSaved(exam?.Id??Guid.Empty,revision,added,review.ToArray()),exam?.Id??offering,ct);
+    });
+    public async Task<ExamDesignDetail> Get(Guid offering,Guid exam,CancellationToken ct)
+    {var o=await Teacher(offering,false,ct); return Detail(await OwnExam(offering,exam,false,ct),o);}
+    public async Task<ExamDesignDetail> Copy(Guid offering,Guid source,CancellationToken ct)
+    {
+        var target=await Teacher(offering,true,ct);
+        var r=await data.Read<ExamDesignDraft>().SingleOrDefaultAsync(x=>x.Id==source && x.OwnerId==access.ActorId,ct)??throw LmsError.Missing();
+        var old=await Teacher(r.OfferingId,false,ct);
+        var f=Body(r,true); f.Id=Guid.NewGuid();f.ExpectedRevision=null;f.StartsUtc=null;f.LastStartUtc=null;f.EndsUtc=null;
+        f.Items=f.Items.Select(q=>{var v=Clone(q,true,true);if(target.Course.Id!=old.Course.Id)v.BankId=null;return v;}).ToArray();
+        return new(Row(r,old),f,false,false,null,[]);
+    }
+    public async Task<ExamDesignPrintable> Print(Guid offering,Guid exam,CancellationToken ct)
+    {
+        var o=await Teacher(offering,false,ct); var r=await OwnExam(offering,exam,false,ct);var f=Body(r);
+        return new(f.Title,o.Course.Title,o.Offering.GroupCode,f.StartsUtc,f.Minutes,f.Description,
+            f.Items.Select((q,i)=>ExamDesignRules.Visible(q,i+1)).ToArray());
+    }
+    public Task<ExamDesignRow> Act(Guid offering,Guid exam,ExamDesignDecision input,CancellationToken ct)=>Write(async()=>
+    {
+        await using var tx=await data.Transaction(ct); var o=await Teacher(offering,true,ct);
+        var r=await OwnExam(offering,exam,true,ct);Rev(r.Revision,input.ExpectedRevision);
+        var form=Body(r);
+        if(input.Action=="submit" && r.Mode==N(ExamDesignMode.Center) && r.State==N(ExamDesignState.Draft))
+        {
+            ExamDesignRules.Ready(form);
+            // On a question return, route the amended version straight back to the center.
+            r.State=History(r).QuestionIssue is null ? N(ExamDesignState.Faculty):N(ExamDesignState.Center);
+            r.QuestionApproved=false;Log(r,"ارسال طرح برای بررسی",j=>j with{QuestionIssue=null});
+        }
+        else if(input.Action=="publish" && r.Mode==N(ExamDesignMode.Electronic) && r.State==N(ExamDesignState.Draft))
+        {
+            await access.AsTeacher(LmsPermissions.Publish,ct);ExamDesignRules.Ready(form);
+            if(form.LastStartUtc<=data.Now)throw LmsError.Invalid("مهلت شروع باید پس از زمان جاری باشد.");
+            r.State=N(ExamDesignState.Published);Log(r,"انتشار آزمون الکترونیک");
+        }
+        else throw LmsError.Conflict("این عملیات در وضعیت فعلی امکان‌پذیر نیست.");
+        r.Revision=Guid.NewGuid();return await data.Finish(tx,Row(r,o),exam,ct);
+    });
+}

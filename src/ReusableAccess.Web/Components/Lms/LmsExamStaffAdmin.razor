@@ -1,0 +1,66 @@
+@page "/lms/admin/exam-staff"
+@attribute [Authorize(Policy = "ConsoleAdmin")]
+@inherits LmsPage
+
+<PageTitle>قلمرو کارکنان آزمون</PageTitle>
+<div class="lms lms-admin" dir="rtl">
+    <header class="lms-head"><h1>قلمرو کارکنان آزمون</h1><p>تخصیص دایره امتحان دانشکده و مرکز آزمون، مستقل از نقش‌های عمومی آموزش.</p></header>
+    @if (Error is not null && !_open) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    <section class="lms-card">
+        <div class="lms-row">
+            <LmsChoice Label="دانشکده" Options="@_faculties" Value="@_faculty" ValueChanged="SelectFaculty" Disabled="@(Busy || _open)" />
+            <MudButton Disabled="@(Busy || !_faculty.HasValue)" Variant="Variant.Filled" Color="Color.Primary" OnClick="NewGrant">تخصیص نقش</MudButton>
+        </div>
+        <AppDataTable TRow="ExamStaffGrantInfo" Items="@_grants" RowKey="@(g => g.Id)" Loading="@Busy" Caption="تخصیص‌های این دانشکده">
+            <Columns><th scope="col">حساب</th><th scope="col">نقش</th><th scope="col">وضعیت</th><th scope="col">اقدام</th></Columns>
+            <RowCells Context="g"><td>@g.DisplayName</td><td>@RoleLabel(g.Role)</td><td>@(g.Active ? "فعال" : "غیرفعال")</td>
+                <td><MudButton OnClick="() => Edit(g)" Disabled="@Busy">تغییر وضعیت</MudButton></td></RowCells>
+        </AppDataTable>
+    </section>
+</div>
+<LmsDialog @bind-Visible="_open" Title="تخصیص قلمرو آزمون" Error="@Error" Busy="@Busy" OnSave="Save">
+    <div class="lms" dir="rtl">
+        @if (_existing is null)
+        {
+            <div class="lms-row"><label>جستجوی حساب<input @bind="_query" maxlength="80" /></label><MudButton Disabled="@Busy" OnClick="Find">یافتن</MudButton></div>
+            <LmsChoice Label="حساب" Options="@_users" @bind-Value="_user" />
+            <label>نقش<select @bind="_role" disabled="@Busy"><option value="FacultyExamOffice">دایره امتحان دانشکده</option><option value="ExamCenter">مرکز آزمون</option></select></label>
+        }
+        else { <p>@_existing.DisplayName · @RoleLabel(_existing.Role) · @_existing.FacultyTitle</p> }
+        <label><input type="checkbox" @bind="_active" disabled="@Busy" /> نقش در این دانشکده فعال باشد.</label>
+    </div>
+</LmsDialog>
+
+@code {
+    private CatalogRow[] _faculties = [], _users = [];
+    private ExamStaffGrantInfo[] _grants = [];
+    private ExamStaffGrantInfo? _existing;
+    private Guid? _faculty, _user;
+    private Guid _grantFaculty;
+    private ExamStaffRole _role;
+    private bool _open, _active;
+    private string _query = "";
+    protected override Task OnInitializedAsync() => Run(async () => { _faculties = await Get<CatalogRow[]>("catalog/faculties"); });
+    private Task SelectFaculty(Guid? id) => Run(async () => { _faculty = id; _grants = []; await Load(); });
+    private async Task Load() { if (_faculty is { } id) _grants = await Get<ExamStaffGrantInfo[]>($"exam-bank/staff/grants/{id:D}"); }
+    private void NewGrant() { if (_faculty.HasValue) Edit(null); }
+    private void Edit(ExamStaffGrantInfo? g)
+    {
+        ClearError(); _existing = g; _grantFaculty = g?.FacultyId ?? _faculty!.Value; _user = g?.UserId;
+        _role = g?.Role ?? ExamStaffRole.FacultyExamOffice; _active = g?.Active ?? true; _query = ""; _users = []; _open = true;
+    }
+    private Task Find() => Run(async () =>
+    {
+        if (_query.Trim().Length < 2) throw new ArgumentException("برای یافتن حساب حداقل دو نویسه وارد کنید.");
+        _user = null;
+        var result = await Api.GetAsync<PageResult<UserRow>>($"api/admin/users/manage?q={Q(_query)}&page=1");
+        _users = result.Items.Select(x => new CatalogRow(x.UserId,x.DisplayName)).ToArray();
+    },inlineErrors: true);
+    private Task Save() => Run(async () =>
+    {
+        if (_user is not { } user) throw new ArgumentException("حساب را انتخاب کنید.");
+        _ = await Post<Guid>("exam-bank/staff/grants",new ExamStaffGrantEdit(user,_grantFaculty,_role,_active));
+        _open = false; Snack.Add("قلمرو ثبت شد.",Severity.Success); await Load();
+    },inlineErrors: true);
+    internal static string RoleLabel(ExamStaffRole role) => role == ExamStaffRole.FacultyExamOffice ? "دایره امتحان دانشکده" : "مرکز آزمون";
+}

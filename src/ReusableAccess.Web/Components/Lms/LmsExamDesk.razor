@@ -1,0 +1,100 @@
+@page "/lms/exam-desk"
+@attribute [Authorize]
+@inherits LmsPage
+
+<PageTitle>میز کار آزمون</PageTitle>
+<div class="lms" dir="rtl">
+    <header class="lms-head"><h1>میز کار آزمون</h1><p>پرونده‌ها بر اساس قلمرو اختصاص داده‌شده، نه عنوان نقش عمومی.</p></header>
+    @if(Error is not null && !_open){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+    @if(Busy && !_open){<MudProgressLinear Indeterminate="true" />}
+    @if(_home is {} home)
+    {
+        @if(!home.Office&&!home.Center){<p>برای این حساب نقش فعال دایره یا مرکز ثبت نشده، یا طراح آزمون غیرفعال است.</p>}
+        else
+        {
+            <button type="button" disabled="@Busy" @onclick="Refresh">تازه‌سازی</button>
+            <div class="ra-data-table-frame"><table class="ra-data-table"><thead><tr><th>عنوان</th><th>درس و گروه</th><th>زمان</th><th>گردش</th><th>برگزاری</th><th>بازکردن با نقش</th></tr></thead><tbody>
+                @foreach(var row in home.Exams)
+                {
+                    <tr><td>@row.Title</td><td>@row.Course · @row.Group</td><td>@DateText(row.StartsUtc)</td><td>@ExamDesignLabels.State(row.State)</td><td>@ExamDesignLabels.Held(row.Held)</td>
+                        <td>@if(home.Office){<button type="button" disabled="@Busy" @onclick="()=>Open(row.Id,ExamDesignRole.Office)">دایره</button>}
+                        @if(home.Center && row.State!=ExamDesignState.Faculty){<button type="button" disabled="@Busy" @onclick="()=>Open(row.Id,ExamDesignRole.Center)">مرکز</button>}</td></tr>
+                }
+            </tbody></table></div>
+            @if(home.Exams.Length==0){<p>پرونده‌ای در قلمرو شما نیست.</p>}
+        }
+    }
+</div>
+<LmsDialog Visible="@_open" VisibleChanged="Close" Title="پروندهٔ آزمون" Width="MaxWidth.Large" Busy="@Busy" Error="@Error">
+    @if(_case is {} c)
+    {
+        <section class="lms" dir="rtl">
+            <h2>@c.Exam.Title · @c.Exam.Course</h2><p>@ExamDesignLabels.State(c.Exam.State) · @ExamDesignLabels.Held(c.Exam.Held) · @DateText(c.Exam.StartsUtc)</p>
+            <p>فهرست: @Fa(c.RosterCount) ردیف · @(c.RosterApproved?"تأییدشده":"تأییدنشده") | سؤال‌ها: @(c.QuestionApproved?"تأییدشده":"تأییدنشده")</p>
+            @if(c.RosterIssue is not null){<p class="lms-warn">ایراد فهرست: @c.RosterIssue</p>}
+            @if(_role==ExamDesignRole.Office && c.Exam.State==ExamDesignState.Faculty)
+            {
+                <label>تاریخ و ساعت شمسی جدید<input @bind="_time" dir="ltr" /></label>
+                <label>پیوست فهرست آزمون (XLSX)<InputFile OnChange="Upload" accept=".xlsx" disabled="@Busy" /></label>
+                <p class="lms-muted">ستون رمز وارد نمی‌شود و هیچ حساب یا ثبت‌نامی ساخته نمی‌شود.</p>
+            }
+            @if(_role==ExamDesignRole.Center && (c.Exam.State is ExamDesignState.Center or ExamDesignState.Finalized))
+            {<MudButton Disabled="@Busy" OnClick="ShowQuestions">سؤال‌های نسخهٔ ارجاع‌شده</MudButton>}
+            @if(c.Exam.State==ExamDesignState.Finalized || _role==ExamDesignRole.Center && c.Exam.State==ExamDesignState.Center)
+            {<MudButton Disabled="@Busy" OnClick="ShowKeys">نمایش شمارهٔ سؤال و کلید</MudButton>}
+            @if(c.RosterCount>0){<MudButton Disabled="@Busy" OnClick="ShowRoster">پیش‌نمایش فهرست داوطلبان</MudButton>}
+            @if(_role==ExamDesignRole.Center && c.Exam.State==ExamDesignState.Finalized)
+            {<a class="lms-file" href="@($"/bff/lms/exam-design/staff/{c.Exam.Id:D}/questions.docx")" data-enhance-nav="false">DOCX نهایی مرکز</a>}
+            @if(c.Actions.Any(x=>x.StartsWith("return-",StringComparison.Ordinal)))
+            {<label>شرح ایراد برای برگشت<textarea @bind="_note" maxlength="1200"></textarea></label>}
+            <div class="lms-row">@foreach(var action in c.Actions)
+            {<MudButton Disabled="@Busy" OnClick="()=>Ask(action)">@Label(action)</MudButton>}</div>
+            @if(_confirm is {} name)
+            {<MudAlert Severity="Severity.Warning">آیا «@Label(name)» روی نسخهٔ نمایش‌داده‌شده ثبت شود؟ <MudButton Disabled="@Busy" OnClick="Act">تأیید اقدام</MudButton></MudAlert>}
+            @if(_questions.Length>0){<ol>@foreach(var q in _questions){<li value="@q.Number">@if(q.ScenarioTitle is not null){<strong>@q.ScenarioTitle</strong><p>@q.Scenario</p>}<RichBodyView Body="@q.Stem" /><ol>@for(int i=0;i<q.Options.Length;i++){if(q.Options[i] is {} op){<li value="@(i+1)">@op</li>}}</ol></li>}</ol>}
+            @if(_keys.Length>0){<details open><summary>کلید نسخهٔ مجاز</summary><ul>@foreach(var k in _keys){<li>سؤال @Fa(k.Number) · گزینهٔ @Fa(k.Key)</li>}</ul></details>}
+            @if(_roster.Length>0){<details open><summary>فهرست آزمون · @Fa(_roster.Length) داوطلب</summary><ul>@foreach(var p in _roster){<li>@p.FirstName @p.LastName · داوطلب @p.Candidate · سالن @p.Room · صندلی @p.Seat</li>}</ul></details>}
+            <details><summary>تاریخچه</summary><ul>@foreach(var e in c.Trail){<li>@DateText(e.AtUtc) · @e.Action</li>}</ul></details>
+        </section>
+    }
+</LmsDialog>
+@code {
+    private ExamDesignStaffHome? _home;
+    private ExamDesignStaffCase? _case;
+    private ExamDesignRole _role;
+    private ExamDesignVisibleQuestion[] _questions=[];
+    private ExamDesignKeyLine[] _keys=[];
+    private ExamDesignRosterLine[] _roster=[];
+    private bool _open;
+    private string _time="",_note="";
+    private string? _confirm;
+    private string Root=>$"exam-design/staff/{_case!.Exam.Id:D}";
+    private string RoleQuery=>$"role={(int)_role}";
+    protected override Task OnInitializedAsync()=>Refresh();
+    private Task Refresh()=>Run(Load);
+    private async Task Load()=>_home=await Get<ExamDesignStaffHome>("exam-design/staff");
+    private Task Open(Guid id,ExamDesignRole role)=>Run(async()=>
+    { var info=await Get<ExamDesignStaffCase>($"exam-design/staff/{id:D}/case?role={(int)role}");_role=role;_open=true;Set(info); },inlineErrors:true);
+    private void Set(ExamDesignStaffCase c){_case=c;_time=DateInput(c.Exam.StartsUtc)??"";_note="";_questions=[];_keys=[];_roster=[];_confirm=null;}
+    private void Close(bool v){if(!Busy&&!v){_open=false;_case=null;_questions=[];_keys=[];_roster=[];_confirm=null;ClearError();}}
+    private void Ask(string action){_confirm=action;ClearError();}
+    private Task Act()=>Run(async()=>
+    {
+        if(_confirm is not {} a || _case is not {} c)return;
+        Set(await Post<ExamDesignStaffCase>($"{Root}/action?{RoleQuery}",new ExamDesignStaffAction(c.Revision,a,a=="schedule"?DateOrNull(_time):null,_note)));
+        await Load();
+    },inlineErrors:true);
+    private Task Upload(InputFileChangeEventArgs e)=>Run(async()=>
+    {
+        if(_case is null)return;
+        if(!e.File.Name.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)||e.File.Size is <=0 or >2_097_152)throw new ArgumentException("فایل XLSX تا ۲ مگابایت انتخاب کنید.");
+        using var b=new MemoryStream();
+        try{await using var stream=e.File.OpenReadStream(2_097_152);await stream.CopyToAsync(b);}
+        catch(IOException){throw new ArgumentException("خواندن فایل کامل نشد.");}
+        Set(await Post<ExamDesignStaffCase>($"{Root}/roster",new ExamDesignRosterSwap(_case.Revision,b.ToArray())));await Load();
+    },inlineErrors:true);
+    private Task ShowQuestions()=>Run(async()=>_questions=await Get<ExamDesignVisibleQuestion[]>($"{Root}/questions"),inlineErrors:true);
+    private Task ShowKeys()=>Run(async()=>_keys=await Get<ExamDesignKeyLine[]>($"{Root}/key?{RoleQuery}"),inlineErrors:true);
+    private Task ShowRoster()=>Run(async()=>_roster=await Get<ExamDesignRosterLine[]>($"{Root}/roster?{RoleQuery}"),inlineErrors:true);
+    private static string Label(string action)=>action switch{"schedule"=>"ثبت زمان / تعویق","forward"=>"ارسال به مرکز","approve-questions"=>"تأیید سؤال‌ها","approve-roster"=>"تأیید فهرست","return-questions"=>"برگشت سؤال به استاد","return-roster"=>"برگشت فهرست به دایره","held"=>"برگزار شد","not-held"=>"برگزار نشد",_=>"لغو آزمون"};
+}

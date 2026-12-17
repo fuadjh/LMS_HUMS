@@ -1,0 +1,47 @@
+@page "/lms/exam-print/{Offering:guid}/{Exam:guid}"
+@layout ExamPrintLayout
+@attribute [Authorize]
+@inject ConsoleApi Api
+@inject IJSRuntime JS
+
+<PageTitle>@(_print?.Title ?? "برگهٔ آزمون")</PageTitle>
+<div class="exam-print" dir="rtl">
+@if(_error is not null){<p role="alert">@_error</p>}
+else if(_print is {} p)
+{
+    <button type="button" class="exam-print-action" @onclick="Print">چاپ / ذخیره به‌صورت PDF</button>
+    <header class="exam-paper-head"><strong>دانشگاه علوم پزشکی هرمزگان</strong><h1>@p.Title</h1><p>@p.Course · گروه @p.Group · @LmsPage.DateText(p.StartsUtc) @if(p.Minutes.HasValue){<span> · مدت @LmsPage.Fa(p.Minutes) دقیقه</span>}</p>
+        <p>نام و نام خانوادگی: ...................................... شمارهٔ دانشجویی: ........................</p>
+        @if(p.Description is not null){<p>@p.Description</p>}
+    </header>
+    @foreach(var item in p.Items)
+    {
+        <section class="exam-paper-question" @key="item.Number">
+            @if(item.ScenarioTitle is not null && _first.TryGetValue(item.ScenarioTitle,out int first))
+            {
+                @if(first==item.Number){<aside><strong>@item.ScenarioTitle</strong><p>@item.Scenario</p></aside>}
+                else{<p><small>@item.ScenarioTitle · متن در سؤال @LmsPage.Fa(first)</small></p>}
+            }
+            <strong>سؤال @LmsPage.Fa(item.Number)</strong><RichBodyView Body="@item.Stem" />
+            <ol>@for(int i=0;i<item.Options.Length;i++){if(!string.IsNullOrWhiteSpace(item.Options[i])){<li value="@(i+1)">@item.Options[i]</li>}}</ol>
+            @if(item.Source is not null){<p><small>منبع: @item.Source</small></p>}
+        </section>
+    }
+}
+else{<p>در حال دریافت برگه…</p>}
+</div>
+@code {
+    [Parameter] public Guid Offering { get; set; }
+    [Parameter] public Guid Exam { get; set; }
+    private ExamDesignPrintable? _print;
+    private string? _error;
+    private Dictionary<string,int> _first=new();
+    protected override async Task OnParametersSetAsync()
+    {
+        _print=null;_error=null;
+        try{_print=await Api.GetAsync<ExamDesignPrintable>($"api/lms/exam-design/offering/{Offering:D}/print/{Exam:D}");
+            _first=_print.Items.Where(i=>i.ScenarioTitle is not null).GroupBy(i=>i.ScenarioTitle!).ToDictionary(g=>g.Key,g=>g.First().Number);}
+        catch(ConsoleApiException ex){_error=ex.Message;}
+    }
+    private async Task Print()=>await JS.InvokeVoidAsync("print");
+}

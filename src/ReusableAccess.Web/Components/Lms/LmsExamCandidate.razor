@@ -1,0 +1,72 @@
+@inherits LmsPage
+@implements IDisposable
+
+@if(_rows.Length>0 || _examId.HasValue || Error is not null)
+{
+    <section dir="rtl" class="lms-card exam-candidate" aria-label="آزمون‌های الکترونیک">
+        <h2>آزمون الکترونیک</h2>
+        @if(Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+        @if(_examId is null)
+        {
+            <ul>@foreach(var r in _rows){<li><strong>@r.Title</strong> · شروع: @DateText(r.StartsUtc) · آخرین ورود: @DateText(r.LastStartUtc)
+                <MudButton Disabled="@(Busy || (!r.Started && (DateTimeOffset.UtcNow<r.StartsUtc || DateTimeOffset.UtcNow>=r.LastStartUtc)))" OnClick="()=>Open(r)">@(r.Started?"بازگشایی تلاش":"شروع آزمون")</MudButton></li>}</ul>
+        }
+        else if(_item is {} v)
+        {
+            @if(v.Done){<p role="status">پاسخ‌های ثبت‌شده محفوظ‌اند. این تلاش تحویل شده یا مهلت آن پایان یافته است.</p><MudButton Disabled="@Busy" OnClick="BackToList">بازگشت به فهرست</MudButton>}
+            else if(v.Item is {} q)
+            {
+                <div class="lms-row" aria-label="زمان آزمون"><strong>سؤال @Fa(q.Number) از @Fa(v.Count)</strong><span>ماندهٔ کل: <bdi dir="ltr">@Remaining(v.DeadlineUtc)</bdi></span>
+                @if(v.QuestionDeadlineUtc is {} deadline){<span>ماندهٔ سؤال: <bdi dir="ltr">@Remaining(deadline)</bdi></span>}</div>
+                @if(q.ScenarioTitle is not null){<aside class="exam-scenario"><strong>@q.ScenarioTitle · سؤال @Fa(v.ScenarioOrdinal) از @Fa(v.ScenarioCount) این سناریو</strong><p>@q.Scenario</p></aside>}
+                <RichBodyView Body="@q.Stem" />
+                <fieldset disabled="@(Busy || Expired(v.DeadlineUtc) || v.QuestionDeadlineUtc is {} t && Expired(t))"><legend>پاسخ خود را انتخاب کنید</legend>
+                    @for(int j=0;j<q.Options.Length;j++){int ix=j+1;if(q.Options[j] is {Length:>0} op){<label class="exam-answer"><input type="radio" name="exam-candidate-choice" checked="@(v.Selected==ix)" @onchange='()=>Change("select",ix)'  /><span>@op</span></label>}}
+                </fieldset>
+                @if(q.Source is not null){<small>منبع: @q.Source</small>}
+                <div class="lms-row">
+                    @if(v.CanBack&&q.Number>1){<MudButton Disabled="@Busy" OnClick='()=>Change("back")'>سؤال قبل</MudButton>}
+                    @if(q.Number<v.Count){<MudButton Disabled="@Busy" Color="Color.Primary" OnClick='()=>Change("next")'>سؤال بعد</MudButton>}
+                    <MudButton Disabled="@Busy" OnClick="RefreshAttempt">همگام‌سازی</MudButton>
+                    @if(_confirm){<MudButton Disabled="@Busy" Color="Color.Warning" OnClick='()=>Change("finish")'>تأیید تحویل نهایی</MudButton>}
+                    else{<MudButton Disabled="@Busy" OnClick="()=>_confirm=true">تحویل آزمون</MudButton>}
+                </div>
+            }
+        }
+    </section>
+}
+@code {
+    [Parameter] public Guid Offering { get; set; }
+    private readonly CancellationTokenSource _life=new();
+    private ExamDesignStudentRow[] _rows=[];
+    private Guid? _examId;
+    private ExamDesignAttemptView? _item;
+    private bool _confirm;
+    private string Root=>$"exam-design/offering/{Offering:D}/student";
+    protected override async Task OnInitializedAsync(){await Run(List);_=Clock();}
+    private async Task List(){_rows=await Get<ExamDesignStudentRow[]>(Root,_life.Token);}
+    private Task Open(ExamDesignStudentRow r)=>Run(async()=>
+    {
+        var x = r.Started?await Get<ExamDesignAttemptView>($"{Root}/{r.Id:D}",_life.Token):
+            await Api.PostAsync<ExamDesignAttemptView>($"api/lms/{Root}/{r.Id:D}/start",new{},_life.Token);
+        _examId=r.Id;_item=x;_confirm=false;
+    },inlineErrors:true);
+    private Task BackToList()=>Run(async()=>{_item=null;_examId=null;await List();},inlineErrors:true);
+    private Task RefreshAttempt()=>Run(async()=>{if(_examId is Guid id)_item=await Get<ExamDesignAttemptView>($"{Root}/{id:D}",_life.Token);},inlineErrors:true);
+    private Task Change(string action,int? choice=null)=>Run(async()=>
+    {
+        if(_examId is not Guid id||_item is not {} v)return;
+        _item=await Api.PostAsync<ExamDesignAttemptView>($"api/lms/{Root}/{id:D}/answer",new ExamDesignAttemptChange(v.Revision,choice,action),_life.Token);
+        _confirm=false;
+    },inlineErrors:true);
+    private async Task Clock()
+    {
+        using var clock=new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try{while(await clock.WaitForNextTickAsync(_life.Token))
+        {if(_examId.HasValue||_rows.Length>0){await InvokeAsync(StateHasChanged);}}}
+        catch(OperationCanceledException) when(_life.IsCancellationRequested){}
+    }
+    private static bool Expired(DateTimeOffset t)=>t<=DateTimeOffset.UtcNow;
+    private static string Remaining(DateTimeOffset t){var v=t-DateTimeOffset.UtcNow;return (v>TimeSpan.Zero?v:TimeSpan.Zero).ToString(@"hh\:mm\:ss");}
+    public void Dispose(){_life.Cancel();_life.Dispose();}
+}

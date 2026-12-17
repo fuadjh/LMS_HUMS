@@ -1,0 +1,34 @@
+@page "/lms/admin/exam-access"
+@attribute [Authorize(Policy = "ConsoleAdmin")]
+@inherits LmsPage
+
+<PageTitle>قلمرو کارکنان آزمون</PageTitle>
+<div class="lms lms-admin" dir="rtl">
+    <header class="lms-head"><h1>قلمرو کارکنان آزمون</h1><p>دایرهٔ دانشکده و مرکز، فقط با انتساب صریح به دانشکده.</p></header>
+    @if(Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+    <section class="lms-card">
+        <LmsChoice Label="دانشکده" Options="@_faculties" Value="@_faculty" ValueChanged="SelectFaculty" Disabled="@Busy" />
+        <div class="lms-row"><label>جستجوی حساب<input @bind="_query" maxlength="80" disabled="@Busy" /></label><button type="button" disabled="@Busy" @onclick="Find">یافتن حساب</button></div>
+        <LmsChoice Label="حساب" Options="@_users" @bind-Value="_user" Disabled="@Busy" />
+        <label>نقش<select @bind="_role" disabled="@Busy"><option value="Office">دایره امتحان دانشکده</option><option value="Center">مرکز آزمون</option></select></label>
+        <MudButton Color="Color.Primary" Disabled="@(Busy||!_faculty.HasValue||!_user.HasValue)" OnClick="Add">تخصیص صریح</MudButton>
+        <ul>@foreach(var g in _rows){<li>@g.Name · @(g.Role==ExamDesignRole.Office?"دایره":"مرکز") · @g.Faculty <button type="button" disabled="@Busy" @onclick="()=>Remove(g)">آماده‌سازی لغو</button></li>}</ul>
+        @if(_pending is {} pending){<MudAlert Severity="Severity.Warning">لغو نقش برای @pending.Name؟ <MudButton OnClick="Confirm" Disabled="@Busy">تأیید لغو</MudButton><button type="button" @onclick="()=>_pending=null">انصراف</button></MudAlert>}
+    </section>
+</div>
+@code {
+    private CatalogRow[] _faculties=[],_users=[];
+    private ExamDesignGrantRow[] _rows=[];
+    private Guid? _faculty,_user;
+    private ExamDesignRole _role=ExamDesignRole.Office;
+    private string _query="";
+    private ExamDesignGrantRow? _pending;
+    protected override Task OnInitializedAsync()=>Run(async()=>_faculties=await Get<CatalogRow[]>("catalog/faculties"),inlineErrors:true);
+    private Task SelectFaculty(Guid? id)=>Run(async()=>{_faculty=id;_rows=[];_pending=null;await Load();},inlineErrors:true);
+    private async Task Load(){if(_faculty is Guid id)_rows=await Get<ExamDesignGrantRow[]>($"exam-design/grants/{id:D}");}
+    private Task Find()=>Run(async()=>{if(_query.Trim().Length<2)throw new ArgumentException("حداقل دو نویسه وارد کنید.");_user=null;
+        var page=await Api.GetAsync<PageResult<UserRow>>($"api/admin/users/manage?q={Q(_query)}&page=1");_users=page.Items.Select(x=>new CatalogRow(x.UserId,x.DisplayName)).ToArray();},inlineErrors:true);
+    private Task Add()=>Run(async()=>{if(_faculty is Guid f && _user is Guid u){await Post<bool>("exam-design/grants",new ExamDesignAccessGrant(u,f,_role,true));await Load();}},inlineErrors:true);
+    private void Remove(ExamDesignGrantRow g)=>_pending=g;
+    private Task Confirm()=>Run(async()=>{if(_pending is {} g){await Post<bool>("exam-design/grants",new ExamDesignAccessGrant(g.UserId,g.FacultyId,g.Role,false));_pending=null;await Load();}},inlineErrors:true);
+}

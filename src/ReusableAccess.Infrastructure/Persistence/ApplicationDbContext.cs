@@ -28,5 +28,6 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         ReusableAccess.Infrastructure.Academics.OnlineClassModel.Configure(modelBuilder);
         ReusableAccess.Infrastructure.Academics.AiAdminModel.Configure(modelBuilder);
         ReusableAccess.Infrastructure.Academics.CourseSyllabusModel.Configure(modelBuilder);
+        ReusableAccess.Infrastructure.Academics.ExamDesignModel.Configure(modelBuilder);
     }
 }

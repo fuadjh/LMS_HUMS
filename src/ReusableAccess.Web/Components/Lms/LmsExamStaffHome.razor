@@ -1,0 +1,23 @@
+@page "/lms/exam-staff"
+@attribute [Authorize]
+@inherits LmsPage
+
+<PageTitle>میز کار آزمون</PageTitle>
+<div class="lms" dir="rtl">
+    <header class="lms-head"><h1>میز کار آزمون</h1><p>قلمروهای فعال شما برای آزمون‌های دانشگاه.</p></header>
+    <section class="lms-card">
+        @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+        else if (Busy) { <p role="status">در حال بررسی قلمروها…</p> }
+        else if (_scopes.Length == 0) { <p>هیچ قلمرو آزمون فعالی برای این حساب ثبت نشده است.</p> }
+        else
+        {
+            <ul>@foreach (var scope in _scopes) { <li>@LmsExamStaffAdmin.RoleLabel(scope.Role) · @scope.FacultyTitle</li> }</ul>
+            <p>در این نسخه تخصیص نقش فعال است. بررسی پرونده و مشاهدهٔ کلید پس از اضافه‌شدن گردشِ نسخهٔ آزمون فعال می‌شود؛ بانک خصوصی استاد برای این نقش‌ها باز نیست.</p>
+        }
+    </section>
+</div>
+
+@code {
+    private ExamStaffScope[] _scopes = [];
+    protected override Task OnInitializedAsync() => Run(async () => { _scopes = await Get<ExamStaffScope[]>("exam-bank/staff/me"); });
+}

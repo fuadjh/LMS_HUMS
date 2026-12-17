@@ -119,6 +119,8 @@
     {
         yield return new("نمای کلی", HomeUrl, Icons.Material.Filled.Home);
         if (_home is not { } home) yield break;
+        if (home.PlatformAdmin || EffectiveMode is "entry" or "admin" or "teacher") yield return new("میز کار آزمون", "/lms/exam-desk", Icons.Material.Filled.Assignment);
+        if (home.PlatformAdmin && EffectiveMode == "admin") yield return new("قلمرو کارکنان آزمون", "/lms/admin/exam-access", Icons.Material.Filled.Security);
         Link[] choices = EffectiveMode switch
         {
             "admin" => [new("ساختار و تقویم آموزشی", "/lms/admin/catalog", Icons.Material.Filled.School, LmsPermissions.CatalogRead),
