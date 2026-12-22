@@ -76,11 +76,14 @@
             {
                 <fieldset class="ra-date-clock">
                     <legend>زمان به وقت @ZoneLabel</legend>
-                    <label class="ra-date-check">
-                        <input type="checkbox" @bind="_dateOnly" @bind:after="ClearPickerError" />
-                        تاریخ بدون ساعت
-                    </label>
-                    @if (!_dateOnly)
+                    @if (!RequireTime)
+                    {
+                        <label class="ra-date-check">
+                            <input type="checkbox" @bind="_dateOnly" @bind:after="ClearPickerError" />
+                            تاریخ بدون ساعت
+                        </label>
+                    }
+                    @if (RequireTime || !_dateOnly)
                     {
                         <div class="ra-date-clock-parts">
                             <label>ساعت <input type="text" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="2"

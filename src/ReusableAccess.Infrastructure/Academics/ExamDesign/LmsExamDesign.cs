@@ -89,10 +89,14 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         return new(Row(r,o),Body(r,true),r.QuestionApproved,r.RosterApproved,history.QuestionIssue,history.Trail)
         {
             CanRevise=CanRevise(r) && editable,
+            CanWithdrawPublication=editable && access.HasTeacher(LmsPermissions.Publish) && BeforeOnlineStart(r,data.Now),
             CanCopy=editable,
             QuestionRevisions=history.QuestionRevisions ?? []
         };
     }
+    private static bool BeforeOnlineStart(ExamDesignDraft r,DateTimeOffset now)=>
+        r.Mode==N(ExamDesignMode.Electronic) && r.State==N(ExamDesignState.Published) &&
+        r.StartsUtc is { } start && now<start;
     private static bool CanRevise(ExamDesignDraft r)=>r.State==N(ExamDesignState.Draft) && !r.QuestionApproved;
     private sealed record Journal(string? QuestionIssue,string? RosterIssue,ExamDesignTrail[] Trail,
         ExamDesignQuestionRevision[]? QuestionRevisions=null);
@@ -293,6 +297,19 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     {
         await using var tx=await data.Transaction(ct); var o=await Teacher(offering,true,ct);
         var r=await OwnExam(offering,exam,true,ct);Rev(r.Revision,input.ExpectedRevision);
+        if(input.Action=="unpublish")
+        {
+            await access.AsTeacher(LmsPermissions.Publish,ct);
+            const string unavailable="فقط آزمون آنلاینِ منتشرشده، پیش از زمان آغاز و بدون تلاش داوطلب، قابل بازگشت به پیش‌نویس است.";
+            if(!BeforeOnlineStart(r,data.Now))throw LmsError.Conflict(unavailable);
+            // The attempt writer uses the same serializable transaction and requires Published.
+            if(await data.Read<ExamDesignAttempt>().AnyAsync(a=>a.ExamId==r.Id,ct) || !BeforeOnlineStart(r,data.Now))
+                throw LmsError.Conflict(unavailable);
+            r.State=N(ExamDesignState.Draft);
+            r.Revision=Guid.NewGuid();
+            Log(r,"خروج از انتشار آنلاین و بازگشت به پیش‌نویس");
+            return await data.Finish(tx,Row(r,o),exam,ct);
+        }
         var form=Body(r,input.Action=="submit" && r.Mode==N(ExamDesignMode.Center));
         if(input.Action=="submit" && r.Mode==N(ExamDesignMode.Center) && r.State==N(ExamDesignState.Draft))
         {

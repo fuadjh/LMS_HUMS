@@ -81,6 +81,7 @@ public sealed record ExamDesignDetail(ExamDesignRow Row, ExamDesignForm Form, bo
     string? QuestionIssue, ExamDesignTrail[] Trail)
 {
     public bool CanRevise { get; init; }
+    public bool CanWithdrawPublication { get; init; }
     public bool CanCopy { get; init; }
     public ExamDesignQuestionRevision[] QuestionRevisions { get; init; } = [];
 }

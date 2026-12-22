@@ -230,16 +230,16 @@ else if (_home is { Enabled:true })
                             <fieldset class="exam-fields exam-form" disabled="@(Busy || Locked)" @oninput="MarkDirty">
                                 <legend>زمان‌بندی و تنظیمات این مسیر</legend>
                                 <div class="exam-cols">
-                                    <label>تاریخ و ساعت شمسی آغاز<input @bind="_starts" disabled="@Returned" dir="ltr" placeholder="۱۴۰۵/۱۰/۲۵ ۰۹:۰۰" /></label>
+                                    <PersianDateField Label="تاریخ و ساعت آغاز آزمون" Value="@_starts" ValueChanged="SetStarts" RequireTime="true" Disabled="@(Busy || Locked || Returned)" />
                                     <div><small>مدت ثبت‌شده</small><p>@Fa(_form.Minutes) دقیقه</p></div>
                                 </div>
                                 @if(Returned){<small class="lms-muted">برای اصلاح پروندهٔ برگشتی، زمان آغاز و مدت برگزاری ثابت‌اند.</small>}
                                 @if(_form.Mode==ExamDesignMode.Electronic)
                                 {
                                     <div class="exam-cols">
-                                        <label>آخرین زمان مجاز شروع<input dir="ltr" @bind="_last" placeholder="تاریخ شمسی و ساعت" /></label>
+                                        <PersianDateField Label="آخرین زمان مجاز شروع" Value="@_last" ValueChanged="SetLast" RequireTime="true" Disabled="@(Busy || Locked)" />
                                         <label>سیاست پایان<select @bind="_form.Timing"><option value="CommonEnd">پایان مشترک</option><option value="FullFromStart">مدت کامل از شروع هر دانشجو</option></select></label>
-                                        @if(_form.Timing==ExamDesignTiming.CommonEnd){<label>پایان مشترک<input dir="ltr" @bind="_ends" placeholder="تاریخ شمسی و ساعت" /></label>}
+                                        @if(_form.Timing==ExamDesignTiming.CommonEnd){<PersianDateField Label="تاریخ و ساعت پایان مشترک" Value="@_ends" ValueChanged="SetEnds" RequireTime="true" Disabled="@(Busy || Locked)" />}
                                     </div>
                                     @if(_form.Timing==ExamDesignTiming.FullFromStart && LatestEnd is {} end){<small>دیرترین پایان: @end</small>}
                                     <label class="exam-check"><input type="checkbox" @bind="_form.CanGoBack" /> اجازهٔ بازگشت به سؤال قبلی</label>
@@ -260,7 +260,7 @@ else if (_home is { Enabled:true })
                                 else if(Written)
                                 {
                                     <div class="exam-cols">
-                                        <label>تاریخ اختیاری برگه<input @bind="_starts" dir="ltr" placeholder="۱۴۰۵/۱۰/۲۵ ۰۹:۰۰" /></label>
+                                        <PersianDateField Label="تاریخ و ساعت برگه (اختیاری)" Value="@_starts" ValueChanged="SetStarts" RequireTime="true" Disabled="@(Busy || Locked)" />
                                         <label>مدت (دقیقه)<input type="number" min="1" max="240" @bind="_form.Minutes" /></label>
                                     </div>
                                 }
@@ -275,6 +275,13 @@ else if (_home is { Enabled:true })
                             <p>سؤال‌ها: @(center.QuestionApproved?"تأیید شد":"در انتظار") · فهرست: @(center.RosterApproved?"تأیید شد":"در انتظار")</p>
                             <ul>@foreach(var log in center.Trail){<li><bdi>@DateText(log.AtUtc)</bdi> · @log.Action</li>}</ul>
                         </details>
+                    }
+                    @if(CanWithdraw)
+                    {
+                        <div class="exam-notice">
+                            <p>تا قبل از زمان آغاز می‌توانید آزمون را از دسترس داوطلبان خارج و دوباره ویرایش کنید.</p>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Disabled="@Busy" OnClick="AskWithdraw">بازگشت به ویرایش</MudButton>
+                        </div>
                     }
                     @if(HasAction && !Locked)
                     {
@@ -419,6 +426,10 @@ else if (_home is { Enabled:true })
                 }
             </ol>
         }
+        else if(_withdrawConfirm)
+        {
+            <p>آزمون از نمای دانشجو خارج می‌شود و به پیش‌نویس برمی‌گردد. سؤال‌ها و زمان‌بندی ذخیره‌شده حذف نمی‌شوند. برای دسترسی دوبارهٔ دانشجویان، آزمون را مجدداً منتشر کنید.</p>
+        }
         else if(_actionConfirm && _detail is {} confirm)
         {
             <div class="exam-form"><h3>@confirm.Row.Title</h3><p>@OfferingLabel · @Fa(confirm.Row.Count) سؤال</p>
@@ -543,9 +554,10 @@ else if (_home is { Enabled:true })
             {<MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="SaveAndNext">ثبت و سؤال بعدی</MudButton>}
         }
         else if(_removing is not null){<MudButton Color="Color.Warning" Disabled="@Busy" OnClick="RemoveItem">برداشتن از طرح</MudButton>}
+        else if(_withdrawConfirm){<MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@Busy" OnClick="WithdrawPublication">تأیید بازگشت به ویرایش</MudButton>}
         else if(_actionConfirm){<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || !CanAct)" OnClick="Act">@($"تأیید نهایی {PrimaryAction}")</MudButton>}
         else if(_tool is "word" or "bank" or "copy" or "quick" or "ai")
         {<MudButton Disabled="@Busy" OnClick='()=>Tool("sources")'>بازگشت به منابع</MudButton>}
-        <MudButton Disabled="@Busy" OnClick="()=>CloseModal(false)">@(_actionConfirm || _removing is not null || _editor is not null && !_readQuestion?"انصراف":"بستن")</MudButton>
+        <MudButton Disabled="@Busy" OnClick="()=>CloseModal(false)">@(_withdrawConfirm || _actionConfirm || _removing is not null || _editor is not null && !_readQuestion?"انصراف":"بستن")</MudButton>
     </Actions>
 </AppModal>

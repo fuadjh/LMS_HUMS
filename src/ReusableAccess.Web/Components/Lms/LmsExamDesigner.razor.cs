@@ -29,6 +29,7 @@ public partial class LmsExamDesigner
     private ExamDesignForm _form=new();
     private List<ExamDesignQuestion> _items=[];
     private List<ExamDesignQuestion> _suggestions=[];
+    private bool _withdrawConfirm;
     private bool _editAi,_open,_dirty,_acceptUnknown,_actionConfirm,_preview,_printPreview,_readQuestion;
     private bool _includeScenarios=true,_consent,_rememberStage,_stepTouched;
     private Guid? _reloadId;
@@ -65,7 +66,7 @@ public partial class LmsExamDesigner
     }
     private bool BankOnly=>_form.Mode==ExamDesignMode.Bank;
     private bool Returned=>_detail?.QuestionIssue is not null;
-    private bool ModalOpen=>_editor is not null || _removing is not null || _preview || _actionConfirm || _tool.Length>0;
+    private bool ModalOpen=>_withdrawConfirm || _editor is not null || _removing is not null || _preview || _actionConfirm || _tool.Length>0;
     internal bool HasUnsavedWork=>_open && !Locked && (_editor is not null || _suggestions.Count>0 ||
         (_dirty && (_detail is not null || _items.Count>0 || !string.IsNullOrWhiteSpace(_form.Title) || !string.IsNullOrWhiteSpace(_form.ArchiveNote))));
     private string OfferingLabel=>_home is {} h?$"{h.Course} · گروه {Fa(h.Group)} · {Fa(h.Term)}":"ارائهٔ جاری";
@@ -130,7 +131,7 @@ public partial class LmsExamDesigner
     private Task CompareWithBank(Guid id)=>Run(async()=>_comparison=await Get<ExamDesignQuestion>($"{Root}/bank/{id:D}",_life.Token),inlineErrors:true);
     private void LoadForm(ExamDesignForm f,ExamDesignDetail? detail,int step)
     {
-        _form=f;_detail=detail;_items=f.Items.ToList();_open=true;_step=step;_dirty=detail is null;
+        _withdrawConfirm=false;_form=f;_detail=detail;_items=f.Items.ToList();_open=true;_step=step;_dirty=detail is null;
         _starts=DateInput(f.StartsUtc)??"";_ends=DateInput(f.EndsUtc)??"";_last=DateInput(f.LastStartUtc)??"";
         _tool="";_quick=null;_bank=null;_suggestions=[];_excerpt="";_aiMessage=null;_consent=false;_actionConfirm=false;_preview=false;_editor=null;
         _editingItem=null;_stemEditor=null;_removing=null;_readQuestion=false;_import=null;_copy=[];_reloadId=null;_suggestedPoints=null;
@@ -157,7 +158,7 @@ public partial class LmsExamDesigner
     {
         if(open || Busy)return;
         var back=_editAi && _editor is not null;
-        ClearEditor();_tool=back?"ai":"";_actionConfirm=false;_preview=false;_removing=null;ClearError();
+        ClearEditor();_withdrawConfirm=false;_tool=back?"ai":"";_actionConfirm=false;_preview=false;_removing=null;ClearError();
     }
     private void ClearEditor(){_editor=null;_editingItem=null;_stemEditor=null;_editAi=false;_readQuestion=false;}
     private void Tool(string id)
@@ -300,7 +301,10 @@ public partial class LmsExamDesigner
         var batch=await Send<ExamDesignQuestion[]>("ai/suggest",new ExamDesignAiInput{Excerpt=_excerpt,Total=_total,Quotas=Quota(),AcceptExternalTransfer=_consent});
         _suggestions.AddRange(batch);_aiMessage=batch.Length==_total?$"{Fa(batch.Length)} پیشنهاد آمادهٔ بازبینی است.":$"از {Fa(_total)} سؤال، {Fa(batch.Length)} پیشنهاد معتبر رسید. کمبود را دوباره درخواست کنید.";
     },inlineErrors:true);
-    private static DateTimeOffset? EditedDate(string value,DateTimeOffset? stored)=>value==(DateInput(stored)??"")?stored:DateOrNull(value);
+    private static DateTimeOffset? EditedDate(string value,DateTimeOffset? stored)=>Fa(value)==(DateInput(stored)??"")?stored:DateOrNull(value);
+    private void SetStarts(string? value){_starts=value??"";MarkDirty();}
+    private void SetLast(string? value){_last=value??"";MarkDirty();}
+    private void SetEnds(string? value){_ends=value??"";MarkDirty();}
     private string? TimingIssue()
     {
         if (!HasAction)return null;
@@ -372,6 +376,18 @@ public partial class LmsExamDesigner
     private Task ReloadCommitted()=>Run(async()=>{if(_reloadId is Guid id)await ReadBack(id,_step);},inlineErrors:true);
     private bool CanAct=>!Locked && HasAction && (_form.Mode!=ExamDesignMode.Electronic || MayPublish)
         && _detail is {Row.State:ExamDesignState.Draft, Form.ExpectedRevision: not null} && !_dirty && _suggestions.Count==0 && TimingIssue() is null && CenterIssue is null;
+    private bool CanWithdraw=>!ReadOnly && MayPublish && _reloadId is null &&
+        _detail is { CanWithdrawPublication:true, Row.Mode:ExamDesignMode.Electronic, Row.State:ExamDesignState.Published, Row.StartsUtc: {} start } && DateTimeOffset.UtcNow<start;
+    private void AskWithdraw(){if(!Busy && CanWithdraw){ClearError();_withdrawConfirm=true;}}
+    private Task WithdrawPublication()=>Run(async()=>
+    {
+        if(!_withdrawConfirm || _detail is not {} d || d.Form.ExpectedRevision is not Guid revision)return;
+        if(!CanWithdraw)throw new ArgumentException("مهلت بازگشت به ویرایش پایان یافته است؛ وضعیت آزمون را بازخوانی کنید.");
+        await Send<ExamDesignRow>($"exam/{d.Row.Id:D}/action",new ExamDesignDecision(revision,"unpublish"));
+        _withdrawConfirm=false;_reloadId=d.Row.Id;
+        Snack.Add("آزمون از انتشار خارج شد. پس از ویرایش، آن را دوباره منتشر کنید.",Severity.Success);
+        await ReadBack(d.Row.Id,1);
+    },inlineErrors:true);
     private void ShowPreview(){ClearError();_printPreview=false;_preview=true;}
     private void ShowPrintPreview(){ClearError();_printPreview=true;_preview=true;}
     private void ConfirmAction(){if(CanAct){ClearError();_actionConfirm=true;}}
@@ -384,7 +400,7 @@ public partial class LmsExamDesigner
         Snack.Add(d.Row.Mode==ExamDesignMode.Center?"ارسال برای بررسی ثبت شد.":"انتشار آزمون ثبت شد.",Severity.Success);
         await ReadBack(d.Row.Id,FinalStage);
     },inlineErrors:true);
-    private string ModalTitle=>_editor is not null?(_readQuestion?"مشاهدهٔ سؤال":_editAi?"بازبینی پیشنهاد هوش مصنوعی":_items.Contains(_editingItem!)?"ویرایش سؤال":"سؤال جدید"):
+    private string ModalTitle=>_withdrawConfirm?"بازگشت آزمون به ویرایش":_editor is not null?(_readQuestion?"مشاهدهٔ سؤال":_editAi?"بازبینی پیشنهاد هوش مصنوعی":_items.Contains(_editingItem!)?"ویرایش سؤال":"سؤال جدید"):
         _removing is not null?"برداشتن سؤال":_preview?(_printPreview?"پیش‌نمایش برگهٔ چاپی":"پیش‌نمایش نسخهٔ داوطلب"):_actionConfirm?$"تأیید {PrimaryAction}":_tool switch
         {"word"=>"ورود از Word","bank"=>"بانک سؤال","copy"=>"افزودن از آزمون قبلی","quick"=>"طراحی سریع","ai"=>"پیشنهاد هوش مصنوعی",_=>"افزودن از منابع دیگر"};
     public void Dispose(){_life.Cancel();_life.Dispose();}

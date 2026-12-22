@@ -11,6 +11,7 @@ public partial class PersianDateField
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
     [Parameter] public bool DayOnly { get; set; }
+    [Parameter] public bool RequireTime { get; set; }
     [Parameter] public bool UtcClock { get; set; }
     [Parameter] public bool AllowClear { get; set; } = true;
     [Parameter] public bool Disabled { get; set; }
@@ -58,7 +59,7 @@ public partial class PersianDateField
         _today = (UtcClock ? now.UtcDateTime : JalaliTime.InTehran(now)).Date;
         var hasDate = JalaliTime.TryParseLocal(Value, out var existing);
         _selected = hasDate ? existing.Date : null;
-        _dateOnly = hasDate && Value?.Contains(':') == false;
+        _dateOnly = !RequireTime && hasDate && Value?.Contains(':') == false;
         var time = hasDate && !_dateOnly ? TimeOnly.FromDateTime(existing) : PreferredTime;
         _hour = Fa(TwoDigits(time.Hour));
         _minute = Fa(TwoDigits(time.Minute));
@@ -109,7 +110,7 @@ public partial class PersianDateField
             return Task.CompletedTask;
 
         var value = FormatDay(date);
-        var useClock = !DayOnly && !_dateOnly;
+        var useClock = !DayOnly && (RequireTime || !_dateOnly);
         if (useClock)
         {
             if (!TryClockPart(_hour, 23, out var hour) || !TryClockPart(_minute, 59, out var minute))

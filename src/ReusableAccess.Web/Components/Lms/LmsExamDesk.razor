@@ -34,7 +34,7 @@
             @if(c.RosterIssue is not null){<p class="lms-warn">ایراد فهرست: @c.RosterIssue</p>}
             @if(_role==ExamDesignRole.Office && c.Exam.State==ExamDesignState.Faculty)
             {
-                <label>تاریخ و ساعت شمسی جدید<input @bind="_time" dir="ltr" /></label>
+                <PersianDateField Label="تاریخ و ساعت برگزاری" Value="@_time" ValueChanged="SetTime" RequireTime="true" Disabled="@Busy" />
                 <label>پیوست فهرست آزمون (XLSX)<InputFile OnChange="Upload" accept=".xlsx" disabled="@Busy" /></label>
                 <p class="lms-muted">ستون رمز وارد نمی‌شود و هیچ حساب یا ثبت‌نامی ساخته نمی‌شود.</p>
             }
@@ -77,6 +77,7 @@
     { var info=await Get<ExamDesignStaffCase>($"exam-design/staff/{id:D}/case?role={(int)role}");_role=role;_open=true;Set(info); },inlineErrors:true);
     private void Set(ExamDesignStaffCase c){_case=c;_time=DateInput(c.Exam.StartsUtc)??"";_note="";_questions=[];_keys=[];_roster=[];_confirm=null;}
     private void Close(bool v){if(!Busy&&!v){_open=false;_case=null;_questions=[];_keys=[];_roster=[];_confirm=null;ClearError();}}
+    private void SetTime(string? value){_time=value??"";ClearError();}
     private void Ask(string action){_confirm=action;ClearError();}
     private Task Act()=>Run(async()=>
     {
