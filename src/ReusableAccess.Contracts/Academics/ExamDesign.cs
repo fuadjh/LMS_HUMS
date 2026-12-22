@@ -128,7 +128,14 @@ public sealed record ExamDesignRosterLine(string FirstName, string LastName, str
 public sealed record ExamDesignPrintable(string Title, string Course, string Group, DateTimeOffset? StartsUtc, int? Minutes, string? Description, ExamDesignVisibleQuestion[] Items);
 // Explicit whitelist; never serialize a question-bank DTO to the candidate or to print.
 public sealed record ExamDesignVisibleQuestion(int Number, string Stem, string?[] Options, string? ScenarioTitle, string? Scenario, string? Source);
-public sealed record ExamDesignStudentRow(Guid Id, string Title, DateTimeOffset StartsUtc, DateTimeOffset LastStartUtc, bool Started, bool Done);
+public sealed record ExamDesignStudentRow(Guid Id, string Title, DateTimeOffset StartsUtc, DateTimeOffset LastStartUtc, bool Started, bool Done)
+{
+    public bool CanStart { get; init; }
+    public DateTimeOffset? ServerNowUtc { get; init; }
+}
 public sealed record ExamDesignAttemptView(Guid Revision, DateTimeOffset DeadlineUtc, DateTimeOffset? QuestionDeadlineUtc,
-    bool Done, int Count, bool CanBack, int? Selected, ExamDesignVisibleQuestion? Item, int ScenarioOrdinal, int ScenarioCount);
+    bool Done, int Count, bool CanBack, int? Selected, ExamDesignVisibleQuestion? Item, int ScenarioOrdinal, int ScenarioCount)
+{
+    public DateTimeOffset? ServerNowUtc { get; init; }
+}
 public sealed record ExamDesignAttemptChange(Guid ExpectedRevision, int? Choice, string Action);

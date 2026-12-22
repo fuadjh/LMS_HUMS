@@ -16,7 +16,12 @@
             </div>
         }
     </div>
-    @AssignmentTable(Quizzes)
+    @if (ShowElectronicExams && Quizzes && View == "student")
+    {
+        <LmsExamCandidate @key="OfferingId" Offering="@OfferingId" Quizzes="@Assignments(true)"
+                          QuizzesLoading="@(_panel is null && Busy)" ParentBusy="@Busy" OpenQuiz="Open" />
+    }
+    else { @AssignmentTable(Quizzes) }
 </section>
 
 <LmsDialog Visible="@(_detail is not null)" VisibleChanged="DetailVisibility" AllowEscape="false" Title="@(Quizzes ? "جزئیات آزمون" : "جزئیات تکلیف")"
@@ -269,6 +274,7 @@
     [Parameter, EditorRequired] public string View { get; set; } = "student";
     [Parameter] public Guid? InitialAssignmentId { get; set; }
     [Parameter] public bool Quizzes { get; set; }
+    [Parameter] public bool ShowElectronicExams { get; set; }
     [Parameter] public bool InitiallyReadOnly { get; set; }
     [Parameter] public bool CanGrade { get; set; }
     [Parameter] public bool CanRelease { get; set; }

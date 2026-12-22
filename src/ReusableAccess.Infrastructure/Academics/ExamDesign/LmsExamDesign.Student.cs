@@ -25,8 +25,10 @@ internal sealed partial class LmsExamDesign
         var ids=rows.Select(x=>x.Id).ToArray();
         var done=(await data.Read<ExamDesignAttempt>().Where(x=>ids.Contains(x.ExamId) && x.StudentId==who)
             .Select(x=>new{x.ExamId,x.SubmittedUtc,x.DeadlineUtc}).ToArrayAsync(ct)).ToDictionary(x=>x.ExamId);
+        var now=data.Now;
         return rows.Select(x=>new ExamDesignStudentRow(x.Id,x.Title,x.StartsUtc!.Value,x.LastStartUtc!.Value,done.ContainsKey(x.Id),
-            done.TryGetValue(x.Id,out var a) && (a.SubmittedUtc.HasValue || a.DeadlineUtc<=data.Now))).ToArray();
+            done.TryGetValue(x.Id,out var a) && (a.SubmittedUtc.HasValue || a.DeadlineUtc<=now))
+            {CanStart=!done.ContainsKey(x.Id) && x.StartsUtc<=now && now<x.LastStartUtc,ServerNowUtc=now}).ToArray();
     }
     public Task<ExamDesignAttemptView> Attempt(Guid offering,Guid exam,bool start,ExamDesignAttemptChange? change,CancellationToken ct)=>Write(async()=>
     {
@@ -77,7 +79,7 @@ internal sealed partial class LmsExamDesign
             ordinal=form.Items.Take(row.Current+1).Count(q=>ExamDesignRules.Norm(q.ScenarioTitle)==title);
         }
         var view=new ExamDesignAttemptView(row.Revision,row.DeadlineUtc,done?null:QuestionEnd(row,form,answer),done,form.Items.Length,
-            form.CanGoBack,done?null:answer.Choices[row.Current],done?null:ExamDesignRules.Visible(current,row.Current+1),ordinal,total);
+            form.CanGoBack,done?null:answer.Choices[row.Current],done?null:ExamDesignRules.Visible(current,row.Current+1),ordinal,total){ServerNowUtc=now};
         data.Resource(exam);return tx is null?view:await data.Finish(tx,view,exam,ct);
     });
     private byte[] ProtectAttempt(ExamDesignAttempt a,ExamDesignDraft r,AttemptData d)=>crypto.Pack("attempt",r.Id,r.OfferingId,a.StudentId,d);

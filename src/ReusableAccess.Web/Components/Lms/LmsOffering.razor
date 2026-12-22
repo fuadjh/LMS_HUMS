@@ -106,10 +106,8 @@
         }
         else if (SelectedTab is "assignments" or "quizzes")
         {
-            @if (SelectedTab == "quizzes" && View == "student" && dd.Offering.Status == EnrollmentStatus.Active && Can(LmsPermissions.Learn))
-            { <LmsExamCandidate @key="Id" Offering="@Id" /> }
             <LmsAssignmentWorkspace @key="(Id, View, SelectedTab, AssignmentId)" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
-                                    Quizzes="@(SelectedTab == "quizzes")" InitiallyReadOnly="@dd.ReadOnly"
+                                    Quizzes="@(SelectedTab == "quizzes")" ShowElectronicExams="@(SelectedTab == "quizzes" && View == "student" && dd.Offering.Status == EnrollmentStatus.Active && Can(LmsPermissions.Learn))" InitiallyReadOnly="@dd.ReadOnly"
                                     CanGrade="@dd.CanGrade" CanRelease="@dd.CanRelease" CanUseTemplates="@(View == "teacher" && dd.Lead && Can(LmsPermissions.Template))" />
         }
         else if (SelectedTab == "evaluation" && View == "teacher")
