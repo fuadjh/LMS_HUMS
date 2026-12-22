@@ -1,17 +1,23 @@
 @inherits LmsPage
 
-<section class="lms-card ra-offer-template-actions" aria-label="الگوهای محتوای آموزشی">
-    <div><h2>الگوی محتوای آموزشی</h2><p class="lms-muted">فقط فصل‌ها، درسک‌ها و منابع آموزشی؛ جدا از تکلیف و سوابق دانشجو.</p></div>
-    <div class="lms-row">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Open(false))" Disabled="@(Busy || !Details.HasChapters)">ذخیره در قالب</MudButton>
-        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => Open(true))" Disabled="@(Busy || !Details.TeacherEditor || Details.HasChapters)">بازیابی از قالب</MudButton>
-        @if (StudioEnabled && Details.TeacherEditor && !Details.HasChapters)
-        {
-            <MudButton Href="@($"/lms/templates?course={Details.Offering.CourseId:D}&target={Details.Offering.Id:D}")">کارگاه زمان‌بندی از قالب</MudButton>
-        }
+<div class="ra-content-template-tools" role="group" aria-label="اقدام‌های قالب محتوا">
+    @if (StudioEnabled && Details.TeacherEditor && !Details.HasChapters)
+    {
+        <MudButton Href="@($"/lms/templates?course={Details.Offering.CourseId:D}&target={Details.Offering.Id:D}")">کارگاه زمان‌بندی از قالب</MudButton>
+    }
+    <div class="ra-content-template-pair">
+        <span class="ra-content-tool-tip" tabindex="@(RestoreReason is null ? null : "0")" aria-describedby="@(RestoreReason is null ? null : RestoreTipId)">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Restore"
+                       OnClick="@(() => Open(true))" Disabled="@(RestoreReason is not null)">بازیابی از قالب</MudButton>
+            @if (RestoreReason is { } restoreReason) { <span class="ra-content-tool-reason" role="tooltip" id="@RestoreTipId">@restoreReason</span> }
+        </span>
+        <span class="ra-content-tool-tip" tabindex="@(SaveReason is null ? null : "0")" aria-describedby="@(SaveReason is null ? null : SaveTipId)">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save"
+                       OnClick="@(() => Open(false))" Disabled="@(SaveReason is not null)">ذخیره در قالب</MudButton>
+            @if (SaveReason is { } saveReason) { <span class="ra-content-tool-reason" role="tooltip" id="@SaveTipId">@saveReason</span> }
+        </span>
     </div>
-    @if (Details.TeacherEditor && Details.HasChapters) { <p class="lms-muted">برای حفظ محتوای موجود، بازیابی فقط در ارائهٔ بدون فصل فعال است.</p> }
-</section>
+</div>
 <LmsDialog @bind-Visible="_open" Title="@(_restore ? "بازیابی از قالب" : "ذخیره در قالب")" Busy="@Busy" Error="@Error" OnSave="Save" SaveText="@ActionLabel">
     <div class="lms-row">
         <label>جست‌وجوی الگو <input type="search" maxlength="80" @bind="_search" disabled="@Busy" /></label>
@@ -62,6 +68,14 @@
     [Parameter, EditorRequired] public OfferingDetails Details { get; set; } = default!;
     [Parameter] public bool StudioEnabled { get; set; }
     [Parameter] public EventCallback Restored { get; set; }
+    private readonly string _tipId = $"content-template-{Guid.NewGuid():N}";
+    private string SaveTipId => $"{_tipId}-save";
+    private string RestoreTipId => $"{_tipId}-restore";
+    private string? SaveReason => Busy ? "لطفاً تا پایان عملیات جاری صبر کنید."
+        : !Details.HasChapters ? "برای ذخیره در قالب، ابتدا دست‌کم یک فصل بسازید." : null;
+    private string? RestoreReason => Busy ? "لطفاً تا پایان عملیات جاری صبر کنید."
+        : !Details.TeacherEditor ? "این ارائه در حال حاضر قابل‌ویرایش نیست یا مجوز ویرایش آن را ندارید."
+        : Details.HasChapters ? "برای حفظ محتوای موجود، بازیابی فقط در ارائهٔ بدون فصل فعال است." : null;
     private string Root => $"offerings/{Details.Offering.Id:D}";
     private bool _open, _restore, _updateCurrent;
     private string _name = "", _search = "", _query = "";

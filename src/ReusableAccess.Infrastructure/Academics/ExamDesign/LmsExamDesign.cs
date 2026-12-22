@@ -41,7 +41,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         var f=crypto.Open<ExamDesignForm>("draft",row.Id,row.OfferingId,row.OwnerId,row.Body);
         if(includeKey)
         {
-            var keys=ExamKeys(row); for(int i=0;i<keys.Length;i++)f.Items[i].Key=keys[i];
+            var keys=ExamKeys(row); for(int i=0;i<keys.Length;i++)f.Items[i].Key=keys[i]==0?null:keys[i];
         }
         f.StartsUtc=row.StartsUtc; f.LastStartUtc=row.LastStartUtc; f.ExpectedRevision=row.Revision;
         return f;
@@ -53,16 +53,17 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     }
     private void Protect(ExamDesignDraft row,ExamDesignForm form)
     {
-        row.Answer=crypto.Pack("draft-key",row.Id,row.OfferingId,row.OwnerId,form.Items.Select(q=>q.Key!.Value).ToArray());
+        row.Answer=crypto.Pack("draft-key",row.Id,row.OfferingId,row.OwnerId,form.Items.Select(q=>form.Mode==ExamDesignMode.Written?0:q.Key!.Value).ToArray());
         row.Body=crypto.Pack("draft",row.Id,row.OfferingId,row.OwnerId,new ExamDesignForm{
-            Id=row.Id, Mode=form.Mode, Title=form.Title, Description=form.Description, StartsUtc=form.StartsUtc,
+            Id=row.Id, Mode=form.Mode, Title=form.Title, Description=form.Description, ArchiveNote=form.ArchiveNote, StartsUtc=form.StartsUtc,
             LastStartUtc=form.LastStartUtc, EndsUtc=form.EndsUtc, Minutes=form.Minutes, Timing=form.Timing, CanGoBack=form.CanGoBack,
-            DefaultQuestionSeconds=form.DefaultQuestionSeconds,ScoreScale=form.ScoreScale, Items=form.Items.Select(q=>Clone(q,false)).ToArray()});
+            DefaultQuestionSeconds=form.DefaultQuestionSeconds,ScoreScale=form.ScoreScale,TargetPoints=form.TargetPoints,
+            CenterPaperVersion=form.CenterPaperVersion, Items=form.Items.Select(q=>Clone(q,false)).ToArray()});
     }
     private static ExamDesignQuestion Clone(ExamDesignQuestion q,bool key=true,bool newId=false)=>new()
     {
-        Id=newId?Guid.NewGuid():q.Id, OriginalNumber=q.OriginalNumber, BankId=q.BankId, Stem=q.Stem, Options=q.Options.ToArray(),
-        Key=key?q.Key:null, Level=q.Level, Topic=q.Topic, ScenarioTitle=q.ScenarioTitle, Scenario=q.Scenario, KeepScenarioTogether=q.KeepScenarioTogether,
+        Id=newId?Guid.NewGuid():q.Id, OriginalNumber=q.OriginalNumber, BankId=q.BankId, Title=q.Title, Stem=q.Stem, Options=q.Options.ToArray(),
+        Key=key?q.Key:null, Level=q.Level, Topic=q.Topic, WordLabel=q.WordLabel, Points=q.Points, Bloom=q.Bloom, ScenarioTitle=q.ScenarioTitle, Scenario=q.Scenario, KeepScenarioTogether=q.KeepScenarioTogether,
         BankCluster=q.BankCluster,ClusterSize=q.ClusterSize,Seconds=q.Seconds, Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed
     };
     private ExamDesignQuestion BankBody(ExamDesignBankItem x,bool key=false)
@@ -75,13 +76,26 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     private ExamDesignBankItem NewBankItem(ExamDesignQuestion q,Guid course,Guid? origin)
     {
         var id=Guid.NewGuid();
+        var bankForm=Clone(q,false);bankForm.Points=null; // Baram belongs to a placement in an exam.
         return new(){Id=id,CourseId=course,OwnerId=access.ActorId,OriginExamId=origin,Level=(int?)q.Level,CreatedUtc=data.Now,
-            Body=crypto.Pack("bank",id,course,access.ActorId,Clone(q,false)), Answer=crypto.Pack("bank-key",id,course,access.ActorId,new[]{q.Key!.Value})};
+            Body=crypto.Pack("bank",id,course,access.ActorId,bankForm), Answer=crypto.Pack("bank-key",id,course,access.ActorId,new[]{q.Key!.Value})};
     }
     private ExamDesignRow Row(ExamDesignDraft r,OfferingInfo o)=>new(r.Id,r.OfferingId,o.Course.Title,o.Offering.GroupCode,TermLabel(o),r.Title,
         r.CreatedUtc,r.StartsUtc,(ExamDesignMode)r.Mode,(ExamDesignState)r.State,(ExamDesignHeld)r.Held,r.Count);
-    private ExamDesignDetail Detail(ExamDesignDraft r,OfferingInfo o)=>new(Row(r,o),Body(r,true),r.QuestionApproved,r.RosterApproved,History(r).QuestionIssue,History(r).Trail);
-    private sealed record Journal(string? QuestionIssue,string? RosterIssue,ExamDesignTrail[] Trail);
+    private ExamDesignDetail Detail(ExamDesignDraft r,OfferingInfo o)
+    {
+        var history=History(r);
+        var editable=access.HasTeacher(LmsPermissions.Content) && o.Offering.Active && !AcademicRules.IsClosed(o.Term,data.Now);
+        return new(Row(r,o),Body(r,true),r.QuestionApproved,r.RosterApproved,history.QuestionIssue,history.Trail)
+        {
+            CanRevise=CanRevise(r) && editable,
+            CanCopy=editable,
+            QuestionRevisions=history.QuestionRevisions ?? []
+        };
+    }
+    private static bool CanRevise(ExamDesignDraft r)=>r.State==N(ExamDesignState.Draft) && !r.QuestionApproved;
+    private sealed record Journal(string? QuestionIssue,string? RosterIssue,ExamDesignTrail[] Trail,
+        ExamDesignQuestionRevision[]? QuestionRevisions=null);
     private Journal History(ExamDesignDraft r)=>r.Trail is {Length:>0}?crypto.Open<Journal>("review",r.Id,r.OfferingId,r.OwnerId,r.Trail):new(null,null,[]);
     private void Log(ExamDesignDraft r,string action,Func<Journal,Journal>? edit=null)
     {
@@ -188,6 +202,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         await using var tx=await data.Transaction(ct);
         var info=await Teacher(offering,true,ct); var course=info.Course.Id;
         ExamDesignDraft? exam=null;
+        ExamDesignForm? priorForm=null;
         if(input.Mode!=ExamDesignMode.Bank)
         {
             if(input.ExpectedRevision.HasValue)
@@ -196,10 +211,10 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
                 Rev(exam.Revision,input.ExpectedRevision);
                 if(exam.State!=N(ExamDesignState.Draft) || exam.Mode!=(int)input.Mode || exam.QuestionApproved)
                     throw LmsError.Conflict("این نسخه قابل ویرایش نیست؛ برای تغییر مسیر یک پیش‌نویس تازه بسازید.");
+                priorForm=Body(exam,true);
                 if(History(exam).QuestionIssue is not null)
                 {
-                    var prior=Body(exam);
-                    if(input.StartsUtc!=prior.StartsUtc || input.Minutes!=prior.Minutes)
+                    if(input.StartsUtc!=priorForm.StartsUtc || input.Minutes!=priorForm.Minutes)
                         throw LmsError.Conflict("در اصلاح سؤال ارجاع‌شده، زمان و مدت اجرایی به قوت خود باقی می‌ماند.");
                 }
             }
@@ -212,6 +227,14 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             }
         }
         else if(input.ExpectedRevision.HasValue)throw LmsError.Invalid("ثبت بانک، ویرایش آزمون موجود نیست.");
+        // Do not trust a profile supplied by a client; neither an edit nor a refresh can downgrade it.
+        input.CenterPaperVersion=input.Mode==ExamDesignMode.Center
+            ? priorForm?.CenterPaperVersion??ExamDesignCenterPaper.FourChoice : 0;
+        if(input.Mode==ExamDesignMode.Written)
+        {
+            SaveDraft(exam!,input,priorForm);
+            return await data.Finish(tx,new ExamDesignSaved(exam!.Id,exam.Revision,0,[]),exam.Id,ct);
+        }
         var known=await OwnBank(course).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
         var pool=new List<ExamDesignRules.Similar>();
         foreach(var r in known){ct.ThrowIfCancellationRequested();pool.Add(new(BankBody(r,true)));}
@@ -244,9 +267,8 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         Guid? revision=null;
         if(exam is not null)
         {
-            exam.Title=input.Title;exam.StartsUtc=input.StartsUtc;exam.LastStartUtc=input.LastStartUtc;
-            exam.Count=input.Items.Length;exam.Revision=Guid.NewGuid();revision=exam.Revision;
-            Protect(exam,input);Log(exam,input.ExpectedRevision is null?"ثبت طرح":"ثبت نسخهٔ طرح");
+            SaveDraft(exam,input,priorForm);
+            revision=exam.Revision;
         }
         return await data.Finish(tx,new ExamDesignSaved(exam?.Id??Guid.Empty,revision,added,review.ToArray()),exam?.Id??offering,ct);
     });
@@ -271,10 +293,11 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     {
         await using var tx=await data.Transaction(ct); var o=await Teacher(offering,true,ct);
         var r=await OwnExam(offering,exam,true,ct);Rev(r.Revision,input.ExpectedRevision);
-        var form=Body(r);
+        var form=Body(r,input.Action=="submit" && r.Mode==N(ExamDesignMode.Center));
         if(input.Action=="submit" && r.Mode==N(ExamDesignMode.Center) && r.State==N(ExamDesignState.Draft))
         {
             ExamDesignRules.Ready(form);
+            ExamDesignRules.ReadyCenterPaper(form);
             // On a question return, route the amended version straight back to the center.
             r.State=History(r).QuestionIssue is null ? N(ExamDesignState.Faculty):N(ExamDesignState.Center);
             r.QuestionApproved=false;Log(r,"ارسال طرح برای بررسی",j=>j with{QuestionIssue=null});

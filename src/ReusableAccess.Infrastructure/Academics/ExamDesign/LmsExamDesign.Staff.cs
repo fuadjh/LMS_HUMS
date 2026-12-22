@@ -155,8 +155,9 @@ internal sealed partial class LmsExamDesign
         {throw LmsError.Conflict("قالب مصوب روی API قابل خواندن نیست.");}
         if(!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),hash,StringComparison.OrdinalIgnoreCase))throw LmsError.Conflict("بایت‌های قالب با هش ثبت‌شده مطابق نیست.");
         var f=Body(r,true);
+        ExamDesignRules.ReadyCenterPaper(f);
         if(f.DefaultQuestionSeconds is { } seconds)
             foreach(var q in f.Items)q.Seconds??=seconds;
-        return ExamDesignOfficeFiles.Export(bytes,f.Items,ct);
+        return ExamDesignOfficeFiles.Export(bytes,f.Items,ct,strictFour:f.CenterPaperVersion==ExamDesignCenterPaper.FourChoice);
     }
 }

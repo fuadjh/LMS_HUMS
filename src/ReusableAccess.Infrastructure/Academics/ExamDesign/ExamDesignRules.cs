@@ -30,19 +30,32 @@ internal static class ExamDesignRules
     internal static string Norm(string? value) => Space.Replace((value ?? "").Normalize(NormalizationForm.FormKC)
         .Replace('ي','ی').Replace('ى','ی').Replace('ك','ک').Replace('\u200c',' ')
         .Replace("\u200e","").Replace("\u200f","").Replace("\u0640","").Trim()," ").ToUpperInvariant();
-    internal static ExamDesignQuestion ValidateQuestion(ExamDesignQuestion q)
+    internal static ExamDesignQuestion ValidateQuestion(ExamDesignQuestion q, bool written = false)
     {
         q.Stem = RichBody.Text(q.Stem,8000);
         if (q.Stem.Length > 20000 || RichDocument.IsRich(q.Stem) && RichDocument.Read(q.Stem,8000,false,out _,out _)
             .Descendants().Any(n => n.Name.LocalName is "img" or "a")) throw LmsError.Invalid("در این نسخهٔ بانک، سؤال متنی و قالب‌بندی‌شده بدون لینک و تصویر پذیرفته می‌شود.");
-        if (q.Options is not { Length: >=4 and <=12 } || q.Key is not int key || key < 1 || key > q.Options.Length ||
-            q.Level is { } l && !Enum.IsDefined(l) || q.Seconds is < 1 or > 14400 || q.OriginalNumber is < 1 ||
+        q.Title = Optional(q.Title,160);
+        q.WordLabel = Optional(q.WordLabel,180);
+        if (q.Points is decimal points && !ExamDesignCenterPaper.ValidPoints(points) || q.Bloom is { } bloom && !Enum.IsDefined(bloom))
+            throw LmsError.Invalid("بارم سؤال یا سطح شناختی معتبر نیست.");
+        if (q.Level is { } l && !Enum.IsDefined(l) || q.Seconds is < 1 or > 14400 || q.OriginalNumber is < 1 ||
             q.Weight is <=0 or >100 || q.Penalty is <0 or >100 || q.Penalty > (q.Weight ?? 1))
-            throw LmsError.Invalid("تعداد گزینه، کلید، زمان، دشواری یا وزن/نمرهٔ منفی معتبر نیست.");
-        q.Options = q.Options.Select(x => Optional(x,1700)).ToArray();
-        var options = q.Options.OfType<string>().Select(Norm).ToArray();
-        if (options.Length < 2 || options.Distinct().Count() != options.Length || q.Options[key-1] is null ||
-            q.Options.Skip(4).Any(x => x is null)) throw LmsError.Invalid("حداقل دو گزینهٔ متفاوت و یک کلید روی گزینهٔ غیرخالی لازم است.");
+            throw LmsError.Invalid("زمان، دشواری یا وزن/نمرهٔ منفی معتبر نیست.");
+        if (written)
+        {
+            if (q.Options is not {Length:0} || q.Key.HasValue || q.BankId.HasValue || q.Ai)
+                throw LmsError.Invalid("سؤال تشریحی نباید گزینه، کلید یا پیوند به بانک تستی داشته باشد.");
+        }
+        else
+        {
+            if (q.Options is not { Length: >=4 and <=12 } || q.Key is not int key || key < 1 || key > q.Options.Length)
+                throw LmsError.Invalid("تعداد گزینه یا کلید معتبر نیست.");
+            q.Options = q.Options.Select(x => Optional(x,1700)).ToArray();
+            var options = q.Options.OfType<string>().Select(Norm).ToArray();
+            if (options.Length < 2 || options.Distinct().Count() != options.Length || q.Options[key-1] is null ||
+                q.Options.Skip(4).Any(x => x is null)) throw LmsError.Invalid("حداقل دو گزینهٔ متفاوت و یک کلید روی گزینهٔ غیرخالی لازم است.");
+        }
         q.Topic = Optional(q.Topic,100); q.ScenarioTitle = Optional(q.ScenarioTitle,180); q.Scenario = Optional(q.Scenario,8000);
         if ((q.ScenarioTitle is null) != (q.Scenario is null)) throw LmsError.Invalid("عنوان و متن سناریو باید با هم تعیین شوند یا هر دو خالی بمانند.");
         if (q.ScenarioTitle is null) q.KeepScenarioTogether = false;
@@ -57,6 +70,9 @@ internal static class ExamDesignRules
             throw LmsError.Invalid("طرح باید دست‌کم یک سؤال و حداکثر ۲۰۰ سؤال معتبر داشته باشد.");
         if (f.Mode != ExamDesignMode.Bank) f.Title = LmsError.Text(f.Title,180);
         f.Description = Optional(f.Description,2000);
+        f.ArchiveNote = Optional(f.ArchiveNote,300);
+        if (f.TargetPoints is decimal target && !ExamDesignCenterPaper.ValidPoints(target))
+            throw LmsError.Invalid("بارم هدف آزمون معتبر نیست.");
         if (f.Minutes is <1 or >240 || f.DefaultQuestionSeconds is <1 or >14400 || f.ScoreScale is <=0 or >1000) throw LmsError.Invalid("مدت یا مقیاس آزمون نامعتبر است.");
         if (f.StartsUtc is { } s) f.StartsUtc = LmsError.Instant(s);
         if (f.EndsUtc is { } e) f.EndsUtc = LmsError.Instant(e);
@@ -66,7 +82,7 @@ internal static class ExamDesignRules
         foreach (var q in f.Items)
         {
             if (q is null || q.Id == Guid.Empty || !seen.Add(q.Id)) throw LmsError.Invalid("شناسهٔ سؤال خالی یا تکراری است.");
-            ValidateQuestion(q);
+            ValidateQuestion(q, f.Mode == ExamDesignMode.Written);
             if (q.ScenarioTitle is { } title)
             {
                 var k = Norm(title); var v = (Norm(q.Scenario),q.KeepScenarioTogether);
@@ -75,6 +91,20 @@ internal static class ExamDesignRules
                 scenario[k] = v;
             }
         }
+    }
+    internal static void ReadyCenterPaper(ExamDesignForm f)
+    {
+        if (f.CenterPaperVersion==0)return; // Existing submissions and drafts retain their old format.
+        if(f.CenterPaperVersion!=ExamDesignCenterPaper.FourChoice || f.Items.Length==0)
+            throw LmsError.Invalid("نسخهٔ قالب مرکز معتبر نیست یا آزمون سؤال ندارد.");
+        for(int i=0;i<f.Items.Length;i++)
+            if(ExamDesignCenterPaper.QuestionIssue(f.Items[i]) is { } issue)
+                throw LmsError.Invalid($"سؤال {i+1}: {issue}");
+        if(ExamDesignCenterPaper.TotalIssue(f.TargetPoints,f.Items) is { } total)throw LmsError.Invalid(total);
+        // The official cell serves as both title and scenario reference; do not attach an independent item by accident.
+        var scenarioLabels=f.Items.Where(q=>q.ScenarioTitle is not null).Select(q=>Norm(q.ScenarioTitle)).ToHashSet(StringComparer.Ordinal);
+        if(f.Items.Any(q=>q.ScenarioTitle is null && q.WordLabel is not null && scenarioLabels.Contains(Norm(q.WordLabel))))
+            throw LmsError.Invalid("عنوان Word یک سؤال مستقل با عنوان سناریو یکسان است؛ عنوان آن را اصلاح کنید.");
     }
     internal static void Ready(ExamDesignForm f)
     {

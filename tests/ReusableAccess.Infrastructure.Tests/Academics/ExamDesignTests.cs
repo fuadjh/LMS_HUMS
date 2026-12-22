@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Xml.Linq;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -74,6 +75,71 @@ public sealed partial class LmsPersistenceTests
     }
 
     [Fact]
+    public void CenterFourChoiceKeepsGridAndDecorationsAndRoundTripsDocumentNumbering()
+    {
+        var fakeTemplate=Doc(Q(1,"","",true),Q(2,"","",true));
+        var model=ExamDesignOfficeFiles.Import(Doc(Q(10,"سناریوی یک","متن مشترک"),Q(20,"سناریوی یک",""),
+            Q(32,"عنوان درس",""),Q(41,"","",true)),default);
+        Assert.Equal(41,Assert.Single(model.SkippedNumbers));
+        Assert.Equal("عنوان درس",model.Items[2].WordLabel);Assert.Null(model.Items[2].ScenarioTitle);
+        var items=model.Items.Reverse().ToArray(); // Old numbering can never become the exported key index.
+        var output=ExamDesignOfficeFiles.Export(fakeTemplate,items,default,strictFour:true);
+        var again=ExamDesignOfficeFiles.Import(output,default);
+        Assert.Equal(new int?[]{1,2,3},again.Items.Select(q=>q.OriginalNumber).ToArray());
+        Assert.Equal(new int?[]{32,20,10},items.Select(q=>q.OriginalNumber).ToArray());
+        Assert.Equal("عنوان درس",again.Items[0].WordLabel);
+        Assert.Equal("متن مشترک",again.Items[1].Scenario);Assert.Equal("متن مشترک",again.Items[2].Scenario);
+        Assert.All(again.Items,q=>Assert.Equal(2,q.Key!.Value));
+        XNamespace w="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        static XElement ReadBody(byte[] bytes,XNamespace w)
+        {
+            using var z=new ZipArchive(new MemoryStream(bytes),ZipArchiveMode.Read);
+            using var stream=z.GetEntry("word/document.xml")!.Open();
+            return XDocument.Load(stream).Root!.Element(w+"body")!;
+        }
+        var first=ReadBody(fakeTemplate,w).Elements(w+"tbl").First();
+        var entries=ReadBody(output,w).Elements().ToArray();
+        var tables=entries.Where(e=>e.Name==w+"tbl").ToArray();
+        Assert.Equal(3,tables.Length);
+        foreach(var t in tables)
+        {
+            Assert.True(XNode.DeepEquals(first.Element(w+"tblPr"),t.Element(w+"tblPr")));
+            Assert.True(XNode.DeepEquals(first.Element(w+"tblGrid"),t.Element(w+"tblGrid")));
+            var baseline=first.Elements(w+"tr").ToArray(); var rows=t.Elements(w+"tr").ToArray();
+            Assert.Equal(10,rows.Length);
+            for(int i=0;i<rows.Length;i++)
+            {
+                var oldCells=baseline[i].Elements(w+"tc").ToArray();var newCells=rows[i].Elements(w+"tc").ToArray();
+                Assert.Equal(oldCells.Length,newCells.Length);
+                for(int j=0;j<oldCells.Length;j++)Assert.True(XNode.DeepEquals(oldCells[j].Element(w+"tcPr"),newCells[j].Element(w+"tcPr")));
+            }
+            Assert.True(XNode.DeepEquals(baseline[2].Elements(w+"tc").ElementAt(2),rows[2].Elements(w+"tc").ElementAt(2)));
+        }
+        for(int i=1;i<tables.Length;i++)Assert.Contains(entries[(Array.IndexOf(entries,tables[i-1])+1)..Array.IndexOf(entries,tables[i])],e=>e.Name==w+"p" && !e.Descendants(w+"t").Any());
+        items[0].Options=["الف","ب","ج","د","ه"];
+        Assert.Throws<UseCaseException>(()=>ExamDesignOfficeFiles.Export(fakeTemplate,items,default,strictFour:true));
+        items[0].Options=["الف","ب","ج",null];
+        Assert.Throws<UseCaseException>(()=>ExamDesignOfficeFiles.Export(fakeTemplate,items,default,strictFour:true));
+        Assert.Throws<UseCaseException>(()=>ExamDesignOfficeFiles.Export(Doc(Q(1,"درس","")),again.Items,default,strictFour:true));
+    }
+
+    [Fact]
+    public void CenterFourChoiceSeparatesDraftValidationFromSubmissionAndKeepsLegacyReadable()
+    {
+        var q=new ExamDesignQuestion {Id=Guid.NewGuid(),Stem="تنه",Options=["a","b","c",null],Key=2};
+        var form=new ExamDesignForm {Id=Guid.NewGuid(),Title="آزمون",Mode=ExamDesignMode.Center,Items=[q],CenterPaperVersion=ExamDesignCenterPaper.FourChoice};
+        ExamDesignRules.Validate(form);
+        Assert.Throws<UseCaseException>(()=>ExamDesignRules.ReadyCenterPaper(form));
+        q.Options[3]="d";
+        Assert.Throws<UseCaseException>(()=>ExamDesignRules.ReadyCenterPaper(form));
+        q.Points=1.25m;form.TargetPoints=1.20m;
+        Assert.Throws<UseCaseException>(()=>ExamDesignRules.ReadyCenterPaper(form));
+        form.TargetPoints=1.25m;ExamDesignRules.ReadyCenterPaper(form);
+        q.Points=1.234m;Assert.Throws<UseCaseException>(()=>ExamDesignRules.Validate(form));
+        form.CenterPaperVersion=0;q.Points=null;q.Options[3]=null;ExamDesignRules.ReadyCenterPaper(form);
+    }
+
+    [Fact]
     public void ExamDesignerDistinguishesLateStartRulesAndDoesNotLeakKeyIntoPrintableDto()
     {
         var start=new DateTimeOffset(2026,12,17,9,0,0,TimeSpan.Zero);
@@ -139,20 +205,61 @@ public sealed partial class LmsPersistenceTests
             await As(admin.Id,s=>s.Grant(new(office.Id,faculty.Id,ExamDesignRole.Office,true),default));
             await As(admin.Id,s=>s.Grant(new(center.Id,faculty.Id,ExamDesignRole.Center,true),default));
             await As(admin.Id,s=>s.Grant(new(outsider.Id,outside.Id,ExamDesignRole.Center,true),default));
-            var form=new ExamDesignForm{Id=Guid.NewGuid(),Title="آزمون خصوصی",Mode=ExamDesignMode.Center,StartsUtc=clock.Now.AddDays(1),Minutes=45,
-                Items=[new(){Id=Guid.NewGuid(),Stem="BANK-CONTENT-ONLY",Options=["الف","ب","ج","د"],Key=2,Level=ExamDesignLevel.Medium}]};
+            var form=new ExamDesignForm{Id=Guid.NewGuid(),Title="آزمون خصوصی",ArchiveNote="فصل دوم",Mode=ExamDesignMode.Center,StartsUtc=clock.Now.AddDays(1),Minutes=45,TargetPoints=20m,
+                Items=[new(){Id=Guid.NewGuid(),Stem="BANK-CONTENT-ONLY",Options=["الف","ب","ج","د"],Key=2,Level=ExamDesignLevel.Medium,Points=20m}]};
             var saved=await As(teacher.Id,s=>s.Save(offer.Id,form,default));Assert.Equal(1,saved.AddedToBank);
             var draft=await db.Set<ExamDesignDraft>().AsNoTracking().SingleAsync();Assert.True(draft.Answer.Length>1);
             Assert.DoesNotContain("BANK-CONTENT-ONLY",System.Text.Encoding.UTF8.GetString(draft.Body));
             Assert.Empty((await As(other.Id,s=>s.Bank(otherOffer.Id,null,null,null,null,null,1,default))).Rows);
             Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(office.Id,s=>s.Get(offer.Id,form.Id,default)))).StatusCode);
-            await As(teacher.Id,s=>s.Act(offer.Id,form.Id,new(saved.Revision!.Value,"submit"),default));
+            var archived=Assert.Single((await As(teacher.Id,s=>s.Archive(1,"EX-01",default))).Rows);
+            Assert.Equal("فصل دوم",archived.Note);
+            Assert.Equal("EX-01",archived.CourseCode);
+            Assert.Null(archived.LastQuestionRevisionUtc);
+            Assert.Empty((await As(other.Id,s=>s.Archive(1,null,default))).Rows);
+            var question=form.Items[0].Id;
+            var input=new ExamDesignReviseQuestion{ExpectedRevision=saved.Revision!.Value,Title="عنوان اصلاح‌شده",Stem=form.Items[0].Stem,
+                Options=form.Items[0].Options,Key=2,Note="اصلاح عنوان"};
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(other.Id,s=>s.ReviseQuestion(offer.Id,form.Id,question,input,default)))).StatusCode);
+            var revised=await As(teacher.Id,s=>s.ReviseQuestion(offer.Id,form.Id,question,input,default));
+            Assert.Equal("عنوان اصلاح‌شده",Assert.Single(revised.Form.Items).Title);
+            Assert.Equal("اصلاح عنوان",Assert.Single(revised.QuestionRevisions).Note);
+            Assert.NotNull(Assert.Single((await As(teacher.Id,s=>s.Archive(1,null,default))).Rows).LastQuestionRevisionUtc);
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.ReviseQuestion(offer.Id,form.Id,question,input,default)))).StatusCode);
+            Assert.Equal(ExamDesignCenterPaper.FourChoice,revised.Form.CenterPaperVersion);
+            Assert.Equal(20m,Assert.Single(revised.Form.Items).Points!.Value);
+            revised.Form.TargetPoints=19m;
+            revised.Form.CenterPaperVersion=0; // A client cannot downgrade a protected draft.
+            var unbalanced=await As(teacher.Id,s=>s.Save(offer.Id,revised.Form,default));
+            Assert.Equal(400,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.Act(offer.Id,form.Id,new(unbalanced.Revision!.Value,"submit"),default)))).StatusCode);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(office.Id,s=>s.Case(form.Id,ExamDesignRole.Office,default)))).StatusCode);
+            var checkedForm=(await As(teacher.Id,s=>s.Get(offer.Id,form.Id,default))).Form;
+            Assert.Equal(ExamDesignCenterPaper.FourChoice,checkedForm.CenterPaperVersion);
+            checkedForm.TargetPoints=20m;
+            var balanced=await As(teacher.Id,s=>s.Save(offer.Id,checkedForm,default));
+            await As(teacher.Id,s=>s.Act(offer.Id,form.Id,new(balanced.Revision!.Value,"submit"),default));
+            var submitted=await As(teacher.Id,s=>s.Get(offer.Id,form.Id,default));
+            input.ExpectedRevision=submitted.Form.ExpectedRevision!.Value;
+            Assert.False(submitted.CanRevise);
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.ReviseQuestion(offer.Id,form.Id,question,input,default)))).StatusCode);
+            Assert.Equal(ExamDesignState.Faculty,submitted.Row.State);
             var staff=await As(office.Id,s=>s.Case(form.Id,ExamDesignRole.Office,default));
             Assert.DoesNotContain("BANK-CONTENT-ONLY",JsonSerializer.Serialize(staff));
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(center.Id,s=>s.CenterQuestions(form.Id,default)))).StatusCode);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(office.Id,s=>s.CenterQuestions(form.Id,default)))).StatusCode);
             Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(office.Id,s=>s.Keys(form.Id,ExamDesignRole.Office,default)))).StatusCode);
             Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(outsider.Id,s=>s.CenterQuestions(form.Id,default)))).StatusCode);
             var quick=await As(teacher.Id,s=>s.Quick(offer.Id,new(2,new(0,2,0,0),[],null,true),default));
             Assert.Single(quick.Items);Assert.Equal(1,quick.Missing.Medium);
+            var written=new ExamDesignForm { Id=Guid.NewGuid(),Mode=ExamDesignMode.Written,Title="آزمون تشریحی",
+                Items=[new(){Id=Guid.NewGuid(),Stem="متن سؤال تشریحی",Options=[]}] };
+            var writtenSaved=await As(teacher.Id,s=>s.Save(offer.Id,written,default));
+            Assert.Equal(0,writtenSaved.AddedToBank);
+            var printable=await As(teacher.Id,s=>s.Print(offer.Id,written.Id,default));
+            Assert.Empty(Assert.Single(printable.Items).Options);
+            var writtenDetail=await As(teacher.Id,s=>s.Get(offer.Id,written.Id,default));
+            Assert.Null(Assert.Single(writtenDetail.Form.Items).Key);
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.Act(offer.Id,written.Id,new(writtenSaved.Revision!.Value,"publish"),default)))).StatusCode);
         }
         finally{await db.Database.EnsureDeletedAsync();}
     }
@@ -166,7 +273,8 @@ public sealed partial class LmsPersistenceTests
             return "<w:tr>"+string.Concat(s.Select((text,i)=>C(text,spans[i])))+"</w:tr>";
         }
         const string guide="ردیف راهنما";
-        return "<w:tbl><w:tblPr><w:bidiVisual/></w:tblPr>"+Row(guide)+Row(context)+Row("",title,"زمان سؤال","")+
+        return "<w:tbl><w:tblPr><w:bidiVisual/></w:tblPr><w:tblGrid>"+string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"500\"/>",5))+"</w:tblGrid>"+
+            Row(guide)+Row(context)+Row("",title,"زمان سؤال","")+
             Row(n.ToString(),empty?"محل درج متن یا تنه سوال":"تنهٔ آزمایشی")+
             Row("","1",empty?"محل درج گزینه اول":"الف")+Row(empty?"":"*","2",empty?"محل درج گزینه دوم":"ب")+
             Row("","3",empty?"محل درج گزینه سوم":"ج")+Row("","4",empty?"محل درج گزینه چهارم":"د")+

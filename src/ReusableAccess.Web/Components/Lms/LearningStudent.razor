@@ -4,7 +4,7 @@
 
 <section class="learning-scope" aria-label="فضای یادگیری دوره" aria-busy="@(_loading ? "true" : "false")">
     <LearningHeader Offering="@(Offering ?? _offering)" Id="@OfferingId" View="@View" Title="@Title" Summary="@_course?.Summary" Draft="@Draft"
-                    Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" StudentActionsInHero="@ResumeChanged.HasDelegate" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
+                    Hero="@(LessonId is null && _course is not null)" ShowChrome="@(!Embedded)" ShowSwitch="@(!Embedded || View != "preview")" StudentActionsInHero="@ResumeChanged.HasDelegate" ShowDraft="@(ShowDraft || _canPreviewDraft)" Status="@Status">
         <Toolbar>
             @if (LessonId is null && First is { } item)
             { <a class="course-btn mint" href="@LessonUrl(item.Id)"><LearningIcon Name="arrow" Size="15" /> ادامه یادگیری</a> }
@@ -118,6 +118,36 @@
     {
         <div class="course-layout">
             <div class="course-stack">
+                @if (curriculum.Chapters.Length != 0)
+                {
+                    <nav class="course-card course-picker" aria-label="انتخاب درس">
+                        <h3>انتخاب درس</h3>
+                        <div class="course-picker-list">
+                            @foreach (var (ch, i) in curriculum.Chapters.Select((value, index) => (value, index)))
+                            {
+                                <section class="course-picker-group" @key="ch.Id">
+                                    <h4 class="course-picker-heading"><a href="@($"#{ChapterAnchor(ch.Id)}")" @onclick="() => Jump(ch.Id)" @onclick:preventDefault>فصل @LearningUi.Ordinal(i): @ch.Title</a></h4>
+                                    @foreach (var l in ch.Lessons)
+                                    {
+                                        <a class="course-btn quiet small course-picker-lesson" @key="l.Id" href="@LessonUrl(l.Id)">@l.Title</a>
+                                    }
+                                </section>
+                            }
+                        </div>
+                    </nav>
+                }
+                <section class="course-card course-progress">
+                    <h2><LearningIcon Name="trend" Size="18" /> پیشرفت دوره</h2>
+                    <strong class="progress-number">@Fa(LearningUi.Percent(curriculum.CompletedLessons, curriculum.VisibleLessons))٪</strong>
+                    <progress aria-label="پیشرفت دوره" value="@curriculum.CompletedLessons" max="@Math.Max(1, curriculum.VisibleLessons)"></progress>
+                    <p>@Fa(curriculum.CompletedLessons) از @Fa(curriculum.VisibleLessons) درس تکمیل شده</p>
+                    @if (View == "preview") { <p>پیش‌نمایش، پیشرفت واقعی ثبت نمی‌کند.</p> }
+                </section>
+                <section class="learning-note"><h3><LearningIcon Name="info" Size="16" /> راهنمای مطالعه</h3>
+                    <p>ابتدا خلاصهٔ درس را بخوانید. پس از مرور منابع، گزینهٔ «تکمیل درس» را بزنید تا پیشرفت شما ثبت شود.</p></section>
+                @AfterStudyGuide
+            </div>
+            <div class="course-stack">
                 <div class="section-open"><h2 tabindex="-1" @ref="_heading">فهرست درس‌ها</h2><p>@Fa(curriculum.Chapters.Length) فصل · @Fa(curriculum.VisibleLessons) درس @(Draft ? "در پیش‌نویس" : "منتشرشده")</p></div>
                 @if (curriculum.VisibleLessons == 0) { <p class="empty-course">@(Draft ? "در پیش‌نویس درسی تعریف نشده است." : "هنوز درسی منتشر نشده است.")</p> }
                 @foreach (var (ch, i) in curriculum.Chapters.Select((value, index) => (value, index)))
@@ -131,7 +161,7 @@
                         @foreach (var (l, j) in ch.Lessons.Select((value, index) => (value, index)))
                         {
                             var route = LessonUrl(l.Id);
-                            <article class="lesson-row" @key="l.Id">
+                            <article class="lesson-row course-lesson-card" @key="l.Id">
                                 <LearningThumbnailView Thumbnail="@l.Thumbnail" />
                                 <div class="lesson-name"><span class="ordinal">درس @LearningUi.Ordinal(j)</span><h3><a class="lesson-title-link" href="@route">@l.Title</a></h3>
                                     <div class="lesson-meta">
@@ -146,28 +176,6 @@
                         }
                     </details>
                 }
-            </div>
-            <div class="course-stack">
-                <section class="course-card course-progress">
-                    <h2><LearningIcon Name="trend" Size="18" /> پیشرفت دوره</h2>
-                    <strong class="progress-number">@Fa(LearningUi.Percent(curriculum.CompletedLessons, curriculum.VisibleLessons))٪</strong>
-                    <progress aria-label="پیشرفت دوره" value="@curriculum.CompletedLessons" max="@Math.Max(1, curriculum.VisibleLessons)"></progress>
-                    <p>@Fa(curriculum.CompletedLessons) از @Fa(curriculum.VisibleLessons) درس تکمیل شده</p>
-                    @if (View == "preview") { <p>پیش‌نمایش، پیشرفت واقعی ثبت نمی‌کند.</p> }
-                    @if (curriculum.Chapters.Length != 0)
-                    {
-                        <div class="index-links" aria-label="دسترسی سریع به فصل‌ها">
-                            @foreach (var (ch, i) in curriculum.Chapters.Select((value, index) => (value, index)))
-                            {
-                                <a @key="ch.Id" href="@($"#{ChapterAnchor(ch.Id)}")" @onclick="() => Jump(ch.Id)" @onclick:preventDefault>
-                                    <LearningIcon Name="layers" Size="14" /> فصل @LearningUi.Ordinal(i): @ch.Title</a>
-                            }
-                        </div>
-                    }
-                </section>
-                <section class="learning-note"><h3><LearningIcon Name="info" Size="16" /> راهنمای مطالعه</h3>
-                    <p>ابتدا خلاصهٔ درس را بخوانید. پس از مرور منابع، گزینهٔ «تکمیل درس» را بزنید تا پیشرفت شما ثبت شود.</p></section>
-                @AfterStudyGuide
             </div>
         </div>
     }

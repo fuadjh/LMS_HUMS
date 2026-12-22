@@ -4,8 +4,6 @@
 @inject IJSRuntime JS
 
 <section class="learning-scope" aria-label="ویرایش دوره" aria-busy="@(_loading || Busy ? "true" : "false")">
-    <LearningHeader Id="@Offering.Id" View="teacher" ShowChrome="false"
-                    ShowDraft="@(_workspace?.CanPreviewDraft == true)" Status="@PublicationLabel" />
     @if (_loadError is not null || Error is not null && !_editor && !_confirm)
     {
         <p class="learning-toast" role="alert">@(_loadError ?? Error)</p>
@@ -67,11 +65,14 @@
                         @if (ch.Lessons.Length == 0) { <p class="empty-course">هنوز درسی تعریف نشده است.</p> }
                         @foreach (var (l, i) in ch.Lessons.Select((value, n) => (value, n)))
                         {
-                            <div class="outline-row" @key="l.Id">
-                                <div><strong>درس @LearningUi.Ordinal(i): @l.Title</strong>
-                                    <span class="state-label @(l.Count > 0 ? "done" : "draft")">@(l.Count > 0 ? $"{Fa(l.Count)} محتوا" : "بدون محتوا")</span>
-                                    @if (l.NeedsReview) { <span class="state-label draft">بازبینی زمان لازم است</span> }
-                                    <p>@(l.Summary ?? "خلاصهٔ درس نیازمند تکمیل است.")</p>
+                            <div class="outline-row outline-lesson" @key="l.Id">
+                                <div class="outline-lesson-label">
+                                    <img class="outline-lesson-cover" src="@LearningUi.Default(LearningKind.Text)" width="64" height="36" alt="" loading="lazy" />
+                                    <div><strong>درس @LearningUi.Ordinal(i): @l.Title</strong>
+                                        <span class="state-label @(l.Count > 0 ? "done" : "draft")">@(l.Count > 0 ? $"{Fa(l.Count)} محتوا" : "بدون محتوا")</span>
+                                        @if (l.NeedsReview) { <span class="state-label draft">بازبینی زمان لازم است</span> }
+                                        <p>@(l.Summary ?? "خلاصهٔ درس نیازمند تکمیل است.")</p>
+                                    </div>
                                 </div>
                                 <div class="outline-tools">
                                     <button type="button" class="course-btn quiet small" @onclick="@(() => Move("materials", l.Id))">محتوا</button>
@@ -98,6 +99,22 @@
                 else
                 {
                     <div class="course-layout">
+                        <nav class="course-card draft-list course-picker" aria-label="انتخاب درس">
+                            <h3>انتخاب درس</h3>
+                            <div class="course-picker-list">
+                                @foreach (var ch in workspace.Chapters.Where(ch => !ch.Removed && ch.Lessons.Length > 0))
+                                {
+                                    <section class="course-picker-group" @key="ch.Id">
+                                        <h4 class="course-picker-heading">@ch.Title</h4>
+                                        @foreach (var l in ch.Lessons)
+                                        {
+                                            <button class="course-btn quiet small" type="button" @key="l.Id" aria-pressed="@(l.Id == selected.Lesson.Id ? "true" : "false")"
+                                                    @onclick="@(() => Move("materials", l.Id))">@l.Title <small>@Fa(l.Count) محتوا</small></button>
+                                        }
+                                    </section>
+                                }
+                            </div>
+                        </nav>
                         <div class="course-stack">
                             <section class="course-card teacher-head"><div><small>@selected.Chapter.Title</small><h3>@selected.Lesson.Title</h3><p>@selected.Lesson.Summary</p></div>
                                 @if (workspace.CanEdit && _lesson is not null)
@@ -128,17 +145,6 @@
                             }
                             <div><button type="button" class="course-btn solid" @onclick="@(() => Move("publish"))"><LearningIcon Name="arrow" />مرحلهٔ بعد: کنترل و انتشار</button></div>
                         </div>
-                        <section class="course-card draft-list"><h3>انتخاب درس</h3>
-                            @foreach (var ch in workspace.Chapters.Where(ch => !ch.Removed && ch.Lessons.Length > 0))
-                            {
-                                <small class="chapter-list-name" @key="ch.Id">@ch.Title</small>
-                                @foreach (var l in ch.Lessons)
-                                {
-                                    <button class="course-btn quiet small" type="button" @key="l.Id" aria-pressed="@(l.Id == selected.Lesson.Id ? "true" : "false")"
-                                            @onclick="@(() => Move("materials", l.Id))">@l.Title <small>@Fa(l.Count) محتوا</small></button>
-                                }
-                            }
-                        </section>
                     </div>
                 }
             }
@@ -168,6 +174,8 @@
                     <div class="outline-tools">
                         <button type="button" class="course-btn solid" @onclick="AskPublish" disabled="@(Busy || !workspace.CanPublish || !workspace.HasChanges || Issues.Length > 0)"><LearningIcon Name="check" />انتشار نسخهٔ جدید</button>
                         <a class="course-btn quiet" href="@LearningUi.Offer(Offering.Id, "preview")"><LearningIcon Name="arrow" />مشاهده نسخهٔ منتشرشده</a>
+                        @if (workspace.CanPreviewDraft)
+                        { <a class="course-btn quiet" href="@LearningUi.Offer(Offering.Id, "preview", true)">پیش‌نمایش پیش‌نویس</a> }
                     </div>
                 </section>
             }

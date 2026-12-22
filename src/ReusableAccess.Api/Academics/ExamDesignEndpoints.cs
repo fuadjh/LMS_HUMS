@@ -11,6 +11,7 @@ internal static class ExamDesignEndpoints
     {
         var api=lms.MapGroup("/exam-design");
         api.AddEndpointFilter(async (c,next)=>{c.HttpContext.Response.Headers.CacheControl="private, no-store";return await next(c);});
+        api.MapGet("/archive",async (int? page,string? search,IExamDesign s,CancellationToken ct)=>Data(await s.Archive(page??1,search,ct))).WithName("lms.examdesign.archive");
         var o=api.MapGroup("/offering/{offering:guid}");
         o.MapGet("",async (Guid offering,IExamDesign s,CancellationToken ct)=>Data(await s.Home(offering,ct))).WithName("lms.examdesign.home");
         o.MapGet("/bank",async (Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int? page,IExamDesign s,CancellationToken ct)=>Data(await s.Bank(offering,term,difficulty,scenario,topic,origin,page??1,ct))).WithName("lms.examdesign.bank");
@@ -22,6 +23,7 @@ internal static class ExamDesignEndpoints
         o.MapPost("/ai/suggest",async (Guid offering,ExamDesignAiInput input,IExamDesign s,CancellationToken ct)=>Data(await s.Suggest(offering,input,ct))).WithMetadata(new RequestSizeLimitAttribute(131_072)).RequireRateLimiting("lms-ai").WithName("lms.examdesign.aisuggest");
         o.MapPost("/save",async (Guid offering,ExamDesignForm input,IExamDesign s,CancellationToken ct)=>Data(await s.Save(offering,input,ct))).WithMetadata(new RequestSizeLimitAttribute(6*1024*1024)).WithName("lms.examdesign.save");
         o.MapGet("/exam/{exam:guid}",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.Get(offering,exam,ct))).WithName("lms.examdesign.detail");
+        o.MapPost("/exam/{exam:guid}/questions/{question:guid}/revise",async (Guid offering,Guid exam,Guid question,ExamDesignReviseQuestion input,IExamDesign s,CancellationToken ct)=>Data(await s.ReviseQuestion(offering,exam,question,input,ct))).WithMetadata(new RequestSizeLimitAttribute(262_144)).WithName("lms.examdesign.revisequestion");
         o.MapGet("/copy/{source:guid}",async (Guid offering,Guid source,IExamDesign s,CancellationToken ct)=>Data(await s.Copy(offering,source,ct))).WithName("lms.examdesign.copy");
         o.MapGet("/print/{exam:guid}",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.Print(offering,exam,ct))).WithName("lms.examdesign.print");
         o.MapPost("/exam/{exam:guid}/action",async (Guid offering,Guid exam,ExamDesignDecision input,IExamDesign s,CancellationToken ct)=>Data(await s.Act(offering,exam,input,ct))).WithMetadata(new RequestSizeLimitAttribute(4096)).WithName("lms.examdesign.teacheract");

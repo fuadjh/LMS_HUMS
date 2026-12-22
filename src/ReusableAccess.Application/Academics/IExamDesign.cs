@@ -4,6 +4,8 @@ namespace ReusableAccess.Application.Academics;
 
 public interface IExamDesign
 {
+    Task<ExamDesignArchivePage> Archive(int page, string? search, CancellationToken ct);
+    Task<ExamDesignDetail> ReviseQuestion(Guid offering, Guid exam, Guid question, ExamDesignReviseQuestion input, CancellationToken ct);
     Task<ExamDesignHome> Home(Guid offering, CancellationToken ct);
     Task<ExamDesignBankPage> Bank(Guid offering, string? term, int? difficulty, bool? scenario, string? topic, Guid? origin, int page, CancellationToken ct);
     Task<ExamDesignQuestion> BankItem(Guid offering, Guid item, CancellationToken ct);

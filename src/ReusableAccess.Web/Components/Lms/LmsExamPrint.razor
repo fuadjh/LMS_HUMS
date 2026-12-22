@@ -23,7 +23,8 @@ else if(_print is {} p)
                 else{<p><small>@item.ScenarioTitle · متن در سؤال @LmsPage.Fa(first)</small></p>}
             }
             <strong>سؤال @LmsPage.Fa(item.Number)</strong><RichBodyView Body="@item.Stem" />
-            <ol>@for(int i=0;i<item.Options.Length;i++){if(!string.IsNullOrWhiteSpace(item.Options[i])){<li value="@(i+1)">@item.Options[i]</li>}}</ol>
+            @if(item.Options.Length==0){<div class="exam-answer-space" aria-label="فضای پاسخ"><hr /><hr /><hr /></div>}
+            else{<ol>@for(int i=0;i<item.Options.Length;i++){if(!string.IsNullOrWhiteSpace(item.Options[i])){<li value="@(i+1)">@item.Options[i]</li>}}</ol>}
             @if(item.Source is not null){<p><small>منبع: @item.Source</small></p>}
         </section>
     }

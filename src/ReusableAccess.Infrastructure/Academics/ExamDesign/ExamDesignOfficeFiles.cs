@@ -87,7 +87,7 @@ internal static class ExamDesignOfficeFiles
         {
             using var zip=Package(bytes); var body=WordBody(zip);
             var result=new List<ExamDesignQuestion>(); var skips=0; var tableIndex=0; bool gap=true;
-            var seen=new HashSet<int>(); var scenarios=new Dictionary<string,string>(StringComparer.Ordinal);
+            var seen=new HashSet<int>(); var scenarios=new Dictionary<string,string>(StringComparer.Ordinal); var skippedNumbers=new List<int>();
             foreach(var el in body.Elements())
             {
                 ct.ThrowIfCancellationRequested();
@@ -101,8 +101,20 @@ internal static class ExamDesignOfficeFiles
                 try
                 {
                     var r=Cells(el); var stem=Txt(r[3][1]); var separated=gap; gap=false;
-                    if (stem.Length==0 || ExamDesignRules.Norm(stem)=="محل درج متن یا تنه سوال") { skips++; continue; }
                     if(!separated) throw LmsError.Invalid("میان جدول‌ها یک پاراگراف خالی لازم است.");
+                    if (stem.Length==0 || ExamDesignRules.Norm(stem)=="محل درج متن یا تنه سوال")
+                    {
+                        bool partial=Txt(r[1][0]).Length>0 || Txt(r[2][3]).Length>0 || Txt(r[^2][1]).Length>0 || Txt(r[^1][1]).Length>0;
+                        for(int i=0;i<r.Length-6;i++)
+                        {
+                            var row=r[4+i]; var value=Txt(row[2]);
+                            partial|=Txt(row[0]).Length>0 || value.Length>0 && !(i<4 && Instruction(value,Placeholders[i]));
+                        }
+                        if(partial)throw LmsError.Invalid("تنهٔ سؤال خالی یا راهنمای قالب است، اما جدول دادهٔ سؤال دارد.");
+                        var original=Txt(r[3][0]);
+                        if(original.Length>0)skippedNumbers.Add(Positive(original));
+                        skips++; continue;
+                    }
                     var num=Positive(Txt(r[3][0]));
                     if(!seen.Add(num)) throw LmsError.Invalid("شمارهٔ سؤال تکراری است.");
                     var title=Txt(r[2][1]); if(ExamDesignRules.Norm(title)=="محل درج نام درس یا آزمون") title="";
@@ -122,7 +134,7 @@ internal static class ExamDesignOfficeFiles
                         var mark=Txt(row[0]); if(mark.Length>0) { if(mark!="*" || key!=0) throw LmsError.Invalid("فقط یک ستاره در خانهٔ کلید پذیرفته می‌شود."); key=i+1; }
                         var value=Txt(row[2]); options[i]=value.Length==0 || i<4 && Instruction(value,Placeholders[i]) ? null:value;
                     }
-                    var q=new ExamDesignQuestion { Id=Guid.NewGuid(), OriginalNumber=num,Stem=stem,Options=options,Key=key,
+                    var q=new ExamDesignQuestion { Id=Guid.NewGuid(), OriginalNumber=num,WordLabel=title,Stem=stem,Options=options,Key=key,
                         Seconds=sec.Length>0?Positive(sec):null, Source=Txt(r[^2][1]),Rationale=Txt(r[^1][1]) };
                     ExamDesignRules.ValidateQuestion(q);
                     q.ScenarioTitle=ExamDesignRules.Optional(title,180);
@@ -135,7 +147,7 @@ internal static class ExamDesignOfficeFiles
             foreach(var item in result.Where(i=>i.ScenarioTitle is not null))
                 if(scenarios.TryGetValue(ExamDesignRules.Norm(item.ScenarioTitle),out var text)) item.Scenario=ExamDesignRules.Optional(text,8000);
                 else { unresolved.Add(item.ScenarioTitle!); item.ScenarioTitle=null; }
-            return new(result.ToArray(),skips,unresolved.ToArray());
+            return new(result.ToArray(),skips,unresolved.ToArray()){SkippedNumbers=skippedNumbers.ToArray()};
         }
         catch(Exception ex) when(ex is IOException or InvalidDataException or XmlException or NotSupportedException or OverflowException)
         { throw LmsError.Invalid("باینری DOCX معتبر نیست یا قابل خواندن نیست."); }
@@ -154,7 +166,7 @@ internal static class ExamDesignOfficeFiles
         { throw LmsError.Invalid("منبع Word قابل خواندن نیست."); }
     }
 
-    internal static byte[] Export(byte[] template,ExamDesignQuestion[] questions, CancellationToken ct)
+    internal static byte[] Export(byte[] template,ExamDesignQuestion[] questions, CancellationToken ct, bool strictFour=false)
     {
         try
         {
@@ -168,6 +180,14 @@ internal static class ExamDesignOfficeFiles
                 throw LmsError.Invalid("قالب صدور باید نسخهٔ خالیِ تأییدشده باشد و هیچ سؤال واقعی نداشته باشد.");
             var first=tables[0]; var r=Cells(first);
             if(r.Length!=10) throw LmsError.Invalid("قالب پایه باید چهار ردیف گزینه داشته باشد.");
+            if(strictFour)
+            {
+                if(questions.Length==0 || questions.Any(q=>!ExamDesignCenterPaper.HasFourChoices(q)))
+                    throw LmsError.Invalid("خروجی مرکز فقط چهار گزینه و یک کلید می‌پذیرد.");
+                foreach(var table in tables)
+                    if(Cells(table).Length!=10 || table.Element(W+"tblGrid")?.Elements(W+"gridCol").Count()!=5)
+                        throw LmsError.Invalid("قالب مصوب باید دقیقاً چهار ردیف گزینه و شبکهٔ اصلی پنج ستون داشته باشد.");
+            }
             var start=first.PreviousNode;
             var tail=body.Element(W+"sectPr");
             foreach(var n in body.Nodes().SkipWhile(n=>!ReferenceEquals(n,first)).ToArray()) if(!ReferenceEquals(n,tail))n.Remove();
@@ -176,11 +196,15 @@ internal static class ExamDesignOfficeFiles
             {
                 ct.ThrowIfCancellationRequested(); var q=questions[i];
                 var t=new XElement(first);
-                var optionRows=t.Elements(W+"tr").ToArray();
-                for(var j=4;j<q.Options.Length;j++) optionRows[^2].AddBeforeSelf(new XElement(optionRows[7]));
+                if(!strictFour)
+                {
+                    var optionRows=t.Elements(W+"tr").ToArray();
+                    for(var j=4;j<q.Options.Length;j++) optionRows[^2].AddBeforeSelf(new XElement(optionRows[7]));
+                }
                 var c=Cells(t);
                 Put(c[1][0],q.ScenarioTitle is { } title && defined.Add(ExamDesignRules.Norm(title)) ? q.Scenario:null);
-                Put(c[2][0],null); Put(c[2][1],q.ScenarioTitle); Put(c[2][3],q.Seconds?.ToString(CultureInfo.InvariantCulture));
+                // Leave the reserved cell and the label containing the Word arrow untouched.
+                Put(c[2][1],q.ScenarioTitle??(strictFour?q.WordLabel:null)); Put(c[2][3],q.Seconds?.ToString(CultureInfo.InvariantCulture));
                 Put(c[3][0],(i+1).ToString(CultureInfo.InvariantCulture)); Put(c[3][1],ExamDesignRules.Plain(q.Stem));
                 for(var j=0;j<q.Options.Length;j++)
                 { Put(c[4+j][0],q.Key==j+1?"*":null); Put(c[4+j][1],(j+1).ToString(CultureInfo.InvariantCulture)); Put(c[4+j][2],q.Options[j]); }

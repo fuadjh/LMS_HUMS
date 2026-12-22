@@ -143,8 +143,21 @@
 .ra-offer-heading { margin-block-end:.7rem; }
 .ra-offer-meta { color:var(--ws-muted,#51466a); padding:0 .5rem; margin-block:.6rem 1rem; font-size:.86rem; }
 .ra-offer-meta p { margin:.15rem 0; }
-.ra-offer-template-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.35rem 1rem; margin-block:.6rem 1rem; }
-.ra-offer-template-actions h2 { font-size:1.05rem; }
+.ra-offer-bar-top > .ra-content-toolbar { margin-inline-start:auto; }
+.ra-content-template-tools,.ra-content-template-pair { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; }
+.ra-content-tool-tip { display:inline-flex; position:relative; }
+.ra-content-tool-tip[tabindex] { cursor:help; }
+.ra-content-tool-tip[tabindex] > button { pointer-events:none; }
+.ra-content-tool-reason { position:absolute; z-index:5; inset-block-start:calc(100% - 1px); inset-inline-end:0;
+  inline-size:max-content; max-inline-size:min(14rem,calc(100vw - 11rem)); padding:.3rem .55rem; border-radius:.4rem;
+  background:#282240; color:#fff; font-size:.75rem; line-height:1.55; overflow-wrap:anywhere;
+  visibility:hidden; opacity:0; }
+.ra-content-tool-tip:is(:hover,:focus-within) > .ra-content-tool-reason { visibility:visible; opacity:1; }
+@media(max-width:620px) {
+  .ra-offer-bar-top > .ra-content-toolbar { inline-size:100%; justify-content:flex-end; }
+  .ra-content-template-tools { justify-content:flex-end; }
+  .ra-content-tool-reason { max-inline-size:min(14rem,max(8rem,calc(100vw - 11rem))); }
+}
 .lms-dialog input.ra-title-color { inline-size:6rem; block-size:2.8rem; padding:.25rem; cursor:pointer; }
 
 /* Assessment detail: one metadata card, then a readable question and answer. */

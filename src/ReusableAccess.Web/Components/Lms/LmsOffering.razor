@@ -32,10 +32,24 @@
                         @if (dd.ReadOnly) { <span class="lms-pill lms-warn">فقط‌خواندنی</span> }
                         @if (!o.Active) { <span class="lms-pill">بایگانی‌شده</span> }
                     </div>
-                    <div class="lms-row">
+                    <div class="lms-row @(ContentViewActions ? "ra-content-toolbar" : null)">
                         @if (o.CanEnroll) { <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="AskJoin">اخذ درس</MudButton> }
-                        @if (View == "teacher") { <MudButton Href="@(LearningUi.Offer(Id, "preview"))">پیش‌نمایش دانشجو</MudButton> }
-                        @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">دانشجویان درس</MudButton> }
+                        @if (ContentViewActions)
+                        {
+                            <MudButton StartIcon="@Icons.Material.Filled.School" Href="@(LearningUi.Offer(Id, "preview"))"
+                                       aria-current="@(View == "preview" && !IsDraft ? "page" : null)">نمای دانشجو</MudButton>
+                            <MudButton StartIcon="@Icons.Material.Filled.Person" Href="@(LearningUi.Offer(Id, "teacher"))"
+                                       aria-current="@(View == "teacher" ? "page" : null)">نمای مدرس</MudButton>
+                            @if (View == "teacher" && dd.Lead && Can(LmsPermissions.Template))
+                            {
+                                <LmsContentTemplates @key="Id" Details="@dd" Restored="ReloadLearning" StudioEnabled="@(_home?.ScheduleStudioEnabled == true)" />
+                            }
+                        }
+                        else
+                        {
+                            @if (View == "teacher") { <MudButton Href="@(LearningUi.Offer(Id, "preview"))">پیش‌نمایش دانشجو</MudButton> }
+                            @if (View is "admin" or "teacher") { <MudButton Variant="Variant.Outlined" OnClick="Roster">دانشجویان درس</MudButton> }
+                        }
                         @if (View == "admin") { <MudButton Variant="Variant.Outlined" OnClick="Teachers">هم‌مدرس‌ها</MudButton> }
                     </div>
                 </div>
@@ -92,8 +106,6 @@
         }
         else if (SelectedTab is "assignments" or "quizzes")
         {
-            @if (SelectedTab == "quizzes" && View == "teacher" && dd.Lead && Can(LmsPermissions.Teach))
-            { <LmsExamDesigner @key="Id" Offering="@Id" ReadOnly="@(dd.ReadOnly || !Can(LmsPermissions.Content))" /> }
             @if (SelectedTab == "quizzes" && View == "student" && dd.Offering.Status == EnrollmentStatus.Active && Can(LmsPermissions.Learn))
             { <LmsExamCandidate @key="Id" Offering="@Id" /> }
             <LmsAssignmentWorkspace @key="(Id, View, SelectedTab, AssignmentId)" OfferingId="@Id" View="@View" InitialAssignmentId="@AssignmentId"
@@ -123,10 +135,6 @@
         }
         else if (View == "teacher")
         {
-            @if (dd.Lead && Can(LmsPermissions.Template))
-            {
-                <LmsContentTemplates @key="(Id, View)" Details="@dd" Restored="ReloadLearning" StudioEnabled="@(_home?.ScheduleStudioEnabled == true)" />
-            }
             <LearningTeacher @key="Id" Offering="@o" Step="@LearningStep" SelectedLesson="@SelectedLesson" RefreshToken="@_learningRefresh" Changed="ReloadHeader" />
         }
         else
@@ -239,6 +247,7 @@
     [SupplyParameterFromQuery(Name = "lesson")] public Guid? SelectedLesson { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public bool? DraftPreview { get; set; }
     private bool SyllabusVisible => View is "teacher" or "preview" || View == "student" && _details?.Offering.Status == EnrollmentStatus.Active;
+    private bool ContentViewActions => SelectedTab == "content" && View is ("teacher" or "preview");
     private bool IsDraft => View == "preview" && DraftPreview == true && SelectedTab == "content";
     private string SelectedLabel => Sections.First(t => t.Key == SelectedTab).Label;
     private (Guid? Lesson, bool Completed)? _resume;

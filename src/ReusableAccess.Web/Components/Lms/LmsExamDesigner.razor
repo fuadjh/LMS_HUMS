@@ -1,152 +1,521 @@
 @inherits LmsPage
 @implements IDisposable
 
-<section class="lms-card exam-design-panel" dir="rtl" aria-label="طراحی و بانک آزمون">
-    <div class="lms-row exam-heading"><div><h2>طراحی و بانک آزمون</h2><p class="lms-muted">آزمون مستقل از مسیر کوییزهای قبلی؛ بانک خصوصی استاد و درس</p></div>
-        @if(_home?.Enabled==true && !ReadOnly){<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="New">طراحی آزمون</MudButton>}
-    </div>
-    @if (Busy && !_open){<MudProgressLinear Indeterminate="true" />}
-    @if (!_open && Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
-    @if (_home is {Enabled:false}){<p>طراح آزمون جدید هنوز از تنظیمات API فعال نشده است؛ کوییزهای قبلی پایین‌تر در دسترس‌اند.</p>}
-    @if (_home is {Enabled:true} home)
+<NavigationLock ConfirmExternalNavigation="@HasUnsavedWork" />
+@if (Busy){<MudProgressLinear Indeterminate="true" />}
+@if (!_open && !ModalOpen && Error is not null){<MudAlert Severity="Severity.Error" Class="mb-2">@Error</MudAlert>}
+@if (_home is { Enabled:false })
+{
+    <MudAlert Severity="Severity.Info">طراح آزمون در تنظیمات API فعال نیست.</MudAlert>
+}
+else if (_home is { Enabled:true })
+{
+    @if (_open)
     {
-        @if(_summary is { } summary)
-        {
-            <MudAlert Severity="Severity.Success">ثبت انجام شد؛ @Fa(summary.AddedToBank) سؤال تازه به بانک افزوده شد.</MudAlert>
+        var rows=ReviewRows();
+        var incomplete=rows.Where(r=>r.Issue is not null).ToArray();
+        <div class="exam-workbench" dir="rtl">
+            <header class="exam-bar">
+                <div><h2>@ExamTitle</h2><p class="lms-muted">@OfferingLabel · @(Written?"تشریحی":"تستی (MCQ)")</p></div>
+                <span class="exam-tag">@(_detail is {} d?ExamDesignLabels.State(d.Row.State):"پیش‌نویس تازه")</span>
+            </header>
+            <nav class="exam-steps exam-box" aria-label="گام‌های طراحی آزمون">
+                @for (var k=0;k<Steps.Length;k++)
+                {
+                    var index=k;
+                    <button type="button" aria-current="@(_step==index?"step":null)" disabled="@(Busy || ModalOpen || _reloadId.HasValue)" @onclick="()=>Step(index)">
+                        <span class="exam-num">@Fa(index+1)</span><span>@Steps[index]</span>
+                    </button>
+                }
+            </nav>
+            @if (_reloadId.HasValue)
+            {
+                <div class="exam-box exam-pad">
+                    @if(Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+                    <p>اقدام در سامانه ثبت شد ولی خواندن نسخهٔ تازه کامل نشد. برای ادامه، همان نسخه را دوباره بخوانید؛ اقدام را تکرار نکنید.</p>
+                    <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="ReloadCommitted">خواندن نسخهٔ تازه</MudButton>
+                </div>
+            }
+            else if (_step==0)
+            {
+                <section class="exam-box exam-pad exam-form exam-structure" aria-label="ساختار آزمون">
+                    <div><h3>این آزمون برای کدام ارائه است؟</h3><p class="lms-muted">گروه و نیم‌سال با انتخاب ارائه مشخص می‌شوند.</p></div>
+                    @OfferingField
+                    <fieldset class="exam-fields exam-form" disabled="@(Busy || Locked)" @oninput="MarkDirty">
+                        <label>نام کوتاه آزمون<input @bind="_form.Title" @bind:event="oninput" maxlength="180" placeholder="مثلاً میان‌ترم اول" /></label>
+                        <div class="exam-cols">
+                            @if(Written)
+                            { <p class="exam-notice">آزمون تشریحی موجود؛ فقط چاپ و خارج از مسیر مرکز.</p> }
+                            else
+                            {
+                                <label>مسیر آزمون
+                                    <select value="@_form.Mode.ToString()" @onchange="ChangeRoute" disabled="@RouteLocked">
+                                        @foreach(var route in Routes){<option value="@route.ToString()">@RouteTitle(route)</option>}
+                                    </select>
+                                </label>
+                            }
+                            @if(!BankOnly){<label>مدت (دقیقه)<input type="number" min="1" max="240" @bind="_form.Minutes" disabled="@Returned" /></label>}
+                            @if(CenterFour)
+                            {<label>بارم هدف آزمون<input type="number" min="0.01" max="1000" step="0.01" @bind="_form.TargetPoints" /></label>}
+                        </div>
+                        @if(!BankOnly){<label>راهنمای داوطلب (اختیاری)<textarea @bind="_form.Description" maxlength="2000"></textarea></label>}
+                        @if(CenterFour){<p class="exam-notice">این مسیر در فاز فعلی فقط سؤال چهارگزینه‌ای با یک پاسخ صحیح می‌پذیرد. انتخاب مسیر، آزمون را ارسال نمی‌کند.</p>}
+                        <details><summary>یادداشت زیر عنوان در فهرست (اختیاری)</summary><label class="exam-detail">متن یادداشت<input @bind="_form.ArchiveNote" maxlength="300" placeholder="مثلاً فصل‌های ۱ تا ۳" /></label></details>
+                    </fieldset>
+                </section>
+            }
+            else if (_step==1)
+            {
+                <div class="exam-grid">
+                    <section class="exam-box exam-pad" aria-label="سؤال‌های آزمون">
+                        <div class="exam-bar">
+                            <div><h3>سؤال‌های آزمون</h3><p class="lms-muted">برای @(Locked?"مشاهده":"ویرایش") روی عنوان سؤال بزنید.</p></div>
+                            @if (!Locked)
+                            {
+                                <div class="exam-row" role="group" aria-label="افزودن سؤال">
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || _items.Count>=200)" OnClick="NewItem">+ سؤال جدید</MudButton>
+                                    @if (!Written)
+                                    {
+                                        <MudButton Variant="Variant.Outlined" Disabled="@(Busy || _items.Count>=200)" OnClick='()=>Tool("word")'>ورود از Word مرکز</MudButton>
+                                        @if(!BankOnly){<MudButton Variant="Variant.Outlined" Disabled="@(Busy || _items.Count>=200)" OnClick="OpenBank">بانک سؤال</MudButton>}
+                                        @if(!BankOnly){<MudButton Disabled="@Busy" OnClick='()=>Tool("sources")'>روش‌های دیگر</MudButton>}
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <MudTable T="QuestionRow" RowsPerPage="200" Items="@rows" Hover="true" Dense="true" Elevation="0" Breakpoint="Breakpoint.Sm" Class="exam-question-table">
+                            <HeaderContent><MudTh>ترتیب و عنوان سؤال</MudTh>@if(CenterFour){<MudTh>بارم</MudTh>}<MudTh>آمادگی</MudTh>@if(!Locked){<MudTh>ترتیب و اقدام</MudTh>}</HeaderContent>
+                            <RowTemplate Context="row">
+                                <MudTd DataLabel="ترتیب و عنوان سؤال"><span class="exam-num">@Fa(row.Number)</span>
+                                    <button type="button" class="exam-link" @onclick="()=>OpenQuestion(row.Item)">@ExamDesignLabels.Question(row.Item,row.Number)</button>
+                                    @if(row.Item.OriginalNumber is int sourceNumber){<small class="exam-secondary">شمارهٔ منبع: @Fa(sourceNumber)</small>}
+                                    @if(row.Item.ScenarioTitle is {} scenario){<small class="exam-secondary">@scenario</small>}
+                                </MudTd>
+                                @if(CenterFour){<MudTd DataLabel="بارم">@(row.Item.Points.HasValue?Fa(row.Item.Points):"—")</MudTd>}
+                                <MudTd DataLabel="آمادگی"><span class="exam-tag @(row.Issue is null?"":"exam-warn")">@(row.Issue is null?"آماده":"نیازمند تکمیل")</span>
+                                    @if(row.Issue is not null){<small class="exam-secondary">@row.Issue</small>}
+                                </MudTd>
+                                @if (!Locked)
+                                {
+                                    <MudTd DataLabel="ترتیب و اقدام"><div class="exam-row exam-compact">
+                                        <button type="button" class="course-btn quiet" disabled="@(Busy || row.Number==1)" aria-label="@($"بالا بردن سؤال {Fa(row.Number)}")" @onclick="()=>Move(row.Item,-1)">↑</button>
+                                        <button type="button" class="course-btn quiet" disabled="@(Busy || row.Number==rows.Length)" aria-label="@($"پایین بردن سؤال {Fa(row.Number)}")" @onclick="()=>Move(row.Item,1)">↓</button>
+                                        <button type="button" class="exam-link" disabled="@Busy" @onclick="()=>AskRemove(row.Item)">برداشتن</button>
+                                    </div></MudTd>
+                                }
+                            </RowTemplate>
+                            <NoRecordsContent><div class="exam-empty">هنوز سؤالی اضافه نشده است. @if(!Locked){<span>با «سؤال جدید» شروع کنید.</span>}</div></NoRecordsContent>
+                        </MudTable>
+                    </section>
+                    <aside class="exam-box exam-pad exam-summary" aria-label="خلاصهٔ سؤال‌ها">
+                        <h3>خلاصهٔ سؤال‌ها</h3>
+                        <dl><div><dt>کل سؤال‌ها</dt><dd>@Fa(rows.Length)</dd></div><div><dt>آماده</dt><dd>@Fa(rows.Length-incomplete.Length)</dd></div><div><dt>نیازمند تکمیل</dt><dd>@Fa(incomplete.Length)</dd></div></dl>
+                        @if (CenterFour){<p class="exam-notice">بارم تخصیص‌یافته: @Fa(AllocatedPoints) از @(_form.TargetPoints.HasValue?Fa(_form.TargetPoints):"—")</p>}
+                        @if (Written){<small class="lms-muted">تشریحی: بدون گزینه و کلید؛ طراحی دستی و چاپ.</small>}
+                    </aside>
+                </div>
+            }
+            else if (_step==LayoutStage)
+            {
+                <div class="exam-grid">
+                    <section class="exam-box exam-pad" aria-label="چیدمان و کنترل بارم">
+                        <div class="exam-bar"><div><h3>چیدمان و کنترل بارم</h3><p class="lms-muted">ترتیب این فهرست، ترتیب نمایش و شمارهٔ خروجی مرکز است؛ شمارهٔ منبع Word تغییر نمی‌کند.</p></div>
+                            <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="ShowPreview">پیش‌نمایش داوطلب</MudButton>
+                        </div>
+                        @if (rows.Length==0)
+                        {<div class="exam-issue"><span>هنوز سؤالی در آزمون نیست.</span><MudButton Disabled="@Busy" OnClick="()=>Step(1)">افزودن سؤال</MudButton></div>}
+                        else if (incomplete.Length==0){<p class="exam-notice">@Fa(rows.Length) سؤال آمادهٔ بازبینی نهایی است.</p>}
+                        else
+                        {
+                            @foreach(var row in incomplete)
+                            {
+                                <div class="exam-issue" @key="row.Item.Id"><span><b>@ExamDesignLabels.Question(row.Item,row.Number)</b> · @row.Issue</span>
+                                    <MudButton Disabled="@Busy" OnClick="()=>OpenQuestion(row.Item)">@(Locked?"مشاهدهٔ سؤال":"اصلاح سؤال")</MudButton>
+                                </div>
+                            }
+                        }
+                        @if (_suggestions.Count>0)
+                        {<div class="exam-issue"><span>@Fa(_suggestions.Count) پیشنهاد هوش مصنوعی باید تأیید یا رد شود.</span><MudButton Disabled="@Busy" OnClick='()=>Tool("ai")'>بازبینی پیشنهادها</MudButton></div>}
+                        @if(rows.Length>0)
+                        {
+                            <div class="exam-table-gap">
+                                <MudTable T="QuestionRow" RowsPerPage="200" Items="@rows" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                                    <HeaderContent><MudTh>شماره و سؤال</MudTh>@if(CenterFour){<MudTh>بارم</MudTh>}<MudTh>ترتیب</MudTh></HeaderContent>
+                                    <RowTemplate Context="row">
+                                        <MudTd DataLabel="شماره و سؤال"><b>@Fa(row.Number).</b> <button type="button" class="exam-link" disabled="@Busy" @onclick="()=>OpenQuestion(row.Item)">@ExamDesignLabels.Question(row.Item,row.Number)</button></MudTd>
+                                        @if(CenterFour)
+                                        {
+                                            <MudTd DataLabel="بارم">
+                                                @if(Locked){<span>@(row.Item.Points.HasValue?Fa(row.Item.Points):"—")</span>}
+                                                else{<input class="exam-points-input" type="number" min="0.01" max="1000" step="0.01" disabled="@Busy" aria-label="@($"بارم سؤال {Fa(row.Number)}")" @bind="row.Item.Points" @bind:after="MarkDirty" />}
+                                            </MudTd>
+                                        }
+                                        <MudTd DataLabel="ترتیب">
+                                            @if(!Locked)
+                                            {
+                                                <div class="exam-row exam-compact">
+                                                    <button type="button" class="course-btn quiet" disabled="@(Busy || row.Number==1)" aria-label="@($"بالا بردن سؤال {Fa(row.Number)}")" @onclick="()=>Move(row.Item,-1)">↑</button>
+                                                    <button type="button" class="course-btn quiet" disabled="@(Busy || row.Number==rows.Length)" aria-label="@($"پایین بردن سؤال {Fa(row.Number)}")" @onclick="()=>Move(row.Item,1)">↓</button>
+                                                </div>
+                                            }
+                                            else{<span>@Fa(row.Number)</span>}
+                                        </MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+                            </div>
+                        }
+                    </section>
+                    <aside class="exam-box exam-pad exam-summary" aria-label="خلاصهٔ آزمون">
+                        <h3>ارائهٔ مرتبط</h3>
+                        <p>@OfferingLabel</p>
+                        <p class="lms-muted">@(Written?"تشریحی و چاپی":"تستی (MCQ)")</p>
+                        @if(CenterFour)
+                        {
+                            <p class="exam-notice">@Fa(AllocatedPoints) از @(_form.TargetPoints.HasValue?Fa(_form.TargetPoints):"—") نمره</p>
+                            @if(ExamDesignCenterPaper.TotalIssue(_form.TargetPoints,_items) is {} totalIssue)
+                            {<p>@totalIssue <button type="button" class="exam-link" @onclick="()=>Step(0)">مشخصات آزمون</button></p>}
+                            @if(!Locked && _items.Any(q=>!q.Points.HasValue))
+                            {
+                                <div class="exam-form exam-detail">
+                                    <label>بارم برای سؤال‌های بدون بارم<input type="number" min="0.01" max="1000" step="0.01" disabled="@Busy" @bind="_suggestedPoints" /></label>
+                                    <MudButton Variant="Variant.Outlined" Disabled="@(Busy || !_suggestedPoints.HasValue || !ExamDesignCenterPaper.ValidPoints(_suggestedPoints.Value))" OnClick="FillPoints">اعمال به خانه‌های خالی</MudButton>
+                                </div>
+                            }
+                        }
+                    </aside>
+                </div>
+            }
+            else if (_step==3)
+            {
+                <section class="exam-box exam-pad exam-form" aria-label="تحلیل سؤال">
+                    <h3>پوشش آزمون پیش از برگزاری</h3>
+                    <p class="lms-muted">این نما بر اساس مشخصات سؤال‌هاست. شاخص‌های حاصل از پاسخ داوطلبان در این فاز محاسبه نمی‌شوند و شرط ارسال نیستند.</p>
+                    <div class="exam-grid exam-analysis-grid">
+                        <div><b>مبحث</b><ul class="exam-analysis-list">
+                            @foreach(var group in _items.GroupBy(q=>string.IsNullOrWhiteSpace(q.Topic)?"بدون مبحث":q.Topic!.Trim()))
+                            {<li><span>@group.Key</span><small>@Fa(group.Count()) سؤال @if(CenterFour){<span> · @Fa(group.Sum(q=>q.Points??0m)) نمره</span>}</small></li>}
+                        </ul></div>
+                        <div><b>سطح شناختی (بلوم)</b><ul class="exam-analysis-list">
+                            @foreach(var group in _items.GroupBy(q=>q.Bloom).OrderBy(g=>g.Key))
+                            {<li><span>@(group.Key is {} bloom?BloomLabel(bloom):"تعیین‌نشده")</span><small>@Fa(group.Count()) سؤال</small></li>}
+                        </ul></div>
+                    </div>
+                    @if(_items.Count==0){<p class="exam-notice">برای دیدن پوشش، ابتدا سؤال اضافه کنید.</p>}
+                </section>
+            }
+            else
+            {
+                <section class="exam-box exam-pad exam-form exam-destinations" aria-label="گردش تأیید">
+                    <div class="exam-bar"><div><h3>گردش تأیید</h3><p class="lms-muted">ذخیره، چاپ و ارسال سه اقدام جدا هستند.</p></div>
+                        <MudButton Variant="Variant.Outlined" Disabled="@(Busy || rows.Length==0)" OnClick="ShowPreview">پیش‌نمایش داوطلب</MudButton>
+                    </div>
+                    <div class="exam-notice"><strong>@RouteTitle(_form.Mode)</strong><p>@RouteExplanation(_form.Mode)</p></div>
+                    @if(_form.Mode==ExamDesignMode.Center)
+                    {
+                        <ol class="exam-route-stages"><li>استاد: کنترل و تحویل نسخه</li><li>دایرهٔ دانشکده: زمان‌بندی، فهرست و ارجاع</li><li>مرکز آزمون: بررسی سؤال و فهرست</li></ol>
+                        @if(CenterFour){<small>قالب رسمی مرکز: یک جدول برای هر سؤال، چهار گزینه و یک کلید.</small>}
+                        else{<small>این پرونده با روال نسخهٔ قبلی ادامه می‌یابد.</small>}
+                    }
+                    @if(!Locked && (incomplete.Length>0 || rows.Length==0 || CenterIssue is not null))
+                    {
+                        <div class="exam-issue">
+                            <p>@(CenterIssue ?? "سؤال‌های طرح را کامل کنید.")</p>
+                            <MudButton Disabled="@Busy" OnClick="()=>Step(LayoutStage)">رفتن به کنترل بارم و سؤال‌ها</MudButton>
+                        </div>
+                    }
+                    @if(!BankOnly)
+                    {
+                        @if(HasAction)
+                        {
+                            <fieldset class="exam-fields exam-form" disabled="@(Busy || Locked)" @oninput="MarkDirty">
+                                <legend>زمان‌بندی و تنظیمات این مسیر</legend>
+                                <div class="exam-cols">
+                                    <label>تاریخ و ساعت شمسی آغاز<input @bind="_starts" disabled="@Returned" dir="ltr" placeholder="۱۴۰۵/۱۰/۲۵ ۰۹:۰۰" /></label>
+                                    <div><small>مدت ثبت‌شده</small><p>@Fa(_form.Minutes) دقیقه</p></div>
+                                </div>
+                                @if(Returned){<small class="lms-muted">برای اصلاح پروندهٔ برگشتی، زمان آغاز و مدت برگزاری ثابت‌اند.</small>}
+                                @if(_form.Mode==ExamDesignMode.Electronic)
+                                {
+                                    <div class="exam-cols">
+                                        <label>آخرین زمان مجاز شروع<input dir="ltr" @bind="_last" placeholder="تاریخ شمسی و ساعت" /></label>
+                                        <label>سیاست پایان<select @bind="_form.Timing"><option value="CommonEnd">پایان مشترک</option><option value="FullFromStart">مدت کامل از شروع هر دانشجو</option></select></label>
+                                        @if(_form.Timing==ExamDesignTiming.CommonEnd){<label>پایان مشترک<input dir="ltr" @bind="_ends" placeholder="تاریخ شمسی و ساعت" /></label>}
+                                    </div>
+                                    @if(_form.Timing==ExamDesignTiming.FullFromStart && LatestEnd is {} end){<small>دیرترین پایان: @end</small>}
+                                    <label class="exam-check"><input type="checkbox" @bind="_form.CanGoBack" /> اجازهٔ بازگشت به سؤال قبلی</label>
+                                }
+                            </fieldset>
+                        }
+                        <details>
+                            <summary>تنظیمات اختیاری و توضیحات برگه</summary>
+                            <fieldset class="exam-fields exam-form exam-detail" disabled="@(Busy || Locked)" @oninput="MarkDirty">
+                                <p class="lms-muted">راهنمای داوطلب در گام «مشخصات آزمون» ویرایش می‌شود.</p>
+                                @if(HasAction)
+                                {
+                                    <div class="exam-cols">
+                                        @if(!CenterFour){<label>مقیاس نمره<input type="number" min="0.01" max="1000" step="0.01" @bind="_form.ScoreScale" /></label>}
+                                        <label>زمان پیش‌فرض هر سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="_form.DefaultQuestionSeconds" /></label>
+                                    </div>
+                                }
+                                else if(Written)
+                                {
+                                    <div class="exam-cols">
+                                        <label>تاریخ اختیاری برگه<input @bind="_starts" dir="ltr" placeholder="۱۴۰۵/۱۰/۲۵ ۰۹:۰۰" /></label>
+                                        <label>مدت (دقیقه)<input type="number" min="1" max="240" @bind="_form.Minutes" /></label>
+                                    </div>
+                                }
+                            </fieldset>
+                        </details>
+                    }
+                    @if (_detail is { Row.Mode:ExamDesignMode.Center } center)
+                    {
+                        @if(center.QuestionIssue is not null){<MudAlert Severity="Severity.Warning">ایراد مرکز: @center.QuestionIssue</MudAlert>}
+                        <details open="@Locked"><summary>وضعیت پرونده و سابقهٔ رسیدگی</summary>
+                            <p>پرونده: @ExamDesignLabels.State(center.Row.State) · برگزاری: @ExamDesignLabels.Held(center.Row.Held)</p>
+                            <p>سؤال‌ها: @(center.QuestionApproved?"تأیید شد":"در انتظار") · فهرست: @(center.RosterApproved?"تأیید شد":"در انتظار")</p>
+                            <ul>@foreach(var log in center.Trail){<li><bdi>@DateText(log.AtUtc)</bdi> · @log.Action</li>}</ul>
+                        </details>
+                    }
+                    @if(HasAction && !Locked)
+                    {
+                        @if(_suggestions.Count>0){<p class="exam-notice">پیشنهادهای هوش مصنوعی را در گام طراحی سؤال بازبینی کنید.</p>}
+                        else if(_form.Mode==ExamDesignMode.Electronic && !MayPublish){<p class="exam-notice">انتشار آنلاین به مجوز انتشار نیاز دارد.</p>}
+                        else if(TimingIssue() is {} timing){<p class="exam-notice">@timing ذخیرهٔ پیش‌نویس بدون زمان‌بندی کامل امکان‌پذیر است.</p>}
+                        else if(_dirty || _detail is null){<p class="exam-notice">قبل از تأیید این اقدام، همین نسخه را ذخیره کنید.</p>}
+                        <div><MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || !CanAct)" OnClick="ConfirmAction">@PrimaryAction</MudButton></div>
+                    }
+                    @if(!BankOnly)
+                    {
+                        <section class="exam-print-choice" aria-label="برگهٔ چاپی">
+                            <h3>نسخهٔ چاپی</h3><p class="lms-muted">بدون کلید و مستقل از انتشار یا ارسال.</p>
+                            <div class="exam-row">
+                                <MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="ShowPrintPreview">پیش‌نمایش چاپ</MudButton>
+                                @if(_detail is {} savedExam)
+                                {<a class="course-btn quiet" href="@PrintLink(Offering,savedExam.Row.Id)" target="_blank" rel="noopener">@(_dirty?"چاپ نسخهٔ ذخیره‌شده":"چاپ / ذخیره PDF")</a>}
+                                else{<small class="lms-muted">چاپ رسمی پس از ذخیرهٔ آزمون در دسترس است.</small>}
+                            </div>
+                        </section>
+                    }
+                </section>
+            }
+            @if (!_reloadId.HasValue)
+            {
+                @if(!ModalOpen && Error is not null){<MudAlert Severity="Severity.Error" Class="mt-2">@Error</MudAlert>}
+                <footer class="exam-box exam-footer exam-bar" aria-label="اقدام‌های گام طراحی">
+                    <span class="lms-muted exam-save-state" role="status">@(Locked?"فقط‌خواندنی":_detail is null?"هنوز ذخیره نشده":_dirty?"تغییرات ذخیره‌نشده":"پیش‌نویس ذخیره شده")</span>
+                    <div class="exam-row">
+                        @if(_step>0){<MudButton Disabled="@(Busy || ModalOpen)" OnClick="()=>Step(_step-1)">گام قبل</MudButton>}
+                        @if(!Locked && (!BankOnly || _step==FinalStage))
+                        {<MudButton Variant="Variant.Outlined" Disabled="@(Busy || ModalOpen)" OnClick="RequestSave">@(BankOnly?"ثبت در بانک":"ذخیرهٔ پیش‌نویس")</MudButton>}
+                        @if(_step<FinalStage){<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || ModalOpen)" OnClick="()=>Step(_step+1)">@($"گام بعد: {Steps[_step+1]}")</MudButton>}
+                    </div>
+                </footer>
+            }
+        </div>
+    }
+    @if(_summary is {} summary)
+    {
+        <details class="exam-box exam-pad exam-save-result"><summary>گزارش ذخیره · @Fa(summary.AddedToBank) سؤال تازه در بانک</summary>
             @if(summary.BankReview.Length>0)
             {
-                <details class="exam-note"><summary>موارد مشابه، متعارض یا ثبت‌نشده در بانک (@Fa(summary.BankReview.Length))</summary>
-                    <ul>@foreach(var rr in summary.BankReview){<li>سؤال @Fa(rr.Number) · @BankReason(rr.Result) @if(rr.SimilarityPercent is int sim){<span>(@Fa(sim)٪)</span>} @if(rr.BankId is Guid bid){<MudButton OnClick="() => CompareWithBank(bid)" Disabled="@Busy">مشاهدهٔ سؤال بانک</MudButton>}</li>}</ul>
-                    @if(_comparison is { } comp){<p><strong>سؤال موجود در بانک:</strong></p><RichBodyView Body="@comp.Stem" /><ol>@foreach(var c in comp.Options.OfType<string>()){<li>@c</li>}</ol><p>کلید بانک: @Fa(comp.Key)</p>}
+                <ul>@foreach(var rr in summary.BankReview){<li>سؤال @Fa(rr.Number) · @BankReason(rr.Result) @if(rr.SimilarityPercent is int sim){<span>(@Fa(sim)٪)</span>} @if(rr.BankId is Guid bid){<MudButton OnClick="()=>CompareWithBank(bid)" Disabled="@Busy">مشاهدهٔ سؤال بانک</MudButton>}</li>}</ul>
+                @if(_comparison is {} comp){<p><b>سؤال موجود در بانک:</b></p><RichBodyView Body="@comp.Stem" /><ol>@foreach(var c in comp.Options.OfType<string>()){<li>@c</li>}</ol><p>کلید بانک: @Fa(comp.Key)</p>}
+            }
+        </details>
+    }
+    @if(!_open && !ReadOnly){<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="New">آزمون تازه در همین ارائه</MudButton>}
+}
+
+<AppModal Visible="@ModalOpen" VisibleChanged="CloseModal" Title="@ModalTitle" Lead="@OfferingLabel" Busy="@Busy" Error="@Error" Width="MaxWidth.Medium" AllowEscape="@(_editor is null)">
+    <ChildContent>
+        <div dir="rtl" class="exam-modal">
+        @if(_editor is {} edit)
+        {
+            @if(_readQuestion)
+            {
+                <p class="lms-muted">این نسخه فقط‌خواندنی است.</p><RichBodyView Body="@edit.Stem" />
+                @if(!Written){<ol>@for(var j=0;j<edit.Options.Length;j++){if(!string.IsNullOrWhiteSpace(edit.Options[j])){<li value="@(j+1)">@edit.Options[j] @if(edit.Key==j+1){<strong> · پاسخ درست</strong>}</li>}}</ol>}
+            }
+            else
+            {
+                <fieldset class="exam-fields exam-form" disabled="@Busy" @key="edit.Id">
+                    <label>عنوان کوتاه سؤال (اختیاری)<input @bind="edit.Title" maxlength="160" /></label>
+                    @if(CenterFour)
+                    {
+                        <div class="exam-cols">
+                            <label>بارم سؤال<input type="number" min="0.01" max="1000" step="0.01" @bind="edit.Points" /></label>
+                            <label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>
+                            <label>سطح شناختی (بلوم)<select @bind="edit.Bloom"><option value="">تعیین‌نشده</option>@foreach(var bloom in Enum.GetValues<ExamDesignBloom>()){<option value="@bloom">@BloomLabel(bloom)</option>}</select></label>
+                        </div>
+                    }
+                    @if(edit.OriginalNumber is int wordNumber){<small>شمارهٔ اصلی در Word: @Fa(wordNumber)</small>}
+                    <LmsRichEditor @ref="_stemEditor" @key="edit.Id" Label="متن سؤال" Value="@edit.Stem" CanImage="false" Disabled="@Busy" />
+                    @if(!Written)
+                    {
+                        <fieldset class="exam-fields exam-form exam-options">
+                            <legend>گزینه‌ها و کلید</legend>
+                            <small>@(CenterFour?"چهار گزینهٔ متفاوت وارد کنید و کنار گزینهٔ صحیح را علامت بزنید.":"کنار گزینهٔ درست را بزنید. حداقل دو گزینهٔ متفاوت وارد کنید.")</small>
+                            @for(int j=0;j<edit.Options.Length;j++)
+                            {
+                                var i=j;
+                                <div class="exam-option">
+                                    <input type="radio" name="@(_groupId + "-key")" checked="@(edit.Key==i+1)" aria-label="@($"گزینهٔ {Fa(i+1)} درست است")" @onchange="()=>edit.Key=i+1" />
+                                    <input @bind="edit.Options[i]" maxlength="1700" placeholder="@($"گزینهٔ {Fa(i+1)}")" aria-label="@($"متن گزینهٔ {Fa(i+1)}")" />
+                                </div>
+                            }
+                            <div class="exam-row">
+                                @if(!CenterFour && edit.Options.Length<12){<button type="button" class="exam-link" @onclick="AddOption">افزودن گزینه</button>}
+                                @if(edit.Options.Length>4){<button type="button" class="exam-link" @onclick="RemoveOption">حذف آخرین گزینه</button>}
+                            </div>
+                        </fieldset>
+                    }
+                    @if(edit.TeacherEvidence is not null){<p class="exam-notice"><strong>شاهد منبع · فقط برای استاد:</strong> @edit.TeacherEvidence</p>}
+                    <details><summary>جزئیات اختیاری سؤال</summary>
+                        <div class="exam-form exam-detail">
+                            <div class="exam-cols">
+                                <label>دشواری<select @bind="edit.Level"><option value="">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@l">@ExamDesignLabels.Level(l)</option>}</select></label>
+                                @if(!CenterFour){<label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>}
+                                <label>زمان سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="edit.Seconds" /></label>
+                                <label>وزن<input type="number" min="0.01" max="100" step="0.01" @bind="edit.Weight" /></label><label>نمرهٔ منفی<input type="number" min="0" max="100" step="0.01" @bind="edit.Penalty" /></label>
+                            </div>
+                            @if(CenterFour){<label>عنوان فایل Word برای سؤال مستقل (اختیاری)<input @bind="edit.WordLabel" maxlength="180" /></label>}
+                            <label>عنوان سناریو<input @bind="edit.ScenarioTitle" maxlength="180" /></label><label>متن سناریو<textarea @bind="edit.Scenario" maxlength="8000"></textarea></label>
+                            <label class="exam-check"><input type="checkbox" @bind="edit.KeepScenarioTogether" /> سناریو در بانک یکپارچه بماند</label>
+                            <label>منبع قابل نمایش به داوطلب<textarea @bind="edit.Source" maxlength="1200"></textarea></label><label>توضیح پاسخ<textarea @bind="edit.Rationale" maxlength="4000"></textarea></label>
+                        </div>
+                    </details>
+                </fieldset>
+            }
+            @if((!_editAi && _editingItem is not null && _items.Contains(_editingItem)) || _readQuestion)
+            {
+                var history=QuestionHistory(edit.Id).ToArray();
+                <details class="exam-detail"><summary>تاریخچهٔ بازنگری · @Fa(history.Length)</summary>
+                    @if(history.Length==0){<p class="lms-muted">هنوز بازنگری ثبت‌شده‌ای وجود ندارد.</p>}
+                    else{<ul>@foreach(var h in history){<li><bdi>@DateText(h.AtUtc)</bdi> · @h.Note</li>}</ul>}
                 </details>
             }
         }
-        <div class="lms-row"><button type="button" class="course-btn quiet" @onclick="() => _library=false" aria-pressed="@(!_library)">همین ارائه</button><button type="button" class="course-btn quiet" @onclick="() => _library=true" aria-pressed="@_library">بانک آزمون استاد</button></div>
-        @if (_library){<label>جستجو در بانک آزمون<input type="search" @bind="_libraryFilter" @bind:event="oninput" /></label>}
-        <div class="ra-data-table-frame"><table class="ra-data-table"><caption>@(_library?"بانک آزمون":"طرح‌های همین ارائه")</caption>
-            <thead><tr><th>عنوان</th><th>درس / گروه</th><th>نیم‌سال</th><th>طراحی</th><th>برگزاری</th><th>وضعیت</th><th>اقدام</th></tr></thead>
-            <tbody>@foreach(var row in LibraryRows(home))
-            {
-                <tr @key="row.Id"><td>@row.Title · @Fa(row.Count) سؤال</td><td>@row.Course · @row.Group</td><td>@Fa(row.Term)</td><td>@DateText(row.CreatedUtc)</td><td>@DateText(row.StartsUtc)</td>
-                <td>@ExamDesignLabels.State(row.State) @if(row.Mode==ExamDesignMode.Center){<br /><small>@ExamDesignLabels.Held(row.Held)</small>}</td>
-                <td>@if(row.OfferingId==Offering){<MudButton Disabled="@Busy" OnClick="() => Open(row)">@((row.State==ExamDesignState.Draft&&!ReadOnly)?"ویرایش":"پیگیری / مشاهده")</MudButton>}
-                    @if(!ReadOnly){<MudButton Disabled="@Busy" OnClick="() => NewCopy(row.Id)">کپی به طرح تازه</MudButton>}
-                    <a class="lms-file" href="@PrintLink(row.OfferingId,row.Id)" target="_blank" rel="noopener">PDF رسمی استاد</a>
-                </td></tr>
-            }</tbody>
-        </table></div>
-    }
-</section>
-
-<AppModal Visible="@_open" VisibleChanged="Close" Title="طراحی آزمون" Lead="@OfferingLabel" Width="MaxWidth.ExtraLarge" Busy="@Busy" Error="@Error" AllowEscape="false" CssClass="exam-design-wizard">
-<ChildContent>
-@if(_open)
-{
-<div dir="rtl" class="exam-wizard lms">
-    <nav class="lms-row" aria-label="گام‌های طراحی">
-        @for(int k=0;k<(_form.Mode==ExamDesignMode.Center?5:4);k++)
+        else if(_removing is {} removing)
         {
-            int index=k; <button type="button" class="course-btn quiet" aria-current="@(_step==index?"step":null)" disabled="@(Busy||_editor is not null)" @onclick="() => Step(index)">@Fa(index+1). @Steps[index]</button>
+            <p>«@QuestionLabel(removing)» از این طرح برداشته شود؟ سؤال از بانک حذف نمی‌شود.</p>
         }
-    </nav>
-    <fieldset disabled="@Busy" class="exam-fields">
-    @if(_step==0)
-    {
-        <fieldset disabled="@Locked" class="exam-fields">
-        <legend>مسیر طراحی</legend>
-        <div class="exam-cols">
-        @foreach(var mode in Enum.GetValues<ExamDesignMode>())
+        else if(_preview)
         {
-            <label class="exam-choice"><input type="radio" name="exam-design-mode" checked="@(_form.Mode==mode)" disabled="@(_form.ExpectedRevision.HasValue)" @onchange="() => Mode(mode)" /> @ExamDesignLabels.Mode(mode)</label>
-        }
-        </div>
-        @if(_form.Mode!=ExamDesignMode.Bank)
-        {
-            <div class="exam-cols">
-              <label>عنوان آزمون<input @bind="_form.Title" maxlength="180" /></label>
-              <label>تاریخ و ساعت شمسی آغاز<input @bind="_starts" dir="ltr" placeholder="۱۴۰۵/۱۰/۲۵ ۰۹:۰۰" /></label>
-              <label>مدت کل (دقیقه)<input type="number" min="1" max="240" @bind="_form.Minutes" /></label>
-            </div>
-            <label>توضیحات برگه<textarea @bind="_form.Description" maxlength="2000"></textarea></label>
-            @if(_form.Mode==ExamDesignMode.Electronic)
-            {
-                <div class="exam-cols">
-                    <label>آخرین زمان مجاز شروع<input dir="ltr" @bind="_last" placeholder="تاریخ شمسی و ساعت" /></label>
-                    <label>سیاست ورود دیرهنگام<select @bind="_form.Timing"><option value="CommonEnd">پایان مشترک</option><option value="FullFromStart">مدت کامل از شروع هر دانشجو</option></select></label>
-                    @if(_form.Timing==ExamDesignTiming.CommonEnd){<label>پایان مشترک<input dir="ltr" @bind="_ends" placeholder="تاریخ شمسی و ساعت" /></label>}
-                </div>
-                @if(_form.Timing==ExamDesignTiming.FullFromStart && LatestEnd is { } end){<p class="exam-note">دیرترین پایان قابل انتظار: @end</p>}
-                <label><input type="checkbox" @bind="_form.CanGoBack" /> اجازهٔ بازگشت به سؤال قبلی</label>
-            }
-        }
-        else {<p class="exam-note">فقط به بانک همین استاد و درس افزوده می‌شود؛ پرونده و تاریخ آزمون ساخته نمی‌شود.</p>}
-        </fieldset>
-    }
-    else if(_step==1)
-    {
-        @if(!Locked && _editor is null)
-        {
-            <div class="lms-row" role="group" aria-label="منابع سؤال">
-                @if(_form.Mode!=ExamDesignMode.Bank){<button type="button" @onclick='() => Tool("word")'>ورود Word</button>}
-                <button type="button" @onclick="NewItem">طرح سؤال</button>
-                @if(_form.Mode!=ExamDesignMode.Bank)
+            <h3>@ExamTitle</h3><p class="lms-muted">@OfferingLabel · @Fa(_items.Count) سؤال · بدون کلید و دشواری</p>
+            @if(CenterFour){<p>بارم تخصیص‌یافته: @Fa(AllocatedPoints) نمره</p>}
+            @if(_printPreview){<p class="lms-muted">این نما از طرح جاری است؛ چاپ رسمی از نسخهٔ ذخیره‌شده انجام می‌شود.</p>}
+            @if(!string.IsNullOrWhiteSpace(_form.Description)){<p>@_form.Description</p>}
+            @if(_items.Count==0){<p class="exam-notice">هنوز سؤالی وجود ندارد.</p>}
+            <ol class="exam-preview">
+                @foreach(var q in _items)
                 {
-                    <button type="button" @onclick="OpenBank">بانک سؤال</button><button type="button" @onclick='() => Tool("copy")'>بانک آزمون</button>
-                    <button type="button" @onclick='() => Tool("quick")'>طراحی سریع</button>
-                    @if(_home?.Ai==true){<button type="button" @onclick='() => Tool("ai")'>طراحی با هوش مصنوعی</button>}
+                    <li @key="q.Id">
+                        @if(!string.IsNullOrWhiteSpace(q.ScenarioTitle)){<p><b>@q.ScenarioTitle</b> · @q.Scenario</p>}
+                        <RichBodyView Body="@q.Stem" />
+                        @if(Written){<div class="exam-answer" aria-label="محل پاسخ"><hr /><hr /></div>}
+                        else{<ol>@for(var j=0;j<q.Options.Length;j++){if(!string.IsNullOrWhiteSpace(q.Options[j])){<li value="@(j+1)">@q.Options[j]</li>}}</ol>}
+                        @if(q.Source is not null){<small>منبع: @q.Source</small>}
+                    </li>
+                }
+            </ol>
+        }
+        else if(_actionConfirm && _detail is {} confirm)
+        {
+            <div class="exam-form"><h3>@confirm.Row.Title</h3><p>@OfferingLabel · @Fa(confirm.Row.Count) سؤال</p>
+                <p>آغاز: <bdi>@DateText(confirm.Form.StartsUtc)</bdi> · مدت: @Fa(confirm.Form.Minutes) دقیقه</p>
+                @if(CenterFour){<p>بارم هدف: @Fa(confirm.Form.TargetPoints) نمره</p>}
+                <p class="exam-notice">@RouteExplanation(confirm.Row.Mode) پس از اقدام، همین نسخه فقط‌خواندنی می‌شود.</p>
+            </div>
+        }
+        else if(_tool=="sources")
+        {
+            <p class="lms-muted">پیشنهادها و سؤال‌های استخراج‌شده را پیش از افزودن مرور کنید.</p>
+            <div class="exam-tools">
+                <button type="button" @onclick='()=>Tool("word")'><b>ورود از Word</b><small>انتخاب DOCX، بازبینی و افزودن</small></button>
+                @if(!BankOnly)
+                {
+                    <button type="button" @onclick="OpenBank"><b>بانک سؤال</b><small>جست‌وجو و انتخاب از بانک خصوصی این درس</small></button>
+                    <button type="button" @onclick='()=>Tool("quick")'><b>طراحی سریع</b><small>پیشنهاد از بانک با سهمیهٔ دشواری</small></button>
+                    @if(_home?.Ai==true){<button type="button" @onclick='()=>Tool("ai")'><b>پیشنهاد هوش مصنوعی</b><small>گزیدهٔ مجاز، رضایت و بازبینی استاد</small></button>}
+                    <button type="button" @onclick='()=>Tool("copy")'><b>آزمون قبلی</b><small>برداشتن سؤال، بدون کپی زمان‌بندی یا نتیجه</small></button>
                 }
             </div>
+        }
+        else if(_tool.Length>0)
+        {
+            <fieldset class="exam-fields exam-form" disabled="@Busy">
             @if(_tool=="word")
             {
-                <section class="exam-note"><label>فایل آزمون (.docx)<InputFile OnChange="ReadWord" accept=".docx" /></label>
+                <section class="exam-form">
+                <p class="exam-notice">فقط DOCX با قالب دانشگاه: سلول‌ها یا ردیف‌ها را حذف نکنید، ستاره را در خانهٔ کلید بگذارید و فاصلهٔ خالی بین جدول‌ها را نگه دارید.</p>
+                <label>فایل آزمون (DOCX، حداکثر ۲ مگابایت)<InputFile OnChange="ReadWord" accept=".docx" /></label>
                 @if(_import is { } imp)
                 {
-                    <p>@Fa(imp.Items.Length) سؤال معتبر · @Fa(imp.Skipped) جدول نادیده گرفته شد. حالت افزودن به طرح جاری.</p>
+                    <p>@Fa(imp.Items.Length) سؤال خوانده شد · @Fa(imp.Skipped) جدول نمونه/خالی کنار گذاشته شد. هنوز چیزی به آزمون اضافه نشده است.</p>
+                    @if(imp.SkippedNumbers.Length>0){<small>شمارهٔ جدول‌های نمونه/خالی: @string.Join("، ",imp.SkippedNumbers.Select(x=>Fa(x)))</small>}
+                    @if(CenterFour){<small>قالب رسمی خانهٔ بارم ندارد؛ آن را بعد از افزودن سؤال‌ها در «چیدمان و کنترل بارم» تکمیل کنید.</small>}
+                    @if(imp.Items.Length>0)
+                    {
+                        <ol class="exam-preview">
+                            @foreach(var q in imp.Items)
+                            {
+                                <li @key="q.Id">
+                                    <b>شمارهٔ Word: @Fa(q.OriginalNumber)</b>
+                                    <small class="exam-secondary">@Fa(q.Options.Count(x=>!string.IsNullOrWhiteSpace(x))) گزینه · کلید: @Fa(q.Key) · @(q.Seconds is int seconds?$"{Fa(seconds)} ثانیه":"زمان پیش‌فرض")</small>
+                                    @if(q.ScenarioTitle is not null){<small class="exam-secondary">سناریو: @q.ScenarioTitle</small>}
+                                    else if(q.WordLabel is not null){<small class="exam-secondary">عنوان Word: @q.WordLabel</small>}
+                                    <RichBodyView Body="@q.Stem" />
+                                    @if(CenterFour && !ExamDesignCenterPaper.HasFourChoices(q)){<small class="exam-tag exam-warn">پیش از ارسال، به چهار گزینهٔ پر و یک کلید اصلاح شود.</small>}
+                                </li>
+                            }
+                        </ol>
+                    }
                     @if(imp.UnresolvedTitles.Length>0)
-                    {<label><input type="checkbox" @bind="_acceptUnknown" /> عنوان‌های بدون متن سناریو مستقل شوند: @string.Join("، ",imp.UnresolvedTitles)</label>}
-                    <button type="button" disabled="@(imp.UnresolvedTitles.Length>0&&!_acceptUnknown)" @onclick="AddWord">افزودن سؤال‌های واردشده</button>
+                    {<label class="exam-check"><input type="checkbox" @bind="_acceptUnknown" /> عنوان‌های بدون متن سناریو مستقل شوند: @string.Join("، ",imp.UnresolvedTitles)</label>}
+                    <button type="button" class="course-btn quiet" disabled="@(imp.Items.Length==0 || imp.UnresolvedTitles.Length>0&&!_acceptUnknown)" @onclick="AddWord">افزودن سؤال‌های واردشده</button>
                 }</section>
             }
             @if(_tool=="bank")
             {
-                <div class="exam-note">
+                <div class="exam-form">
                     <div class="exam-cols"><label>جستجوی تنه یا گزینه<input @bind="_filter" /></label><label>مبحث<input @bind="_topic" /></label><label>دشواری<select @bind="_levelFilter"><option value="-1">همه</option><option value="0">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@((int)l)">@ExamDesignLabels.Level(l)</option>}</select></label>
                         <label>نوع سناریو<select @bind="_scenarioFilter"><option value="all">همه</option><option value="yes">سناریودار</option><option value="no">مستقل</option></select></label>
-                        <label>آزمون مبدأ<select @bind="_originFilter"><option value="">همه</option>@foreach(var ex in _home?.Library??[]){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
-                    </div><button type="button" @onclick="FilterBank">اعمال فیلتر</button>
+                        <label>آزمون مبدأ<select @bind="_originFilter"><option value="">همه</option>@foreach(var ex in McqLibrary()){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
+                    </div><button type="button" class="course-btn quiet" @onclick="FilterBank">اعمال فیلتر</button>
                     @if(_bank is { } bank)
                     {
                         <div class="ra-data-table-frame"><table class="ra-data-table"><thead><tr><th>تنهٔ سؤال</th><th>دشواری</th><th>مبحث / سناریو</th><th>انتخاب</th></tr></thead><tbody>
                         @foreach(var item in bank.Rows)
-                        {<tr data-level="@((int?)item.Level??0)"><td><RichBodyView Body="@item.Stem" /></td><td>@ExamDesignLabels.Level(item.Level)</td><td>@item.Topic @item.ScenarioTitle</td><td><button type="button" disabled="@_items.Any(x=>x.BankId==item.Id)" @onclick="()=>AddBank(item.Id)">افزودن</button></td></tr>}
+                        {<tr data-level="@((int?)item.Level??0)"><td><RichBodyView Body="@item.Stem" /></td><td>@ExamDesignLabels.Level(item.Level)</td><td>@item.Topic @item.ScenarioTitle</td><td><button type="button" class="course-btn quiet" disabled="@_items.Any(x=>x.BankId==item.Id)" @onclick="()=>AddBank(item.Id)">افزودن</button></td></tr>}
                         </tbody></table></div>
                         @if(bank.Rows.Length==0){<p>موردی پیدا نشد.</p>}
-                        <div class="lms-row"><button type="button" disabled="@(bank.Page<=1)" @onclick="()=>LoadBank(bank.Page-1)">قبلی</button><span>@Fa(bank.Page)</span><button type="button" disabled="@(!bank.More)" @onclick="()=>LoadBank(bank.Page+1)">بعدی</button></div>
+                        <div class="lms-row"><button type="button" class="course-btn quiet" disabled="@(bank.Page<=1)" @onclick="()=>LoadBank(bank.Page-1)">قبلی</button><span>@Fa(bank.Page)</span><button type="button" class="course-btn quiet" disabled="@(!bank.More)" @onclick="()=>LoadBank(bank.Page+1)">بعدی</button></div>
                     }
                 </div>
             }
             @if(_tool=="copy")
             {
-                <section class="exam-note"><label>آزمون مبدأ<select @bind="_sourceExam"><option value="">انتخاب کنید</option>@foreach(var row in _home?.Library??[]){<option value="@row.Id">@row.Title · @row.Course · @Fa(row.Term)</option>}</select></label><button type="button" @onclick="InspectCopy">بازکردن نسخه</button>
-                    @if(_copy.Length>0){<button type="button" @onclick="AddAllCopy">افزودن همه</button><ul>@foreach(var q in _copy){<li><RichBodyView Body="@q.Stem" /><button type="button" @onclick="()=>AddFromCopy(q)">افزودن این سؤال</button></li>}</ul>}
+                <section class="exam-form"><label>آزمون مبدأ<select @bind="_sourceExam"><option value="">انتخاب کنید</option>@foreach(var row in McqLibrary()){<option value="@row.Id">@row.Title · @row.Course · @Fa(row.Term)</option>}</select></label><button type="button" class="course-btn quiet" @onclick="InspectCopy">بازکردن نسخه</button>
+                    @if(_copy.Length>0){<button type="button" class="course-btn quiet" @onclick="AddAllCopy">افزودن همه</button><ul>@foreach(var q in _copy){<li><RichBodyView Body="@q.Stem" /><button type="button" class="course-btn quiet" @onclick="()=>AddFromCopy(q)">افزودن این سؤال</button></li>}</ul>}
                 </section>
             }
             @if(_tool is "quick" or "ai")
             {
-                <section class="exam-note">
+                <section class="exam-form">
                     <p>«افزودن در این نوبت»؛ تعداد نهایی در صورت تکمیل: @Fa((long)_items.Count+_total)</p>
-                    <div class="exam-cols"><label>تعداد تازه<input type="number" min="1" max="@(_tool=="ai"?10:200)" @bind="_total" /></label>
-                        @for(int j=0;j<4;j++){int i=j;<label>@ExamDesignLabels.Level((ExamDesignLevel)(i+1))<input type="number" min="0" max="200" @bind="_quotas[i]" /></label>}
+                    <div class="exam-cols"><label>تعداد تازه<input type="number" min="1" max="@(_tool=="ai"?10:200)" @bind="_total" @bind:event="oninput" /></label>
+                        @for(int j=0;j<4;j++){int i=j;<label>@ExamDesignLabels.Level((ExamDesignLevel)(i+1))<input type="number" min="0" max="200" @bind="_quotas[i]" @bind:event="oninput" /></label>}
                     </div>
+                    @if(!QuotasValid){<small class="lms-muted">جمع سهمیه‌ها باید با تعداد درخواستی برابر باشد.</small>}
                     @if(_tool=="quick")
                     {
-                        <div class="lms-row"><label>مبحث (اختیاری)<input @bind="_quickTopic" /></label><label><input type="checkbox" @bind="_includeScenarios" /> شامل سناریودار</label><button type="button" @onclick="Quick">پیشنهاد از بانک</button></div>
+                        <div class="lms-row"><label>مبحث (اختیاری)<input @bind="_quickTopic" /></label><label class="exam-check"><input type="checkbox" @bind="_includeScenarios" /> شامل سناریودار</label><button type="button" class="course-btn quiet" disabled="@(!QuotasValid)" @onclick="Quick">پیشنهاد از بانک</button></div>
                         @if(_quick is { } quick)
                         {
                             <p>پیشنهاد از بانک: @Fa(quick.Items.Length) سؤال · باقی‌مانده: آسان @Fa(quick.Missing.Easy)، متوسط @Fa(quick.Missing.Medium)، سخت @Fa(quick.Missing.Hard)، دشوار @Fa(quick.Missing.VeryHard)</p>
                             <small>کمبود با سطح دیگر پر نمی‌شود؛ فیلتر یا سهمیه را اصلاح کنید، یا همین زیرمجموعه را آگاهانه اضافه کنید.</small>
-                            <ol>@foreach(var q in quick.Items){<li><RichBodyView Body="@q.Stem" /> @ExamDesignLabels.Level(q.Level)</li>}</ol>
-                            <button type="button" disabled="@(quick.Items.Length==0)" @onclick="AddQuick">افزودن پیشنهادهای نمایش‌داده‌شده</button>
+                            <ol class="exam-preview">@foreach(var q in quick.Items){<li><RichBodyView Body="@q.Stem" /> @ExamDesignLabels.Level(q.Level)</li>}</ol>
+                            <button type="button" class="course-btn quiet" disabled="@(quick.Items.Length==0)" @onclick="AddQuick">افزودن پیشنهادهای نمایش‌داده‌شده</button>
                         }
                     }
                     else
@@ -154,86 +523,29 @@
                         <p>فایل در سرور LMS پردازش می‌شود؛ فقط گزیدهٔ زیر پس از تأیید، به AvalAI می‌رود.</p>
                         <label>پیوست آموزشی (DOCX@(_home?.PdfText==true?" یا PDF متنی":""))<InputFile OnChange="ReadAi" accept="@(_home?.PdfText==true?".docx,.pdf":".docx")" /></label>
                         <label>گزیدهٔ مجاز، قابل ویرایش<textarea rows="4" maxlength="16000" value="@_excerpt" @oninput="AiTextChanged"></textarea></label>
-                        <label><input type="checkbox" @bind="_consent" /> مجاز به ارسال این گزیده هستم؛ دادهٔ بیمار، دانشجو، نمره یا محتوای محرمانهٔ بانک در آن نیست.</label>
-                        <button type="button" disabled="@(!_consent)" @onclick="Suggest">پیشنهاد سؤال براساس گزیده</button>
+                        <label class="exam-check"><input type="checkbox" @bind="_consent" /> مجاز به ارسال این گزیده هستم؛ دادهٔ بیمار، دانشجو، نمره یا محتوای محرمانهٔ بانک در آن نیست.</label>
+                        <button type="button" class="course-btn quiet" disabled="@(!_consent || !QuotasValid)" @onclick="Suggest">پیشنهاد سؤال براساس گزیده</button>
                         @if(_aiMessage is not null){<p role="status">@_aiMessage</p>}
-                        <ol>@foreach(var q in _suggestions)
-                        {<li @key="q.Id"><RichBodyView Body="@q.Stem" /><span>@ExamDesignLabels.Level(q.Level) · منتظر بازبینی</span> <button type="button" @onclick="()=>ReviewAi(q)">بازبینی، ویرایش و تأیید</button> <button type="button" @onclick="()=>_suggestions.Remove(q)">رد پیشنهاد</button></li>}</ol>
+                        <ol class="exam-preview">@foreach(var q in _suggestions)
+                        {<li @key="q.Id"><RichBodyView Body="@q.Stem" /><span>@ExamDesignLabels.Level(q.Level) · منتظر بازبینی</span> <button type="button" class="course-btn quiet" @onclick="()=>ReviewAi(q)">بازبینی، ویرایش و تأیید</button> <button type="button" class="course-btn quiet" @onclick="()=>_suggestions.Remove(q)">رد پیشنهاد</button></li>}</ol>
                     }
                 </section>
             }
+            </fieldset>
         }
-        @if(_editor is { } edit)
+        </div>
+    </ChildContent>
+    <Actions>
+        @if(_editor is not null && !_readQuestion)
         {
-            <section class="exam-note" @key="edit.Id">
-                <h3>@(edit.Ai?"بازبینی سؤال پیشنهادی":"ویرایش سؤال")</h3>
-                <LmsRichEditor @ref="_stemEditor" @key="edit.Id" Label="تنهٔ سؤال" Value="@edit.Stem" CanImage="false" Disabled="@Busy" />
-                <div class="exam-cols">
-                    @for(int j=0;j<edit.Options.Length;j++){int i=j;<label>گزینهٔ @Fa(i+1)<input @bind="edit.Options[i]" maxlength="1700" /></label>}
-                    <label>کلید<select @bind="edit.Key"><option value="">انتخاب کنید</option>@for(int j=1;j<=edit.Options.Length;j++){<option value="@j">@Fa(j)</option>}</select></label>
-                    <label>دشواری<select @bind="edit.Level"><option value="">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@l">@ExamDesignLabels.Level(l)</option>}</select></label>
-                    <label>مبحث<input @bind="edit.Topic" maxlength="100" /></label><label>زمان سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="edit.Seconds" /></label>
-                    <label>وزن<input type="number" min="0.01" max="100" step="0.01" @bind="edit.Weight" /></label><label>نمرهٔ منفی<input type="number" min="0" max="100" step="0.01" @bind="edit.Penalty" /></label>
-                    <label>عنوان سناریو<input @bind="edit.ScenarioTitle" maxlength="180" /></label>
-                </div>
-                @if(edit.Options.Length<12){<button type="button" @onclick="AddOption">افزودن ردیف گزینه</button>}
-                @if(edit.Options.Length>4){<button type="button" @onclick="RemoveOption">حذف آخرین ردیف</button>}
-                <label>متن سناریو<textarea @bind="edit.Scenario" maxlength="8000"></textarea></label>
-                <label><input type="checkbox" @bind="edit.KeepScenarioTogether" /> سناریو یکپارچه باشد و در انتخاب از بانک جدا نشود</label>
-                @if(edit.TeacherEvidence is not null){<p class="exam-note"><strong>شاهد منبع · فقط برای استاد:</strong> @edit.TeacherEvidence</p>}
-                <label>منبع قابل نمایش به داوطلب (اختیاری)<textarea @bind="edit.Source" maxlength="1200"></textarea></label><label>توضیح پاسخ<textarea @bind="edit.Rationale" maxlength="4000"></textarea></label>
-                <div class="lms-row"><button type="button" class="course-btn mint" @onclick="SaveItem">@(edit.Ai?"تأیید علمی و افزودن به پیش‌نویس":"ثبت سؤال در طرح")</button><button type="button" @onclick="()=>_editor=null">انصراف</button></div>
-            </section>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="SaveItem">@(_editAi?"تأیید علمی و افزودن":_items.Contains(_editingItem!)?"اعمال تغییر در پیش‌نویس":"افزودن به پیش‌نویس")</MudButton>
+            @if(!_editAi && !_items.Contains(_editingItem!) && _items.Count<199)
+            {<MudButton Variant="Variant.Outlined" Disabled="@Busy" OnClick="SaveAndNext">ثبت و سؤال بعدی</MudButton>}
         }
-        else
-        {
-            <ol class="exam-items">@foreach(var q in _items){<li @key="q.Id" data-level="@((int?)q.Level??0)">
-                <RichBodyView Body="@q.Stem" /> <span>@ExamDesignLabels.Level(q.Level) @q.ScenarioTitle</span>
-                @if(!Locked){<button type="button" @onclick="()=>Edit(q,false)">ویرایش</button><button type="button" @onclick="()=>_items.Remove(q)">برداشتن از طرح</button>}
-            </li>}</ol>
-        }
-    }
-    else if(_step==2)
-    {
-        <p>تعداد سؤال‌ها: @Fa(_items.Count) · جابه‌جایی فقط در آزمون</p>
-        @if(_form.Mode!=ExamDesignMode.Bank)
-        {
-            <div class="exam-cols"><label>مقیاس نمره (اختیاری)<input type="number" min="0.01" step="0.01" @bind="_form.ScoreScale" disabled="@Locked" /></label><label>زمان پیش‌فرض هر سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="_form.DefaultQuestionSeconds" disabled="@Locked" /></label></div>
-            <ol class="exam-items">@foreach(var q in _items){<li @key="q.Id"><RichBodyView Body="@q.Stem" /> @if(!Locked){<button type="button" @onclick="()=>Move(q,-1)" aria-label="بالا بردن سؤال">↑</button><button type="button" @onclick="()=>Move(q,1)" aria-label="پایین بردن سؤال">↓</button>}</li>}</ol>
-        }
-    }
-    else if(_step==3)
-    {
-        <p>پیش‌نمایش استاد · @Fa(_items.Count) سؤال · @(Locked?"ثبت‌شده":"ثبت و انتشار/ارسال دو اقدام جدا هستند")</p>
-        @if(_form.Mode!=ExamDesignMode.Bank){<p class="exam-note">پس از ثبت، PDF رسمی با چاپ مرورگر از همین نسخه قابل دریافت است؛ ارسال به مرکز لازم نیست.</p>}
-        <ol class="exam-items">@foreach(var q in _items){<li @key="q.Id">@if(q.ScenarioTitle is not null){<span class="exam-choice">@q.ScenarioTitle</span>}<RichBodyView Body="@q.Stem" /><ol>@for(var j=0;j<q.Options.Length;j++){if(q.Options[j] is {Length:>0} option){<li value="@(j+1)">@option @if(q.Key==j+1){<strong> · کلید</strong>}</li>}}</ol></li>}</ol>
-    }
-    else if(_step==4)
-    {
-        @if(_detail is { } d)
-        {
-            <p class="exam-note">پرونده: @ExamDesignLabels.State(d.Row.State) · برگزاری: @ExamDesignLabels.Held(d.Row.Held)</p>
-            <p>سؤال‌ها: @(d.QuestionApproved?"تأیید شد":"در انتظار") · فهرست: @(d.RosterApproved?"تأیید شد":"در انتظار")</p>
-            @if(d.QuestionIssue is not null){<MudAlert Severity="Severity.Warning">ایراد مرکز: @d.QuestionIssue · پس از اصلاح، ارسال مستقیم به مرکز.</MudAlert>}
-            <ul>@foreach(var log in d.Trail){<li><small>@DateText(log.AtUtc)</small> · @log.Action</li>}</ul>
-        }
-        else{<p>پیگیری پس از ثبت طرح فعال می‌شود.</p>}
-    }
-    </fieldset>
-</div>
-}
-</ChildContent>
-<Actions>
-    <MudButton Disabled="@Busy" OnClick="() => Close(false)">بستن</MudButton>
-    <MudButton Disabled="@(Busy||_step<=0||_editor is not null)" OnClick="() => Step(_step-1)">گام قبل</MudButton>
-    @if(_step<3){<MudButton Color="Color.Primary" Disabled="@(Busy||_editor is not null)" OnClick="() => Step(_step+1)">گام بعد</MudButton>}
-    @if(_step>=3 && !Locked && !ReadOnly){<MudButton Color="Color.Primary" Disabled="@Busy" Variant="Variant.Filled" OnClick="Save">@(_form.Mode==ExamDesignMode.Bank?"ثبت در بانک":"ذخیرهٔ طرح")</MudButton>}
-    @if(_step>=3 && _detail is { } current)
-    {
-        <a class="lms-file" href="@PrintLink(Offering,current.Row.Id)" target="_blank" rel="noopener">PDF رسمی استاد</a>
-        @if(!ReadOnly && current.Row.State==ExamDesignState.Draft && !_dirty)
-        {<MudButton Disabled="@Busy" Color="Color.Primary" OnClick="ConfirmAction">@(current.Row.Mode==ExamDesignMode.Center?"ارسال برای بررسی":"انتشار آزمون")</MudButton>}
-    }
-    @if(_actionConfirm){<MudButton Disabled="@Busy" Color="Color.Warning" OnClick="Act">تأیید نهایی اقدام روی نسخهٔ ذخیره‌شده</MudButton>}
-</Actions>
+        else if(_removing is not null){<MudButton Color="Color.Warning" Disabled="@Busy" OnClick="RemoveItem">برداشتن از طرح</MudButton>}
+        else if(_actionConfirm){<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || !CanAct)" OnClick="Act">@($"تأیید نهایی {PrimaryAction}")</MudButton>}
+        else if(_tool is "word" or "bank" or "copy" or "quick" or "ai")
+        {<MudButton Disabled="@Busy" OnClick='()=>Tool("sources")'>بازگشت به منابع</MudButton>}
+        <MudButton Disabled="@Busy" OnClick="()=>CloseModal(false)">@(_actionConfirm || _removing is not null || _editor is not null && !_readQuestion?"انصراف":"بستن")</MudButton>
+    </Actions>
 </AppModal>

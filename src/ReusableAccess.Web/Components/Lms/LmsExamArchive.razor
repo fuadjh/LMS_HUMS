@@ -1,0 +1,163 @@
+@inherits LmsPage
+@implements IDisposable
+
+<section class="lms-card exam-archive" aria-label="فهرست آزمون‌های طراحی‌شده">
+    <header class="lms-row archive-head">
+        <div><h2>آزمون‌ها</h2><p class="lms-muted">پیش‌نویس‌ها را ادامه دهید یا سؤال‌های آزمون‌های قبلی را ببینید.</p></div>
+        @if(CanCreate && _page is {Enabled:true}){<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="()=>StartNew.InvokeAsync()">+ آزمون جدید</MudButton>}
+    </header>
+    @if(Error is not null && _detail is null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+    @if(_page is {Enabled:false}){<MudAlert Severity="Severity.Info">طراح آزمون در تنظیمات API فعال نیست.</MudAlert>}
+    else
+    {
+        <form class="lms-row archive-search" @onsubmit="Search" @onsubmit:preventDefault>
+            <label>جست‌وجو<input type="search" @bind="_search" @bind:event="oninput" maxlength="80" placeholder="نام آزمون، درس یا کد گروه" /></label>
+            <MudButton Disabled="@Busy" ButtonType="ButtonType.Submit" Variant="Variant.Outlined">جست‌وجو</MudButton>
+        </form>
+        <MudTable T="ExamDesignArchiveRow" RowsPerPage="20" Items="@(_page?.Rows ?? [])" Loading="@(Busy && _detail is null)" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>آزمون و ارائه</MudTh><MudTh>نوع و وضعیت</MudTh><MudTh>آخرین بازنگری سؤال</MudTh><MudTh>بازخورد کیفی</MudTh><MudTh>اقدام</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <MudTd DataLabel="آزمون و ارائه">
+                    <button type="button" class="archive-title" disabled="@Busy" @onclick="()=>Open(row)">@row.Exam.Title</button>
+                    @if(row.Note is { } note){<small class="lms-muted archive-note">@note</small>}
+                    <small class="lms-muted archive-note">@row.Exam.Course (<bdi>@Fa(row.CourseCode)</bdi> / گروه <bdi>@Fa(row.Exam.Group)</bdi>) · نیم‌سال @Fa(row.Exam.Term)</small>
+                </MudTd>
+                <MudTd DataLabel="نوع و وضعیت">@TypeOf(row.Exam.Mode)<small class="archive-note"><span class="lms-pill">@ExamDesignLabels.State(row.Exam.State)</span></small></MudTd>
+                <MudTd DataLabel="آخرین بازنگری سؤال"><bdi>@DateText(row.LastQuestionRevisionUtc)</bdi></MudTd>
+                <MudTd DataLabel="بازخورد کیفی"><span class="lms-pill">سطح ثبت نشده</span>
+                    @if(row.Feedback is { } feedback){<small class="lms-muted archive-note">@feedback</small>}
+                </MudTd>
+                <MudTd DataLabel="اقدام">
+                    @if(row.Exam.State==ExamDesignState.Draft && EditableOfferings.Contains(row.Exam.OfferingId))
+                    {<a class="course-btn quiet" href="@WorkspaceLink(row.Exam)" data-enhance-nav="false">ادامهٔ طراحی</a>}
+                    else{<button type="button" class="archive-title" disabled="@Busy" @onclick="()=>Open(row)">مشاهده</button>}
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>@(Busy?"در حال دریافت…":"آزمونی برای نمایش پیدا نشد.")</NoRecordsContent>
+        </MudTable>
+        @if(_page is { } page && (page.More || page.Page>1))
+        {
+            <div class="lms-row"><MudButton Disabled="@(Busy || page.Page<=1)" OnClick="()=>Load(page.Page-1)">قبلی</MudButton>
+                <span>صفحهٔ @Fa(page.Page)</span><MudButton Disabled="@(Busy || !page.More)" OnClick="()=>Load(page.Page+1)">بعدی</MudButton></div>
+        }
+    }
+</section>
+
+<AppModal Visible="@(_detail is not null)" VisibleChanged="Close" Title="@(_detail?.Row.Title ?? "سؤال‌های آزمون")" Busy="@Busy" Error="@Error" Width="MaxWidth.Large">
+    <ChildContent>
+        @if(_detail is { } d)
+        {
+            <div class="lms" dir="rtl">
+                <p class="lms-muted">@d.Row.Course · گروه @Fa(d.Row.Group) · @ExamDesignLabels.State(d.Row.State)</p>
+                @if(d.QuestionIssue is not null){<MudAlert Severity="Severity.Warning">بازخورد مرکز: @d.QuestionIssue</MudAlert>}
+                @if(_question is null)
+                {
+                    <MudTable T="ExamDesignQuestion" RowsPerPage="200" Items="@d.Form.Items" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent><MudTh>عنوان سؤال</MudTh><MudTh>دشواری</MudTh><MudTh>آخرین بازنگری</MudTh></HeaderContent>
+                        <RowTemplate Context="item">
+                            <MudTd DataLabel="عنوان سؤال"><button type="button" class="archive-title" disabled="@Busy" @onclick="()=>SelectQuestion(item)">@Label(d,item)</button></MudTd>
+                            <MudTd DataLabel="دشواری">@ExamDesignLabels.Level(item.Level)</MudTd>
+                            <MudTd DataLabel="آخرین بازنگری"><bdi>@DateText(History(d,item.Id).FirstOrDefault()?.AtUtc)</bdi></MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>سؤالی برای این آزمون ثبت نشده است.</NoRecordsContent>
+                    </MudTable>
+                }
+                else if(_question is { } q)
+                {
+                    <h3>@Label(d,q)</h3>
+                    @if(d.CanRevise && _edit is { } edit)
+                    {
+                        <fieldset disabled="@Busy" class="revision-fields">
+                            <label>عنوان کوتاه<input @bind="edit.Title" maxlength="160" /></label>
+                            <LmsRichEditor @key="q.Id" @ref="_editor" Label="متن سؤال" Value="@q.Stem" CanImage="false" Disabled="@Busy" />
+                            @if(d.Row.Mode!=ExamDesignMode.Written)
+                            {
+                                <fieldset class="revision-fields revision-options">
+                                    <legend>گزینه‌ها و کلید</legend><small>دکمهٔ کنار گزینهٔ درست را انتخاب کنید.</small>
+                                    @for(var i=0;i<edit.Options.Length;i++)
+                                    {
+                                        var index=i;
+                                        <div class="archive-option">
+                                            <input type="radio" name="revision-answer" checked="@(edit.Key==index+1)" aria-label="@($"گزینهٔ {Fa(index+1)} درست است")" @onchange="()=>edit.Key=index+1" />
+                                            <input @bind="edit.Options[index]" maxlength="1700" placeholder="@($"گزینهٔ {Fa(index+1)}")" aria-label="@($"متن گزینهٔ {Fa(index+1)}")" />
+                                        </div>
+                                    }
+                                </fieldset>
+                            }
+                            <label>خلاصهٔ بازنگری (الزامی)<input @bind="edit.Note" maxlength="300" /></label>
+                        </fieldset>
+                    }
+                    else
+                    {
+                        <p class="lms-muted">نسخهٔ فعلی فقط‌خواندنی است.</p>
+                        <RichBodyView Body="@q.Stem" />
+                        @if(q.Options.Length>0){<ol>@for(var i=0;i<q.Options.Length;i++){if(q.Options[i] is { Length:>0 } option){<li value="@(i+1)">@option @if(q.Key==i+1){<strong> · پاسخ درست</strong>}</li>}}</ol>}
+                    }
+                    <details class="archive-history"><summary>تاریخچهٔ بازنگری سؤال</summary>
+                        @if(!History(d,q.Id).Any()){<p class="lms-muted">بازنگری ثبت‌شده‌ای برای این سؤال وجود ندارد.</p>}
+                        else{<ul>@foreach(var entry in History(d,q.Id)){<li><bdi>@DateText(entry.AtUtc)</bdi> · @entry.Note</li>}</ul>}
+                    </details>
+                }
+            </div>
+        }
+    </ChildContent>
+    <Actions>
+        @if(_detail is { } d && _question is null)
+        {
+            <a class="course-btn quiet" href="@WorkspaceLink(d.Row)" data-enhance-nav="false">@(d.CanRevise?"ادامهٔ طراحی":"تنظیمات و پیگیری")</a>
+            @if(d.CanCopy){<a class="course-btn quiet" href="@CopyLink(d)" data-enhance-nav="false">کپی در همین ارائه</a>}
+            <a class="lms-file" href="@PrintLink(d)" target="_blank" rel="noopener">برگهٔ چاپی</a>
+        }
+        @if(_question is not null){<MudButton Disabled="@Busy" OnClick="Back">فهرست سؤال‌ها</MudButton>}
+        @if(_edit is not null){<MudButton Disabled="@Busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">ثبت بازنگری</MudButton>}
+        <MudButton Disabled="@Busy" OnClick="()=>Close(false)">بستن</MudButton>
+    </Actions>
+</AppModal>
+
+@code {
+    [Parameter] public EventCallback StartNew { get; set; }
+    [Parameter] public bool CanCreate { get; set; }
+    [Parameter] public Guid[] EditableOfferings { get; set; }=[];
+    private readonly CancellationTokenSource _life=new();
+    private ExamDesignArchivePage? _page;
+    private ExamDesignDetail? _detail;
+    private ExamDesignQuestion? _question;
+    private ExamDesignReviseQuestion? _edit;
+    private LmsRichEditor? _editor;
+    private string _search="",_appliedSearch="";
+    protected override Task OnInitializedAsync()=>Load(1);
+    private Task Search()=>Run(async()=>{await Fetch(1,_search);_appliedSearch=_search;},inlineErrors:true);
+    private Task Load(int page)=>Run(()=>Fetch(page,_appliedSearch),inlineErrors:true);
+    private async Task Fetch(int page,string search)=>_page=await Get<ExamDesignArchivePage>($"exam-design/archive?page={page}&search={Q(search)}",_life.Token);
+    private static string Root(ExamDesignRow row)=>$"exam-design/offering/{row.OfferingId:D}/exam/{row.Id:D}";
+    private static string WorkspaceLink(ExamDesignRow row)=>$"/lms/exam-design?offering={row.OfferingId:D}&exam={row.Id:D}";
+    private static string CopyLink(ExamDesignDetail d)=>$"/lms/exam-design?offering={d.Row.OfferingId:D}&copy={d.Row.Id:D}";
+    private static string PrintLink(ExamDesignDetail d)=>$"/lms/exam-print/{d.Row.OfferingId:D}/{d.Row.Id:D}";
+    private static string TypeOf(ExamDesignMode mode)=>mode==ExamDesignMode.Written?"تشریحی":"تستی (MCQ)";
+    private static string Label(ExamDesignDetail d,ExamDesignQuestion q)=>ExamDesignLabels.Question(q,Array.IndexOf(d.Form.Items,q)+1);
+    private static IEnumerable<ExamDesignQuestionRevision> History(ExamDesignDetail d,Guid id)=>d.QuestionRevisions.Reverse().Where(r=>r.QuestionId==id);
+    private Task Open(ExamDesignArchiveRow row)=>Run(async()=>_detail=await Get<ExamDesignDetail>(Root(row.Exam),_life.Token),inlineErrors:true);
+    private void SelectQuestion(ExamDesignQuestion q)
+    {
+        if(Busy || _detail is not {} d)return;
+        ClearError();_question=q;_editor=null;
+        _edit=d.CanRevise && d.Form.ExpectedRevision is Guid revision
+            ?new(){ExpectedRevision=revision,Title=q.Title,Stem=q.Stem,Options=q.Options.ToArray(),Key=q.Key}
+            :null;
+    }
+    private void Back(){_question=null;_edit=null;_editor=null;ClearError();}
+    private void Close(bool visible){if(!visible && !Busy){Back();_detail=null;}}
+    private Task Save()=>Run(async()=>
+    {
+        if(_detail is not {} d || _edit is not {} input || _question is not {} q || _editor is null)return;
+        if(string.IsNullOrWhiteSpace(input.Note))throw new ArgumentException("خلاصهٔ بازنگری را وارد کنید.");
+        input.Stem=await _editor.ReadAsync();
+        _detail=await Api.PostAsync<ExamDesignDetail>($"api/lms/{Root(d.Row)}/questions/{q.Id:D}/revise",input,_life.Token);
+        Back();
+        Snack.Add("بازنگری سؤال ثبت شد.",Severity.Success);
+        await Fetch(_page?.Page??1,_appliedSearch);
+    },inlineErrors:true);
+    public void Dispose(){_life.Cancel();_life.Dispose();}
+}

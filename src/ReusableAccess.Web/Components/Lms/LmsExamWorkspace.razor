@@ -1,0 +1,130 @@
+@page "/lms/exam-design"
+@attribute [Authorize]
+@inherits LmsPage
+@implements IDisposable
+
+<PageTitle>طراحی سؤال | پنل استاد</PageTitle>
+<div class="lms lms-teacher exam-workspace" dir="rtl">
+    <div class="learning-scope ra-offer-heading ra-offer-frame">
+        <LearningHeader View="teacher" Title="طراحی سؤال" Summary="آزمون‌های قبلی را بازبینی کنید یا از یک پیش‌نویس تازه شروع کنید." Hero="true" ShowSwitch="false" />
+        <nav class="ra-offer-tabs" aria-label="بخش‌های طراحی سؤال">
+            <button type="button" class="ra-offer-tab" aria-current="@(!_design ? "page" : null)" @onclick="ShowArchive">آزمون‌ها</button>
+            <button type="button" class="ra-offer-tab" aria-current="@(_design ? "page" : null)" @onclick="ShowDesign">طراحی آزمون</button>
+        </nav>
+    </div>
+    @if (Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+    @if (Busy){<MudProgressLinear Indeterminate="true" />}
+    @if (_home is { Teacher: true } && Has(LmsPermissions.Teach))
+    {
+        @if (!_design)
+        {
+            <LmsExamArchive StartNew="StartNew" CanCreate="@CanCreate" EditableOfferings="@EditableOfferings" />
+        }
+        <div hidden="@(!_design)" class="workspace-design">
+            @if (_designVisited)
+            {
+                @if (_selected is Guid id && (CanCreate || _resume.HasValue))
+                {
+                    <LmsExamDesigner @key="(id,_resume,_copy,_session)" @ref="_designer" Offering="@id"
+                        ReadOnly="@(!_rows.Any(x=>x.Id==id && x.Active && !x.Closed) || !Has(LmsPermissions.Content))"
+                        MayPublish="@Has(LmsPermissions.Publish)" ResumeExam="@_resume" CopyExam="@_copy">
+                        <OfferingField>@OfferingPicker</OfferingField>
+                    </LmsExamDesigner>
+                }
+                else if (CanCreate)
+                {
+                    <section class="lms-card workspace-start" aria-label="ساختار آزمون">
+                        <div><span class="lms-pill">گام ۱ از ۵</span><h2>آزمون جدید</h2></div>
+                        <div class="workspace-start-steps" aria-label="گام‌های طراحی آزمون">
+                            @for (var i=0;i<LmsExamDesigner.Steps.Length;i++)
+                            { <span aria-current="@(i==0?"step":null)">@Fa(i+1). @LmsExamDesigner.Steps[i]</span> }
+                        </div>
+                        <h3>این آزمون برای کدام ارائه است؟</h3>
+                        @OfferingPicker
+                        <p class="lms-muted">بعد از انتخاب ارائه، نام و مسیر آزمون را مشخص کنید؛ گروه و نیم‌سال از خود ارائه تعیین می‌شوند.</p>
+                    </section>
+                }
+                else {<p class="lms-card">برای ساخت آزمون باید مدرس مسئولِ یک ارائهٔ فعال باشید و مجوز ویرایش محتوا داشته باشید.</p>}
+            }
+        </div>
+    }
+    else if (_home is not null){<MudAlert Severity="Severity.Warning">این صفحه برای استاد دارای مجوز تدریس است.</MudAlert>}
+</div>
+
+<AppModal Visible="@(_discard is not null)" VisibleChanged="CancelDiscard" Title="تغییرات ذخیره‌نشده">
+    <ChildContent><p dir="rtl">با ادامه، تغییرات ذخیره‌نشدهٔ طراح فعلی کنار گذاشته می‌شوند. پیش‌نویس ذخیره‌شده حذف نمی‌شود.</p></ChildContent>
+    <Actions><MudButton OnClick="()=>CancelDiscard(false)">بازگشت</MudButton><MudButton Color="Color.Warning" OnClick="AcceptDiscard">کنار گذاشتن تغییرات و ادامه</MudButton></Actions>
+</AppModal>
+
+@code {
+    [SupplyParameterFromQuery(Name="offering")] public Guid? RequestedOffering { get; set; }
+    [SupplyParameterFromQuery(Name="exam")] public Guid? Exam { get; set; }
+    [SupplyParameterFromQuery(Name="copy")] public Guid? Copy { get; set; }
+    private readonly CancellationTokenSource _life=new();
+    private LmsHome? _home;
+    private OfferingRow[] _rows=[];
+    private Guid? _selected,_resume,_copy;
+    private int _session;
+    private bool _design,_designVisited;
+    private (Guid? Offering, Guid? Exam, Guid? Copy)? _handledLink;
+    private LmsExamDesigner? _designer;
+    private Action? _discard;
+    private bool Has(string permission)=>_home?.Permissions.Contains(permission)==true;
+    private bool CanCreate=>Has(LmsPermissions.Content) && _rows.Any(r=>r.Active && !r.Closed);
+    private Guid[] EditableOfferings=>Has(LmsPermissions.Content)?_rows.Where(r=>r.Active && !r.Closed).Select(r=>r.Id).ToArray():[];
+    protected override Task OnParametersSetAsync()=>Run(async()=>
+    {
+        if (_home is null)
+        {
+            _home=await Get<LmsHome>("me",_life.Token);
+            if (_home.Teacher && Has(LmsPermissions.Teach))
+                _rows=(await Get<OfferingRow[]>("offerings?view=teacher",_life.Token)).Where(r=>r.LeadId==_home.UserId).ToArray();
+        }
+        var link=(RequestedOffering,Exam,Copy);
+        if (_handledLink is {} prior && prior==link)return;
+        if (RequestedOffering is not Guid id || _home is not { Teacher:true } || !Has(LmsPermissions.Teach))
+        {
+            if (_handledLink?.Offering is not null) { Select(null); ShowArchive(); }
+            _handledLink=link;
+            return;
+        }
+        if (!_rows.Any(r=>r.Id==id))
+        {
+            var details=await Get<OfferingDetails>($"offerings/{id:D}?view=teacher&includeContent=false",_life.Token);
+            if (!details.Lead)throw new ArgumentException("این ارائه در قلمرو طراحی شما نیست.");
+            _rows=[.._rows,details.Offering];
+        }
+        _selected=id;_resume=Exam;_copy=Exam is null && Has(LmsPermissions.Content)?Copy:null;_handledLink=link;
+        ShowDesign();
+    },inlineErrors:true);
+    private RenderFragment OfferingPicker => @<div class="workspace-offering">
+        <label>ارائهٔ درس
+            <select @key="(_selected,_discard is not null)" value="@(_selected?.ToString("D") ?? "")" @onchange="ChooseOffering" disabled="@(!CanCreate || _resume.HasValue)">
+                <option value="">ارائهٔ فعال را انتخاب کنید</option>
+                @foreach (var row in _rows.Where(r=>r.Id==_selected || (r.Active && !r.Closed)))
+                {<option value="@row.Id.ToString("D")">@row.Course · گروه @Fa(row.Group) · @Fa(row.Term)</option>}
+            </select>
+        </label>
+        @if (_resume.HasValue){<small>این آزمون متعلق به همین ارائه است. برای گروه دیگر، آزمون تازه بسازید.</small>}
+    </div>;
+    private void ShowArchive()=>_design=false;
+    private void ShowDesign(){_design=true;_designVisited=true;}
+    private void StartNew()=>WithoutLosingEdits(()=>{Select(null);ShowDesign();});
+    private void ChooseOffering(ChangeEventArgs args)
+    {
+        if (_resume.HasValue || !CanCreate)return;
+        var value=args.Value?.ToString();
+        if (string.IsNullOrEmpty(value)) { WithoutLosingEdits(()=>Select(null)); return; }
+        if (Guid.TryParse(value,out var id) && id!=_selected && _rows.Any(r=>r.Id==id && r.Active && !r.Closed))
+            WithoutLosingEdits(()=>Select(id));
+    }
+    private void Select(Guid? id){_selected=id;_resume=null;_copy=null;_designer=null;_session++;}
+    private void WithoutLosingEdits(Action action)
+    {
+        if (_designer?.HasUnsavedWork==true) _discard=action;
+        else action();
+    }
+    private void CancelDiscard(bool visible){if(!visible)_discard=null;}
+    private void AcceptDiscard(){var action=_discard;_discard=null;action?.Invoke();}
+    public void Dispose(){_life.Cancel();_life.Dispose();}
+}
