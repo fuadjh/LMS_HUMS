@@ -42,13 +42,13 @@ internal sealed partial class LmsExamDesign
         var row=await source.SingleOrDefaultAsync(x=>x.StudentId==actor && x.ExamId==exam,ct);
         if(row is null)
         {
-            if(!start || now<form.StartsUtc || now>=form.LastStartUtc || (form.Timing==ExamDesignTiming.CommonEnd && now>=form.EndsUtc))
+            if(r.ResultsPublishedUtc.HasValue || !start || now<form.StartsUtc || now>=form.LastStartUtc || (form.Timing==ExamDesignTiming.CommonEnd && now>=form.EndsUtc))
                 throw LmsError.Conflict("اکنون امکان آغاز آزمون وجود ندارد یا تلاش قبلی یافت نشد.");
             row=new(){ExamId=exam,StudentId=actor,Revision=Guid.NewGuid(),DeadlineUtc=ExamDesignRules.Deadline(form,now),ActiveSinceUtc=now};
             row.Response=ProtectAttempt(row,r,new(new int?[r.Count],new long[r.Count]));data.Db.Add(row);
         }
         var answer=crypto.Open<AttemptData>("attempt",exam,offering,actor,row.Response);
-        if(!Done(row,now) && change is not null)
+        if(!r.ResultsPublishedUtc.HasValue && !Done(row,now) && change is not null)
         {
             Rev(row.Revision,change.ExpectedRevision);
             int index=row.Current;
@@ -71,7 +71,7 @@ internal sealed partial class LmsExamDesign
             else if(change.Action!="select")throw LmsError.Invalid("اقدام نامعتبر است.");
             row.Response=ProtectAttempt(row,r,answer);row.Revision=Guid.NewGuid();
         }
-        bool done=Done(row,now); var current=form.Items[row.Current];string title=ExamDesignRules.Norm(current.ScenarioTitle);
+        bool done=r.ResultsPublishedUtc.HasValue || Done(row,now); var current=form.Items[row.Current];string title=ExamDesignRules.Norm(current.ScenarioTitle);
         int total=0,ordinal=0;
         if(title!="")
         {
@@ -79,7 +79,7 @@ internal sealed partial class LmsExamDesign
             ordinal=form.Items.Take(row.Current+1).Count(q=>ExamDesignRules.Norm(q.ScenarioTitle)==title);
         }
         var view=new ExamDesignAttemptView(row.Revision,row.DeadlineUtc,done?null:QuestionEnd(row,form,answer),done,form.Items.Length,
-            form.CanGoBack,done?null:answer.Choices[row.Current],done?null:ExamDesignRules.Visible(current,row.Current+1),ordinal,total){ServerNowUtc=now};
+            form.CanGoBack,done?null:answer.Choices[row.Current],done?null:ExamDesignRules.Visible(current,row.Current+1),ordinal,total){ServerNowUtc=now, HasPublishedResult=done && r.ResultsPublishedUtc<=now && row.ResultScore.HasValue};
         data.Resource(exam);return tx is null?view:await data.Finish(tx,view,exam,ct);
     });
     private byte[] ProtectAttempt(ExamDesignAttempt a,ExamDesignDraft r,AttemptData d)=>crypto.Pack("attempt",r.Id,r.OfferingId,a.StudentId,d);

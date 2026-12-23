@@ -1,5 +1,7 @@
 # ReusableAccess + سامانهٔ یادگیری دانشگاهی
 
+> راهنمای بستهٔ چرخهٔ آزمون آنلاین، مهاجرت آزمایشی و انتشار نتیجه: `docs/LMS-ONLINE-RESULTS.fa.md`.
+
 **اتصال آزمایشی هوش مصنوعی مدیر:** [راهنمای AvalAI و مایگریشن لازم](docs/LMS-AVALAI-ADMIN.fa.md).
 
 **یادداشت این تحویل:** [بازطراحی پنل و خروجی Excel ارزیابی](docs/LMS-UI-EVALUATION-MASTER13.fa.md).

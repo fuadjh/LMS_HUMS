@@ -243,6 +243,8 @@ else if (_home is { Enabled:true })
                                     </div>
                                     @if(_form.Timing==ExamDesignTiming.FullFromStart && LatestEnd is {} end){<small>دیرترین پایان: @end</small>}
                                     <label class="exam-check"><input type="checkbox" @bind="_form.CanGoBack" /> اجازهٔ بازگشت به سؤال قبلی</label>
+                                    <label class="exam-check"><input type="checkbox" @bind="_form.AutoPublishResults" /> انتشار خودکار نتیجه پس از پایان مهلت همهٔ داوطلبان</label>
+                                    <small class="lms-muted">اگر انتخاب نشود، استاد نتیجه را پس از پایان مهلت به‌صورت دستی منتشر می‌کند.</small>
                                 }
                             </fieldset>
                         }
@@ -275,6 +277,10 @@ else if (_home is { Enabled:true })
                             <p>سؤال‌ها: @(center.QuestionApproved?"تأیید شد":"در انتظار") · فهرست: @(center.RosterApproved?"تأیید شد":"در انتظار")</p>
                             <ul>@foreach(var log in center.Trail){<li><bdi>@DateText(log.AtUtc)</bdi> · @log.Action</li>}</ul>
                         </details>
+                    }
+                    @if(_detail is { HasResultCycle: true } online)
+                    {
+                        <LmsExamResultsDesk @key="online.Row.Id" Offering="Offering" Exam="online.Row.Id" />
                     }
                     @if(CanWithdraw)
                     {

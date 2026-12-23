@@ -67,6 +67,7 @@ public sealed class ExamDesignForm
     public ExamDesignTiming Timing { get; set; } = ExamDesignTiming.CommonEnd;
     public bool CanGoBack { get; set; }
     public int? DefaultQuestionSeconds { get; set; }
+    public bool AutoPublishResults { get; set; }
     public decimal? ScoreScale { get; set; }
     // Zero identifies the pre-existing route; newly created center drafts receive a server-assigned profile.
     public int CenterPaperVersion { get; set; }
@@ -83,6 +84,7 @@ public sealed record ExamDesignDetail(ExamDesignRow Row, ExamDesignForm Form, bo
     public bool CanRevise { get; init; }
     public bool CanWithdrawPublication { get; init; }
     public bool CanCopy { get; init; }
+    public bool HasResultCycle { get; init; }
     public ExamDesignQuestionRevision[] QuestionRevisions { get; init; } = [];
 }
 public sealed record ExamDesignArchiveRow(ExamDesignRow Exam, string CourseCode, string? Note, DateTimeOffset? LastQuestionRevisionUtc, string? Feedback);
@@ -137,5 +139,14 @@ public sealed record ExamDesignAttemptView(Guid Revision, DateTimeOffset Deadlin
     bool Done, int Count, bool CanBack, int? Selected, ExamDesignVisibleQuestion? Item, int ScenarioOrdinal, int ScenarioCount)
 {
     public DateTimeOffset? ServerNowUtc { get; init; }
+    public bool HasPublishedResult { get; init; }
 }
 public sealed record ExamDesignAttemptChange(Guid ExpectedRevision, int? Choice, string Action);
+
+public sealed record ExamDesignResultChoice(int Number, string Stem, string?[] Options, int? Selected);
+public sealed record ExamDesignResult(decimal Score, decimal Scale, DateTimeOffset PublishedUtc, DateTimeOffset AppealDeadlineUtc,
+    ExamDesignResultChoice[] Answers, string? AppealText, DateTimeOffset? AppealedUtc, string? AppealReply, DateTimeOffset? AppealAnsweredUtc);
+public sealed record ExamDesignAppealInput(string Text);
+public sealed record ExamDesignAppealRow(Guid StudentId, string StudentName, string Text, DateTimeOffset AtUtc, string? Reply, DateTimeOffset? AnsweredUtc);
+public sealed record ExamDesignReleaseStatus(DateTimeOffset ClosesUtc, DateTimeOffset? PublishedUtc, bool Automatic, bool CanPublish, bool CanReply,
+    ExamDesignAppealRow[] Appeals);

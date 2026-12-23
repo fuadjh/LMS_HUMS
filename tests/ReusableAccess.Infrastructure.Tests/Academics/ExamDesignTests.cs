@@ -23,6 +23,7 @@ namespace ReusableAccess.Infrastructure.Tests.Academics;
 public sealed partial class LmsPersistenceTests
 {
     private const string ExamDesignMigration="20261217113000_AddLmsExamDesigner";
+    private const string ExamResultsMigration="20261222150000_AddOnlineExamResults";
     [Fact]
     public void NewExamDesignModelAndSnapshotAgree()
     {
@@ -34,16 +35,25 @@ public sealed partial class LmsPersistenceTests
 
         using var db = new ApplicationDbContext(options.Options);
         Assert.Contains(ExamDesignMigration,db.Database.GetMigrations());
+        Assert.Contains(ExamResultsMigration,db.Database.GetMigrations());
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
     [AcademicSqlFact]
-    public Task ExamDesignerCreatesOnlyNewTablesFromMediaBaseline()=>WithDatabase(async db=>
+    public Task ExamDesignAndResultsUpgradePreservesLegacyGrantFromMediaBaseline()=>WithDatabase(async db=>
     {
         var migration=db.GetService<IMigrator>();
         await migration.MigrateAsync("20261211160000_AddStudyMediaAndDiscussion");
-        var user=User();db.Users.Add(user);await db.SaveChangesAsync();
-        await migration.MigrateAsync(ExamDesignMigration);
+        var user=User();
+        var faculty = new Faculty { Active = true, Code = "MIG-EX", Title = "آزمایشی" };
+        db.AddRange(user, faculty);
+        await db.SaveChangesAsync();
+        await migration.MigrateAsync("20261217100000_AddExamBankFoundation");
+        var grantId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO lms.ExamStaffGrant (Id, UserId, FacultyId, Role, Active) VALUES ({grantId}, {user.Id}, {faculty.Id}, 1, 1)");
+        await migration.MigrateAsync(ExamResultsMigration);
+        Assert.Contains(ExamResultsMigration,await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM lms.ExamStaffGrant WHERE Id = {grantId}").SingleAsync());
         Assert.Contains(ExamDesignMigration,await db.Database.GetAppliedMigrationsAsync());
         Assert.True(await db.Users.AnyAsync(x=>x.Id==user.Id));
         Assert.Empty(await db.Set<ExamDesignDraft>().ToArrayAsync());
@@ -51,6 +61,32 @@ public sealed partial class LmsPersistenceTests
         Assert.Empty(await db.Set<ExamDesignGrant>().ToArrayAsync());
         Assert.Empty(await db.Set<ExamDesignAttempt>().ToArrayAsync());
     });
+
+    [Fact]
+    public void OnlineReleaseValidatesRealFourChoicesAndUsesServerBoundaries()
+    {
+        var start = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+        var q = new ExamDesignQuestion { Options = ["الف", "ب", "ج", "د"], Key = 1, Weight = 2, Penalty = 0.5m };
+        var q2 = new ExamDesignQuestion { Options = ["الف", "ب", "ج", "د"], Key = 4 };
+        var f = new ExamDesignForm { Mode = ExamDesignMode.Electronic, StartsUtc = start, LastStartUtc = start.AddMinutes(15),
+            EndsUtc = start.AddMinutes(30), Minutes = 20, Items = [q,q2] };
+        ExamDesignRules.ReadyOnlinePublication(f);
+        Assert.Equal(start.AddMinutes(30), ExamDesignRules.ResultsClose(f));
+        f.Timing = ExamDesignTiming.FullFromStart;
+        Assert.Equal(start.AddMinutes(35), ExamDesignRules.ResultsClose(f));
+        Assert.Equal(13.33m, ExamDesignRules.ResultScore(f,[1,4],[1,null]));
+        Assert.Equal(3.33m, ExamDesignRules.ResultScore(f,[1,4],[2,4]));
+        Assert.Equal(0m, ExamDesignRules.ResultScore(f,[1,4],[2,null]));
+        Assert.True(ExamDesignRules.AppealOpen(start,start.AddHours(72).AddTicks(-1)));
+        Assert.False(ExamDesignRules.AppealOpen(start,start.AddHours(72)));
+        q.Options = ["الف", "ب", null, "د"];
+        Assert.Throws<UseCaseException>(() => ExamDesignRules.ReadyOnlinePublication(f));
+        q.Options = ["الف", "ب", "ج", "د", "ه"];
+        Assert.Throws<UseCaseException>(() => ExamDesignRules.ReadyOnlinePublication(f));
+        q.Options = ["الف", "ب", "ج", "د"];
+        f.LastStartUtc = start;
+        Assert.Throws<UseCaseException>(() => ExamDesignRules.ReadyOnlinePublication(f));
+    }
 
     [Fact]
     public void ExamWordGroupsNamedScenarioAndKeepsAQuestionNumberButSkipsPlaceholders()
@@ -260,6 +296,58 @@ public sealed partial class LmsPersistenceTests
             var writtenDetail=await As(teacher.Id,s=>s.Get(offer.Id,written.Id,default));
             Assert.Null(Assert.Single(writtenDetail.Form.Items).Key);
             Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.Act(offer.Id,written.Id,new(writtenSaved.Revision!.Value,"publish"),default)))).StatusCode);
+
+            var student = User(); var classmate = User();
+            var degree = new Degree { Code = "EX-D", Title = "کارشناسی", Active = true };
+            var program = new AcademicProgram { MajorId = major.Id, DegreeId = degree.Id, Active = true };
+            var cohort = new Cohort { ProgramId = program.Id, Year = 1404, Season = TermSeason.Mehr, Active = true };
+            var study = new StudyRecord { StudentId = student.Id, CohortId = cohort.Id, Number = "E-01", OpenedUtc = clock.Now.AddDays(-10) };
+            var study2 = new StudyRecord { StudentId = classmate.Id, CohortId = cohort.Id, Number = "E-02", OpenedUtc = clock.Now.AddDays(-10) };
+            db.AddRange(student, classmate, degree, program, cohort, study, study2,
+                new StudentProfile { Id = student.Id, Active = true }, new StudentProfile { Id = classmate.Id, Active = true },
+                new Enrollment { StudyRecordId = study.Id, OfferingId = offer.Id, Status = EnrollmentStatus.Active, CreatedUtc = clock.Now, ChangedUtc = clock.Now },
+                new Enrollment { StudyRecordId = study2.Id, OfferingId = offer.Id, Status = EnrollmentStatus.Active, CreatedUtc = clock.Now, ChangedUtc = clock.Now });
+            await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+            async Task<ExamDesignForm> Online(bool auto)
+            {
+                var f = new ExamDesignForm { Id = Guid.NewGuid(), Title = "آزمون آنلاین", Mode = ExamDesignMode.Electronic,
+                    StartsUtc = clock.Now.AddMinutes(1), LastStartUtc = clock.Now.AddMinutes(5), EndsUtc = clock.Now.AddMinutes(15),
+                    Minutes = 10, AutoPublishResults = auto, Items = [new() { Id = Guid.NewGuid(), Stem = "سؤال آزمون آنلاین", Options = ["یک","دو","سه","چهار"], Key = 1 }] };
+                var save = await As(teacher.Id,s=>s.Save(offer.Id,f,default));
+                await As(teacher.Id,s=>s.Act(offer.Id,f.Id,new(save.Revision!.Value,"publish"),default));
+                return f;
+            }
+            var online = await Online(false);
+            clock.Now = online.StartsUtc!.Value;
+            var attempt = await As(student.Id,s=>s.Attempt(offer.Id,online.Id,true,null,default));
+            var finished = await As(student.Id,s=>s.Attempt(offer.Id,online.Id,false,new(attempt.Revision,1,"finish"),default));
+            Assert.True(finished.Done); Assert.False(finished.HasPublishedResult);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(student.Id,s=>s.Result(offer.Id,online.Id,default)))).StatusCode);
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.PublishResults(offer.Id,online.Id,default)))).StatusCode);
+            clock.Now = online.EndsUtc!.Value;
+            Assert.True(await As(teacher.Id,s=>s.PublishResults(offer.Id,online.Id,default)));
+            var result = await As(student.Id,s=>s.Result(offer.Id,online.Id,default));
+            Assert.Equal(20m,result.Score); Assert.Equal(1,Assert.Single(result.Answers).Selected!.Value);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(classmate.Id,s=>s.Result(offer.Id,online.Id,default)))).StatusCode);
+            Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(other.Id,s=>s.ReleaseStatus(offer.Id,online.Id,default)))).StatusCode);
+            Assert.NotNull((await As(student.Id,s=>s.Appeal(offer.Id,online.Id,new("درخواست بررسی"),default))).AppealedUtc);
+            Assert.True(await As(teacher.Id,s=>s.ReplyToAppeal(offer.Id,online.Id,student.Id,new("بررسی شد"),default)));
+            Assert.Equal("بررسی شد",(await As(student.Id,s=>s.Result(offer.Id,online.Id,default))).AppealReply);
+            var automatic = await Online(true);
+            clock.Now = automatic.StartsUtc!.Value;
+            await As(student.Id,s=>s.Attempt(offer.Id,automatic.Id,true,null,default));
+            async Task<bool> RunAuto()
+            {
+                await using var job = host.CreateAsyncScope();
+                return await job.ServiceProvider.GetRequiredService<LmsExamDesign>().AutoRelease(automatic.Id,default);
+            }
+            Assert.False(await RunAuto());
+            clock.Now = automatic.EndsUtc!.Value;
+            Assert.True(await RunAuto()); Assert.False(await RunAuto());
+            var autoResult = await As(student.Id,s=>s.Result(offer.Id,automatic.Id,default));
+            Assert.Equal(0m,autoResult.Score);
+            clock.Now = autoResult.AppealDeadlineUtc;
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(student.Id,s=>s.Appeal(offer.Id,automatic.Id,new("دیرهنگام"),default)))).StatusCode);
         }
         finally{await db.Database.EnsureDeletedAsync();}
     }

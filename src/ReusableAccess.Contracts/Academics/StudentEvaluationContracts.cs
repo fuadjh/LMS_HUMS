@@ -1,7 +1,12 @@
 namespace ReusableAccess.Contracts;
 
 public sealed record EvaluationTask(string Title, decimal? Score, bool Submitted);
-public sealed record StudentEvaluationRow(string Name, string Number, decimal? Content, EvaluationTask[] Tasks);
+public sealed record EvaluationExam(string Title, decimal Score, decimal Scale);
+public sealed record StudentEvaluationRow(string Name, string Number, decimal? Content, EvaluationTask[] Tasks)
+{
+    public decimal? PublishedExamOutOfTwenty { get; init; }
+    public EvaluationExam[] PublishedExams { get; init; } = [];
+}
 
 // Shared by the read-only preview and its Excel export. A missing criterion is not zero.
 public sealed record EvaluationWeights(decimal? Content, decimal? Assignment, decimal? Quiz)

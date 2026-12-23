@@ -6,15 +6,7 @@ public partial class AddLmsExamDesigner : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // master18.4 does not carry the separately distributed ExamBankFoundation migration.
-        // Do not silently provision a parallel, empty bank on an installation already using it.
-        migrationBuilder.Sql("""
-            IF OBJECT_ID(N'lms.ExamBankQuestion', N'U') IS NOT NULL
-               OR OBJECT_ID(N'lms.ExamStaffGrant', N'U') IS NOT NULL
-            BEGIN
-                ;THROW 51048, 'Legacy ExamBankFoundation detected. Verify and plan migration of existing exam data before this upgrade.', 1;
-            END;
-            """);
+        // Design tables are additive. Keep the earlier question bank and grants intact.
         migrationBuilder.CreateTable(name: "ExamDesignDraft", schema: "lms", columns: t => new
         {
             Id = t.Column<Guid>(type: "uniqueidentifier", nullable: false),

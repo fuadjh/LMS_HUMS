@@ -16,7 +16,7 @@
         <label>محتوا <input type="number" min="0" max="100" step="any" @bind="_content" @bind:event="oninput" /></label>
         <label>تکلیف <input type="number" min="0" max="100" step="any" @bind="_assignment" @bind:event="oninput" /></label>
         <label>آزمون <input type="number" min="0" max="100" step="any" @bind="_quiz" @bind:event="oninput" /></label>
-        <p class="lms-muted">آزمون و حضور آنلاین به امتیاز متصل نیستند. وزن صفر، وزن خالی و معیار بدون داده لحاظ نمی‌شوند.</p>
+        <p class="lms-muted">نمرهٔ آزمون فقط نمایشی است؛ آزمون و حضور آنلاین در نتیجه لحاظ نمی‌شوند. وزن صفر، وزن خالی و معیار بدون داده لحاظ نمی‌شوند.</p>
     </fieldset>
     @if (!Weights.IsValid) { <p role="alert">وزن‌ها باید بین صفر و صد باشند.</p> }
     @if (Error is { } error)
@@ -28,7 +28,7 @@
         <p class="ra-eval-count" role="status">@Fa(_total) دانشجو · خروجی شامل همهٔ ردیف‌های مطابق فیلتر است.</p>
         <div class="ra-eval-scroll" tabindex="0" role="region" aria-label="جدول ارزیابی دانشجویان">
             <table class="ra-eval-table" aria-label="نتیجهٔ پیش‌نمایش ارزیابی">
-                <thead><tr><th scope="col">نام دانشجو</th><th scope="col">شمارهٔ دانشجویی</th><th scope="col">تکالیف</th><th scope="col">محتوا</th><th scope="col">حضور آنلاین</th><th scope="col">آزمون</th><th scope="col">نتیجه از ۲۰</th></tr></thead>
+                <thead><tr><th scope="col">نام دانشجو</th><th scope="col">شمارهٔ دانشجویی</th><th scope="col">تکالیف</th><th scope="col">محتوا</th><th scope="col">حضور آنلاین</th><th scope="col">میانگین آزمون‌های منتشرشده از ۲۰</th><th scope="col">نتیجه از ۲۰</th></tr></thead>
                 <tbody>
                 @foreach (var row in _rows)
                 {
@@ -47,7 +47,15 @@
                                 </details>
                             }
                         </td>
-                        <td>@Display(row.Content)</td><td class="lms-muted">فاقد داده</td><td class="lms-muted">متصل نشده</td>
+                        <td>@Display(row.Content)</td><td class="lms-muted">فاقد داده</td><td>
+                            @if(row.PublishedExams.Length==0){<span class="lms-muted">فاقد داده</span>}
+                            else
+                            {
+                                <details><summary>@Display(row.PublishedExamOutOfTwenty)</summary><ul>
+                                    @foreach(var exam in row.PublishedExams){<li>@exam.Title: @Fa(exam.Score) از @Fa(exam.Scale)</li>}
+                                </ul></details>
+                            }
+                        </td>
                         <td><strong>@Display(Weights.Calculate(row.Content, mean))</strong></td>
                     </tr>
                 }

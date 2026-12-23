@@ -30,5 +30,10 @@ public interface IExamDesign
     Task<ExamDesignStaffCase> StaffAct(Guid exam, ExamDesignRole role, ExamDesignStaffAction input, CancellationToken ct);
     Task<byte[]> CenterWord(Guid exam, CancellationToken ct);
     Task<ExamDesignStudentRow[]> StudentHome(Guid offering, CancellationToken ct);
+    Task<ExamDesignResult> Result(Guid offering, Guid exam, CancellationToken ct);
+    Task<ExamDesignResult> Appeal(Guid offering, Guid exam, ExamDesignAppealInput input, CancellationToken ct);
+    Task<ExamDesignReleaseStatus> ReleaseStatus(Guid offering, Guid exam, CancellationToken ct);
+    Task<bool> PublishResults(Guid offering, Guid exam, CancellationToken ct);
+    Task<bool> ReplyToAppeal(Guid offering, Guid exam, Guid student, ExamDesignAppealInput input, CancellationToken ct);
     Task<ExamDesignAttemptView> Attempt(Guid offering, Guid exam, bool start, ExamDesignAttemptChange? change, CancellationToken ct);
 }

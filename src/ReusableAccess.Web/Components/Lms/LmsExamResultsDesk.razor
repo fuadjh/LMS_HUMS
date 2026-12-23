@@ -1,0 +1,65 @@
+@inherits LmsPage
+
+<section class="exam-notice" aria-label="مدیریت نتیجهٔ آزمون">
+    <h3>نتیجه و اعتراض‌های آزمون آنلاین</h3>
+    @if(Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
+    <MudButton OnClick="Reload" Disabled="@Busy">@(_status is null ? "نمایش وضعیت نتیجه" : "به‌روزرسانی وضعیت")</MudButton>
+    @if(_status is {} state)
+    {
+        <p>پایان مهلت همه: <bdi>@DateText(state.ClosesUtc)</bdi> · شیوهٔ انتشار: @(state.Automatic ? "خودکار" : "دستی")</p>
+        @if(state.PublishedUtc is {} published)
+        {
+            <p>نتیجه در <bdi>@DateText(published)</bdi> منتشر شد.</p>
+            @if(state.Appeals.Length==0){<p>اعتراضی ثبت نشده است.</p>}
+            @foreach(var appeal in state.Appeals)
+            {
+                <details @key="appeal.StudentId">
+                    <summary>@appeal.StudentName · @DateText(appeal.AtUtc) · @(appeal.AnsweredUtc.HasValue ? "پاسخ‌داده‌شده" : "در انتظار پاسخ")</summary>
+                    <p>@appeal.Text</p>
+                    @if(appeal.Reply is not null){<p>پاسخ: @appeal.Reply</p>}
+                    else if(state.CanReply)
+                    {
+                        @if(_replyTo==appeal.StudentId)
+                        {
+                            <label>پاسخ به اعتراض <textarea @bind="_reply" rows="3" maxlength="1500"></textarea></label>
+                            <MudButton OnClick="SendReply" Disabled="@(Busy || string.IsNullOrWhiteSpace(_reply))">ثبت پاسخ</MudButton>
+                        }
+                        else{<MudButton OnClick="()=>Select(appeal.StudentId)" Disabled="@Busy">پاسخ به اعتراض</MudButton>}
+                    }
+                </details>
+            }
+            @if(state.Appeals.Length==200){<p>حداکثر ۲۰۰ مورد در هر بار نمایش؛ اعتراض‌های بی‌پاسخ اول می‌آیند.</p>}
+        }
+        else if(state.CanPublish)
+        {
+            @if(_confirm)
+            {
+                <p>با انتشار، دانشجو نمره و پاسخ‌برگ خودش را می‌بیند و مهلت ۷۲ساعتهٔ اعتراض آغاز می‌شود.</p>
+                <MudButton OnClick="Publish" Disabled="@Busy" Color="Color.Warning">تأیید انتشار نتیجه</MudButton>
+                <MudButton OnClick="()=>_confirm=false" Disabled="@Busy">انصراف</MudButton>
+            }
+            else{<MudButton OnClick="()=>_confirm=true" Disabled="@Busy">انتشار دستی نتیجه</MudButton>}
+        }
+        else{<p>نتیجه هنوز منتشر نشده است.</p>}
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Offering { get; set; }
+    [Parameter] public Guid Exam { get; set; }
+    private ExamDesignReleaseStatus? _status;
+    private bool _confirm;
+    private string _reply="";
+    private Guid? _replyTo;
+    private string Root=>$"exam-design/offering/{Offering:D}/exam/{Exam:D}/results";
+    private async Task Load()=>_status=await Get<ExamDesignReleaseStatus>(Root);
+    private Task Reload()=>Run(Load,inlineErrors:true);
+    private void Select(Guid student){_replyTo=student;_reply="";}
+    private Task Publish()=>Run(async()=>{await Post<bool>(Root+"/publish");_confirm=false;await Load();},inlineErrors:true);
+    private Task SendReply()=>Run(async()=>
+    {
+        if(_replyTo is not Guid student || string.IsNullOrWhiteSpace(_reply))return;
+        await Post<bool>($"{Root}/appeals/{student:D}",new ExamDesignAppealInput(_reply));
+        _replyTo=null;_reply="";await Load();
+    },inlineErrors:true);
+}

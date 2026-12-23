@@ -20,6 +20,9 @@ public sealed class ExamDesignDraft
     public string Title { get; set; } = "";
     public DateTimeOffset? StartsUtc { get; set; }
     public DateTimeOffset? LastStartUtc { get; set; }
+    public DateTimeOffset? ResultsCloseUtc { get; set; }
+    public DateTimeOffset? ResultsPublishedUtc { get; set; }
+    public bool AutoPublishResults { get; set; }
     public byte[] Body { get; set; } = [];
     public byte[] Answer { get; set; } = [];
     public byte[]? Roster { get; set; }
@@ -51,5 +54,10 @@ public sealed class ExamDesignAttempt
     public DateTimeOffset ActiveSinceUtc { get; set; }
     public DateTimeOffset? SubmittedUtc { get; set; }
     public int Current { get; set; }
+    public decimal? ResultScore { get; set; }
+    public string? AppealText { get; set; }
+    public DateTimeOffset? AppealedUtc { get; set; }
+    public string? AppealReply { get; set; }
+    public DateTimeOffset? AppealAnsweredUtc { get; set; }
     public byte[] Response { get; set; } = [];
 }

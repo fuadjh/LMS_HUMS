@@ -1,3 +1,4 @@
+-- Review only; prefer generating a deployment script from the verified source and target.
 ﻿BEGIN TRANSACTION;
 IF NOT EXISTS (
     SELECT * FROM [__EFMigrationsHistory]
@@ -82,18 +83,6 @@ COMMIT;
 GO
 
 BEGIN TRANSACTION;
-IF NOT EXISTS (
-    SELECT * FROM [__EFMigrationsHistory]
-    WHERE [MigrationId] = N'20261217113000_AddLmsExamDesigner'
-)
-BEGIN
-    IF OBJECT_ID(N'lms.ExamBankQuestion', N'U') IS NOT NULL
-       OR OBJECT_ID(N'lms.ExamStaffGrant', N'U') IS NOT NULL
-    BEGIN
-        ;THROW 51048, 'Legacy ExamBankFoundation detected. Verify and plan migration of existing exam data before this upgrade.', 1;
-    END;
-END;
-
 IF NOT EXISTS (
     SELECT * FROM [__EFMigrationsHistory]
     WHERE [MigrationId] = N'20261217113000_AddLmsExamDesigner'
@@ -259,3 +248,17 @@ END;
 COMMIT;
 GO
 
+
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [dbo].[__EFMigrationsHistory] WHERE [MigrationId] = N'20261222150000_AddOnlineExamResults')
+BEGIN
+    ALTER TABLE [lms].[ExamDesignDraft] ADD [ResultsCloseUtc] datetimeoffset NULL,
+        [ResultsPublishedUtc] datetimeoffset NULL, [AutoPublishResults] bit NOT NULL DEFAULT 0;
+    ALTER TABLE [lms].[ExamDesignAttempt] ADD [ResultScore] decimal(9,2) NULL, [AppealText] nvarchar(1500) NULL,
+        [AppealedUtc] datetimeoffset NULL, [AppealReply] nvarchar(1500) NULL, [AppealAnsweredUtc] datetimeoffset NULL;
+    INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261222150000_AddOnlineExamResults', N'10.0.12');
+END;
+COMMIT;
+GO

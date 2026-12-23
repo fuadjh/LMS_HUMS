@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using ReusableAccess.Application.Academics;
 using ReusableAccess.Contracts;
 using ReusableAccess.Domain.Academics;
@@ -7,7 +8,7 @@ using ReusableAccess.Infrastructure.Identity;
 
 namespace ReusableAccess.Infrastructure.Academics;
 
-internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, LmsGrading grading) : IOfferingAssignmentReview
+internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, LmsGrading grading, ExamDesignProtection protection, IConfiguration config) : IOfferingAssignmentReview
 {
     public async Task<LmsTableSlice<StudentEvaluationRow>> EvaluateAsync(Guid offeringId, LmsTablePage page, string? search, CancellationToken ct)
     {
@@ -17,7 +18,7 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
                      join study in data.Read<StudyRecord>() on e.StudyRecordId equals study.Id
                      join user in data.Read<ApplicationUser>() on study.StudentId equals user.Id
                      where e.OfferingId == offeringId && e.Status == EnrollmentStatus.Active
-                     select new { e.Id, Name = user.DisplayName, study.Number };
+                     select new { e.Id, StudentId = user.Id, Name = user.DisplayName, study.Number };
         if (term.Length != 0)
         {
             var number = string.Concat(term.Select(x => x switch
@@ -60,7 +61,34 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
             p.ClearedUtc == null && lessons.Contains(p.LessonId)).Select(p => new { p.EnrollmentId, p.LessonId })
             .Distinct().ToArrayAsync(ct);
         var byStudent = progress.ToLookup(p => p.EnrollmentId);
-        var result = students.Select(s => new StudentEvaluationRow(s.Name, s.Number,
+        var examScores = new Dictionary<Guid, (decimal Mean, EvaluationExam[] Exams)>();
+        if (config.GetValue<bool>("ExamDesign:Enabled"))
+        {
+            var studentIds = students.Select(x => x.StudentId).Distinct().ToArray();
+            var released = data.Read<ExamDesignDraft>().Where(e => e.OfferingId == offeringId && e.ResultsPublishedUtc <= now &&
+                e.Mode == (int)ExamDesignMode.Electronic && e.State == (int)ExamDesignState.Published);
+            var scores = await (from a in data.Read<ExamDesignAttempt>()
+                                join e in released on a.ExamId equals e.Id
+                                where studentIds.Contains(a.StudentId) && a.ResultScore != null
+                                select new { a.StudentId, a.ExamId, Score = a.ResultScore!.Value }).ToArrayAsync(ct);
+            var examIds = scores.Select(x => x.ExamId).Distinct().ToArray();
+            if (examIds.Length > 0)
+            {
+                var exams = await released.Where(e => examIds.Contains(e.Id)).Select(e => new { e.Id, e.OwnerId, e.Body, e.Title }).ToArrayAsync(ct);
+                var papers = exams.ToDictionary(e => e.Id, e => (e.Title,
+                    Scale: protection.Open<ExamDesignForm>("draft", e.Id, offeringId, e.OwnerId, e.Body).ScoreScale ?? 20m));
+                examScores = scores.GroupBy(x => x.StudentId).ToDictionary(g => g.Key, g =>
+                {
+                    var detail = g.Select(x => new EvaluationExam(papers[x.ExamId].Title, x.Score, papers[x.ExamId].Scale))
+                        .OrderBy(x => x.Title, StringComparer.Ordinal).ThenBy(x => x.Score).ThenBy(x => x.Scale).ToArray();
+                    return (Math.Round(detail.Average(x => 20m * x.Score / x.Scale), 2, MidpointRounding.AwayFromZero), detail);
+                });
+            }
+        }
+        var result = students.Select(s =>
+        {
+            var hasExams = examScores.TryGetValue(s.StudentId, out var published);
+            return new StudentEvaluationRow(s.Name, s.Number,
             lessonCount == 0 ? null : 20m * byStudent[s.Id].Count() / lessonCount,
             tasks.Select(a =>
             {
@@ -69,7 +97,12 @@ internal sealed class OfferingAssignmentReview(LmsData data, LmsAccess access, L
                     .ThenByDescending(x => x.Id).FirstOrDefault();
                 return new EvaluationTask(a.Title, attempt?.Score is decimal score && attempt.Limit > 0
                     ? Math.Clamp(score * 20m / attempt.Limit, 0m, 20m) : null, group.Any());
-            }).ToArray())).ToArray();
+            }).ToArray())
+            {
+                PublishedExamOutOfTwenty = hasExams ? published.Mean : null,
+                PublishedExams = published.Exams ?? []
+            };
+        }).ToArray();
         return new(result, total, actual, size);
     }
 

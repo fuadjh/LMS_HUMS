@@ -80,14 +80,14 @@ internal static class StudentEvaluationWorkbook
         Start("pane"); Attr("ySplit", "3"); Attr("topLeftCell", "A4"); Attr("activePane", "bottomLeft"); Attr("state", "frozen");
         w.WriteEndElement(); w.WriteEndElement(); w.WriteEndElement();
         Start("cols");
-        for (var col = 1; col <= 7; col++)
+        for (var col = 1; col <= 8; col++)
         {
-            Start("col"); AttrInt("min", col); AttrInt("max", col); AttrInt("width", col == 1 ? 43 : 24); Attr("customWidth", "1"); w.WriteEndElement();
+            Start("col"); AttrInt("min", col); AttrInt("max", col); AttrInt("width", col is 1 or 8 ? 43 : 24); Attr("customWidth", "1"); w.WriteEndElement();
         }
         w.WriteEndElement(); Start("sheetData");
         Row(); Cell(0, "پیش‌نمایش؛ نه نمرهٔ رسمی"); Cell(1, "وزن محتوا"); Cell(2, null, weights.Content); Cell(3, "وزن تکلیف"); Cell(4, null, weights.Assignment); Cell(5, "وزن آزمون"); Cell(6, null, weights.Quiz); w.WriteEndElement();
         Row(); Cell(0, "خانهٔ خالی یعنی فاقد داده؛ آزمون و حضور آنلاین در نتیجه لحاظ نمی‌شوند."); w.WriteEndElement();
-        Row(); string[] labels = ["نام دانشجو", "شمارهٔ دانشجویی", "تکالیف از ۲۰", "محتوا از ۲۰", "حضور آنلاین", "آزمون", "نتیجه از ۲۰"];
+        Row(); string[] labels = ["نام دانشجو", "شمارهٔ دانشجویی", "تکالیف از ۲۰", "محتوا از ۲۰", "حضور آنلاین", "میانگین آزمون‌های منتشرشده از ۲۰", "نتیجه از ۲۰", "ریز نمرات منتشرشدهٔ آزمون"];
         for (var i = 0; i < labels.Length; i++) Cell(i, labels[i]);
         w.WriteEndElement();
         var slice = first;
@@ -101,10 +101,13 @@ internal static class StudentEvaluationWorkbook
                 ct.ThrowIfCancellationRequested();
                 var task = item.Tasks.Select(t => t.Score).Average();
                 Row(); Cell(0, item.Name); Cell(1, item.Number); Cell(2, null, task); Cell(3, null, item.Content);
-                Cell(4, "فاقد داده"); Cell(5, "متصل نشده"); Cell(6, null, weights.Calculate(item.Content, task)); w.WriteEndElement();
+                Cell(4, "فاقد داده"); Cell(5, null, item.PublishedExamOutOfTwenty); Cell(6, null, weights.Calculate(item.Content, task));
+                Cell(7, item.PublishedExams.Length == 0 ? null : string.Join(" · ", item.PublishedExams.Select(e =>
+                    FormattableString.Invariant($"{e.Title}: {e.Score} / {e.Scale}"))));
+                w.WriteEndElement();
             }
         }
-        w.WriteEndElement(); Start("autoFilter"); Attr("ref", $"A3:G{row.ToString(CultureInfo.InvariantCulture)}"); w.WriteEndElement();
+        w.WriteEndElement(); Start("autoFilter"); Attr("ref", $"A3:H{row.ToString(CultureInfo.InvariantCulture)}"); w.WriteEndElement();
         w.WriteEndElement();
     }
 
@@ -118,7 +121,10 @@ internal static class StudentEvaluationWorkbook
     {
         var clean = new StringBuilder(value.Length);
         foreach (var rune in value.EnumerateRunes())
+        {
+            if (clean.Length + rune.Utf16SequenceLength > 32767) break;
             if (rune.Value > char.MaxValue || XmlConvert.IsXmlChar((char)rune.Value)) clean.Append(rune.ToString());
+        }
         return clean.ToString();
     }
 }

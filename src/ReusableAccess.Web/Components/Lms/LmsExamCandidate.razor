@@ -44,6 +44,33 @@
         {
             <p role="status">این تلاش تحویل شده یا مهلت آن پایان یافته است. فقط پاسخ‌های ثبت‌شده محفوظ‌اند.</p>
             <MudButton Disabled="@Busy" OnClick="BackToList">بازگشت به فهرست</MudButton>
+            <MudButton Disabled="@Busy" OnClick="LoadResult">@(v.HasPublishedResult ? "مشاهدهٔ نتیجه و پاسخ‌برگ من" : "بررسی انتشار نتیجه")</MudButton>
+            @if(_result is {} result)
+            {
+                <section aria-label="نتیجهٔ شخصی آزمون" class="exam-result">
+                    <h4>نمرهٔ شما: @Fa(result.Score) از @Fa(result.Scale)</h4>
+                    <p>انتشار: <bdi>@DateText(result.PublishedUtc)</bdi> · آخرین مهلت اعتراض: <bdi>@DateText(result.AppealDeadlineUtc)</bdi></p>
+                    <details><summary>پاسخ‌برگ من</summary>
+                        @foreach(var answer in result.Answers)
+                        {
+                            <section class="exam-scenario">
+                                <strong>سؤال @Fa(answer.Number)</strong><RichBodyView Body="@answer.Stem" />
+                                <p>انتخاب شما: @(answer.Selected is int ix ? $"{Fa(ix)} · {answer.Options[ix - 1]}" : "بی‌پاسخ")</p>
+                            </section>
+                        }
+                    </details>
+                    @if(result.AppealedUtc.HasValue)
+                    {
+                        <p>اعتراض ثبت‌شده در @DateText(result.AppealedUtc): @result.AppealText</p>
+                        <p>@(result.AppealReply is null ? "در انتظار پاسخ استاد" : $"پاسخ استاد: {result.AppealReply}")</p>
+                    }
+                    else if(Now < result.AppealDeadlineUtc)
+                    {
+                        <label>متن اعتراض <textarea @bind="_appeal" maxlength="1500" rows="3"></textarea></label>
+                        <MudButton OnClick="SendAppeal" Disabled="@(Busy || string.IsNullOrWhiteSpace(_appeal))">ثبت اعتراض</MudButton>
+                    }
+                </section>
+            }
         }
         else if(v.Item is {} q)
         {
@@ -96,6 +123,8 @@
     private ExamDesignStudentRow[] _rows=[];
     private Guid? _examId;
     private ExamDesignAttemptView? _item;
+    private ExamDesignResult? _result;
+    private string _appeal="";
     private string _title="";
     private bool _confirm,_uncertain,_initialLoad=true,_polling,_disposed;
     private int? _pendingChoice;
@@ -138,7 +167,21 @@
         _finishCheckAfter=default;_title=r.Title;_examId=r.Id;_confirm=false;_uncertain=false;Apply(x);
     },inlineErrors:true);
     private void Apply(ExamDesignAttemptView v){SyncClock(v.ServerNowUtc);_item=v;}
-    private Task BackToList()=>Run(async()=>{_item=null;_examId=null;_uncertain=false;await List();},inlineErrors:true);
+    private Task BackToList()=>Run(async()=>{_item=null;_result=null;_appeal="";_examId=null;_uncertain=false;await List();},inlineErrors:true);
+    private Task LoadResult()=>Run(async()=>
+    {
+        if(_examId is not Guid id)return;
+        var latest=await Get<ExamDesignAttemptView>($"{Root}/{id:D}",_life.Token);
+        Apply(latest);
+        if(!latest.HasPublishedResult){ShowInlineError("هنوز نتیجه‌ای برای این تلاش منتشر نشده است.");return;}
+        _result=await Get<ExamDesignResult>($"{Root}/{id:D}/result",_life.Token);
+    },inlineErrors:true);
+    private Task SendAppeal()=>Run(async()=>
+    {
+        if(_examId is not Guid id || string.IsNullOrWhiteSpace(_appeal))return;
+        _result=await Api.PostAsync<ExamDesignResult>($"api/lms/{Root}/{id:D}/appeal",new ExamDesignAppealInput(_appeal),_life.Token);
+        _appeal="";
+    },inlineErrors:true);
     private Task Change(string action,int? choice=null)=>Run(async()=>
     {
         if(_examId is not Guid id || _item is not {} original)return;

@@ -13,7 +13,7 @@ public sealed class StudentEvaluationWorkbookTests
         using var stream = new MemoryStream();
         var weights = new EvaluationWeights(20, 80, 10);
         var first = new LmsTableSlice<StudentEvaluationRow>(
-            [new("=2+2", "00123", 10, [new("A", 20, true), new("B", null, false)])], 2, 1, 1);
+            [new("=2+2", "00123", 10, [new("A", 20, true), new("B", null, false)]) { PublishedExamOutOfTwenty = 15.25m, PublishedExams = [new("آزمون اول", 15.25m, 20m)] }], 2, 1, 1);
         var pages = new List<int>();
         await StudentEvaluationWorkbook.Write(stream, first, page =>
         {
@@ -30,9 +30,12 @@ public sealed class StudentEvaluationWorkbookTests
         Assert.Equal("=2+2", Cell("A4").Value);
         Assert.Equal("inlineStr", (string?)Cell("A4").Attribute("t"));
         Assert.Equal("00123", Cell("B4").Value);
+        Assert.Equal(15.25m, (decimal)Cell("F4").Element(main + "v")!);
+        Assert.Null(Cell("F5").Element(main + "v"));
         Assert.Equal(18m, (decimal)Cell("G4").Element(main + "v")!);
         Assert.Null(Cell("G5").Element(main + "v"));
-        Assert.Equal("A3:G5", (string?)xml.Descendants(main + "autoFilter").Single().Attribute("ref"));
+        Assert.Equal("آزمون اول: 15.25 / 20", Cell("H4").Value);
+        Assert.Equal("A3:H5", (string?)xml.Descendants(main + "autoFilter").Single().Attribute("ref"));
         Assert.Empty(xml.Descendants(main + "f"));
     }
 

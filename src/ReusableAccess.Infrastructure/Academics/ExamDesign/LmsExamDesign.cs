@@ -57,7 +57,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         row.Body=crypto.Pack("draft",row.Id,row.OfferingId,row.OwnerId,new ExamDesignForm{
             Id=row.Id, Mode=form.Mode, Title=form.Title, Description=form.Description, ArchiveNote=form.ArchiveNote, StartsUtc=form.StartsUtc,
             LastStartUtc=form.LastStartUtc, EndsUtc=form.EndsUtc, Minutes=form.Minutes, Timing=form.Timing, CanGoBack=form.CanGoBack,
-            DefaultQuestionSeconds=form.DefaultQuestionSeconds,ScoreScale=form.ScoreScale,TargetPoints=form.TargetPoints,
+            DefaultQuestionSeconds=form.DefaultQuestionSeconds,AutoPublishResults=form.AutoPublishResults,ScoreScale=form.ScoreScale,TargetPoints=form.TargetPoints,
             CenterPaperVersion=form.CenterPaperVersion, Items=form.Items.Select(q=>Clone(q,false)).ToArray()});
     }
     private static ExamDesignQuestion Clone(ExamDesignQuestion q,bool key=true,bool newId=false)=>new()
@@ -91,6 +91,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             CanRevise=CanRevise(r) && editable,
             CanWithdrawPublication=editable && access.HasTeacher(LmsPermissions.Publish) && BeforeOnlineStart(r,data.Now),
             CanCopy=editable,
+            HasResultCycle=r.ResultsCloseUtc.HasValue,
             QuestionRevisions=history.QuestionRevisions ?? []
         };
     }
@@ -283,7 +284,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         var target=await Teacher(offering,true,ct);
         var r=await data.Read<ExamDesignDraft>().SingleOrDefaultAsync(x=>x.Id==source && x.OwnerId==access.ActorId,ct)??throw LmsError.Missing();
         var old=await Teacher(r.OfferingId,false,ct);
-        var f=Body(r,true); f.Id=Guid.NewGuid();f.ExpectedRevision=null;f.StartsUtc=null;f.LastStartUtc=null;f.EndsUtc=null;
+        var f=Body(r,true); f.Id=Guid.NewGuid();f.ExpectedRevision=null;f.StartsUtc=null;f.LastStartUtc=null;f.EndsUtc=null;f.AutoPublishResults=false;
         f.Items=f.Items.Select(q=>{var v=Clone(q,true,true);if(target.Course.Id!=old.Course.Id)v.BankId=null;return v;}).ToArray();
         return new(Row(r,old),f,false,false,null,[]);
     }
@@ -306,11 +307,12 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             if(await data.Read<ExamDesignAttempt>().AnyAsync(a=>a.ExamId==r.Id,ct) || !BeforeOnlineStart(r,data.Now))
                 throw LmsError.Conflict(unavailable);
             r.State=N(ExamDesignState.Draft);
+            r.ResultsCloseUtc=null;r.AutoPublishResults=false;
             r.Revision=Guid.NewGuid();
             Log(r,"خروج از انتشار آنلاین و بازگشت به پیش‌نویس");
             return await data.Finish(tx,Row(r,o),exam,ct);
         }
-        var form=Body(r,input.Action=="submit" && r.Mode==N(ExamDesignMode.Center));
+        var form=Body(r,input.Action=="publish" || input.Action=="submit" && r.Mode==N(ExamDesignMode.Center));
         if(input.Action=="submit" && r.Mode==N(ExamDesignMode.Center) && r.State==N(ExamDesignState.Draft))
         {
             ExamDesignRules.Ready(form);
@@ -321,7 +323,9 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         }
         else if(input.Action=="publish" && r.Mode==N(ExamDesignMode.Electronic) && r.State==N(ExamDesignState.Draft))
         {
-            await access.AsTeacher(LmsPermissions.Publish,ct);ExamDesignRules.Ready(form);
+            await access.AsTeacher(LmsPermissions.Publish,ct);ExamDesignRules.ReadyOnlinePublication(form);
+            r.ResultsCloseUtc=ExamDesignRules.ResultsClose(form);
+            r.AutoPublishResults=form.AutoPublishResults;
             if(form.LastStartUtc<=data.Now)throw LmsError.Invalid("مهلت شروع باید پس از زمان جاری باشد.");
             r.State=N(ExamDesignState.Published);Log(r,"انتشار آزمون الکترونیک");
         }

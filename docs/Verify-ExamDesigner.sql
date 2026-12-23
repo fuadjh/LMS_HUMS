@@ -7,7 +7,9 @@ SELECT COL_LENGTH(N'lms.LearningMaterial',N'InlineImageId') AS ExistingStudyColu
        COL_LENGTH(N'lms.ExamDesignDraft',N'Answer') AS ProtectedAnswerBytes,
        OBJECT_ID(N'lms.ExamDesignBankItem',N'U') AS NewBank,
        OBJECT_ID(N'lms.ExamDesignGrant',N'U') AS NewGrant,
-       OBJECT_ID(N'lms.ExamDesignAttempt',N'U') AS NewAttempt;
+       OBJECT_ID(N'lms.ExamDesignAttempt',N'U') AS NewAttempt,
+       COL_LENGTH(N'lms.ExamDesignDraft',N'ResultsPublishedUtc') AS ResultPublication,
+       COL_LENGTH(N'lms.ExamDesignAttempt',N'AppealedUtc') AS ResultAppeal;
 SELECT MigrationId FROM dbo.__EFMigrationsHistory
-WHERE MigrationId IN (N'20261211160000_AddStudyMediaAndDiscussion', N'20261217100000_AddExamBankFoundation', N'20261217113000_AddLmsExamDesigner')
+WHERE MigrationId IN (N'20261211160000_AddStudyMediaAndDiscussion', N'20261217100000_AddExamBankFoundation', N'20261217113000_AddLmsExamDesigner', N'20261222150000_AddOnlineExamResults')
 ORDER BY MigrationId;

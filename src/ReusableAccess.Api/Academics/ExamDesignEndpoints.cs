@@ -31,6 +31,11 @@ internal static class ExamDesignEndpoints
         o.MapGet("/student/{exam:guid}",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.Attempt(offering,exam,false,null,ct))).WithName("lms.examdesign.attempt");
         o.MapPost("/student/{exam:guid}/start",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.Attempt(offering,exam,true,null,ct))).WithName("lms.examdesign.start");
         o.MapPost("/student/{exam:guid}/answer",async (Guid offering,Guid exam,ExamDesignAttemptChange input,IExamDesign s,CancellationToken ct)=>Data(await s.Attempt(offering,exam,false,input,ct))).WithMetadata(new RequestSizeLimitAttribute(4096)).WithName("lms.examdesign.answer");
+        o.MapGet("/student/{exam:guid}/result",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.Result(offering,exam,ct))).WithName("lms.examdesign.result");
+        o.MapPost("/student/{exam:guid}/appeal",async (Guid offering,Guid exam,ExamDesignAppealInput input,IExamDesign s,CancellationToken ct)=>Data(await s.Appeal(offering,exam,input,ct))).WithMetadata(new RequestSizeLimitAttribute(16384)).WithName("lms.examdesign.appeal");
+        o.MapGet("/exam/{exam:guid}/results",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.ReleaseStatus(offering,exam,ct))).WithName("lms.examdesign.releasestatus");
+        o.MapPost("/exam/{exam:guid}/results/publish",async (Guid offering,Guid exam,IExamDesign s,CancellationToken ct)=>Data(await s.PublishResults(offering,exam,ct))).WithMetadata(new RequestSizeLimitAttribute(4096)).WithName("lms.examdesign.releaseresults");
+        o.MapPost("/exam/{exam:guid}/results/appeals/{student:guid}",async (Guid offering,Guid exam,Guid student,ExamDesignAppealInput input,IExamDesign s,CancellationToken ct)=>Data(await s.ReplyToAppeal(offering,exam,student,input,ct))).WithMetadata(new RequestSizeLimitAttribute(16384)).WithName("lms.examdesign.replyappeal");
         var staff=api.MapGroup("/staff");
         staff.MapGet("",async(IExamDesign s,CancellationToken ct)=>Data(await s.StaffHome(ct))).WithName("lms.examdesign.staff");
         staff.MapGet("/{exam:guid}/case",async(Guid exam,ExamDesignRole role,IExamDesign s,CancellationToken ct)=>Data(await s.Case(exam,role,ct))).WithName("lms.examdesign.case");

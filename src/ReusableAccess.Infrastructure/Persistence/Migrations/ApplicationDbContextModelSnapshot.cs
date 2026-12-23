@@ -967,6 +967,7 @@ namespace ReusableAccess.Infrastructure.Persistence.Migrations
                 b.Property<bool>("TeacherSuggestionsEnabled").HasColumnType("bit"));
             AcademicStudyMediaSchemaV12.Build(modelBuilder);
             AcademicExamDesignSchemaV13.Build(modelBuilder);
+            AcademicExamResultsSchemaV14.Build(modelBuilder);
 #pragma warning restore 612, 618
         }
     }

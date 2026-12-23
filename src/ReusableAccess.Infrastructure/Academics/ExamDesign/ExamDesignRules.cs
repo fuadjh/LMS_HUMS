@@ -113,6 +113,33 @@ internal static class ExamDesignRules
         if (f.LastStartUtc is not { } last || last < start || f.Timing == ExamDesignTiming.CommonEnd &&
             (f.EndsUtc is not { } end || end <= start || last > end)) throw LmsError.Invalid("مهلت شروع و پایان مشترک با ساعت آغاز سازگار نیستند.");
     }
+    internal static void ReadyOnlinePublication(ExamDesignForm f)
+    {
+        Ready(f);
+        if (f.LastStartUtc <= f.StartsUtc)
+            throw LmsError.Invalid("آخرین زمان مجاز شروع باید پس از آغاز باشد.");
+        if (f.ScoreScale is decimal scale && (scale <= 0 || scale > 1000 || decimal.Round(scale,2) != scale))
+            throw LmsError.Invalid("مقیاس نمره باید مثبت و حداکثر با دو رقم اعشار باشد.");
+        if (f.Items.Any(q => !ExamDesignCenterPaper.HasFourChoices(q) || q.Options.Select(Norm).Distinct().Count()!=4))
+            throw LmsError.Invalid("برای انتشار آنلاین، هر سؤال باید دقیقاً چهار گزینهٔ متفاوت و یک پاسخ درست داشته باشد.");
+    }
+    internal static DateTimeOffset ResultsClose(ExamDesignForm f) => Deadline(f, f.LastStartUtc!.Value);
+    internal static bool AppealOpen(DateTimeOffset published, DateTimeOffset now) => now >= published && now < published.AddHours(72);
+    internal static decimal ResultScore(ExamDesignForm form, int[] keys, int?[] choices)
+    {
+        if (choices.Length != form.Items.Length || keys.Length != choices.Length)
+            throw LmsError.Conflict("تعداد سؤال‌ها، پاسخ‌ها و کلید برابر نیست.");
+        decimal earned = 0, possible = 0;
+        for (var i = 0; i < choices.Length; i++)
+        {
+            var q = form.Items[i];
+            var weight = q.Weight ?? 1m;
+            possible += weight;
+            if (choices[i] is int picked) earned += picked == keys[i] ? weight : -(q.Penalty ?? 0m);
+        }
+        var scale = form.ScoreScale ?? 20m;
+        return Math.Round(Math.Clamp(earned / possible * scale, 0m, scale), 2, MidpointRounding.AwayFromZero);
+    }
     internal static DateTimeOffset Deadline(ExamDesignForm f, DateTimeOffset actual)
     {
         var personal = actual.AddMinutes(f.Minutes!.Value);

@@ -316,8 +316,9 @@ public partial class LmsExamDesigner
             {
                 var last=EditedDate(_last,_form.LastStartUtc);
                 var end=_form.Timing==ExamDesignTiming.CommonEnd?EditedDate(_ends,_form.EndsUtc):null;
-                if(last is null || last<start || (_form.Timing==ExamDesignTiming.CommonEnd && (end is null || end<=start || last>end)))
+                if(last is null || last<=start || (_form.Timing==ExamDesignTiming.CommonEnd && (end is null || end<=start || last>end)))
                     return "مهلت شروع و پایان مشترک را با ساعت آغاز هماهنگ کنید.";
+                if(_items.Any(q=>!ExamDesignCenterPaper.HasFourChoices(q)))return "برای انتشار آنلاین، هر سؤال باید چهار گزینهٔ پُر و یک پاسخ درست داشته باشد.";
                 if(last<=DateTimeOffset.UtcNow)return "مهلت شروع باید پس از زمان فعلی باشد.";
             }
             return null;

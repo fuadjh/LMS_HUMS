@@ -10,6 +10,9 @@ internal static class ExamDesignModel
     {
         model.Entity<ExamDesignDraft>(b =>
         {
+            b.Property(x => x.ResultsCloseUtc).HasColumnType("datetimeoffset");
+            b.Property(x => x.ResultsPublishedUtc).HasColumnType("datetimeoffset");
+            b.Property(x => x.AutoPublishResults).HasColumnType("bit");
             b.Property(x => x.Id).HasColumnType("uniqueidentifier").ValueGeneratedNever();
             b.Property(x => x.OfferingId).HasColumnType("uniqueidentifier");
             b.Property(x => x.CourseId).HasColumnType("uniqueidentifier");
@@ -64,6 +67,11 @@ internal static class ExamDesignModel
         });
         model.Entity<ExamDesignAttempt>(b =>
         {
+            b.Property(x => x.ResultScore).HasColumnType("decimal(9,2)").HasPrecision(9,2);
+            b.Property(x => x.AppealText).HasColumnType("nvarchar(1500)").HasMaxLength(1500);
+            b.Property(x => x.AppealedUtc).HasColumnType("datetimeoffset");
+            b.Property(x => x.AppealReply).HasColumnType("nvarchar(1500)").HasMaxLength(1500);
+            b.Property(x => x.AppealAnsweredUtc).HasColumnType("datetimeoffset");
             b.Property(x => x.ExamId).HasColumnType("uniqueidentifier");
             b.Property(x => x.StudentId).HasColumnType("uniqueidentifier");
             b.Property(x => x.Revision).HasColumnType("uniqueidentifier").IsConcurrencyToken();
