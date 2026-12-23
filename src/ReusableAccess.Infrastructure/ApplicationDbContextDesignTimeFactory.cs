@@ -54,6 +54,7 @@ public sealed class ApplicationDbContextDesignTimeFactory
             }
         }
 
+
         // برای مثال ConnectionStrings__DefaultConnection
         // می‌تواند مقدار فایل‌ها و User Secrets را override کند.
         configurationBuilder.AddEnvironmentVariables();

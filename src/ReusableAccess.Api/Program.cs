@@ -29,6 +29,11 @@ builder.Services.AddLmsProxyTrust(builder.Configuration);
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
 
+var connectionSource = ((Microsoft.Extensions.Configuration.IConfigurationRoot)builder.Configuration)
+    .Providers.LastOrDefault(p => p.TryGet("ConnectionStrings:DefaultConnection", out _));
+Console.WriteLine($"DefaultConnection source: {connectionSource}");
+
+
 var clientSecret =
     builder.Configuration["Authentication:OpenIddict:ClientSecret"];
 
