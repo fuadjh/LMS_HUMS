@@ -3,7 +3,10 @@ using ReusableAccess.Domain.Academics;
 namespace ReusableAccess.Contracts;
 
 public sealed record AssignmentSummary(Guid Id, string Title, bool IsQuiz, AssignmentStatus Status, DateTimeOffset? OpensUtc,
-    DateTimeOffset? DueUtc, DateTimeOffset? DeadlineUtc, decimal MaxScore, int MaxAttempts);
+    DateTimeOffset? DueUtc, DateTimeOffset? DeadlineUtc, decimal MaxScore, int MaxAttempts)
+{
+    public int? ParticipantCount { get; init; }
+}
 public sealed record AssignmentQueueRow(Guid OfferingId, Guid AssessmentId, string Course, string Group, string Title, int Pending);
 public sealed record AssignmentPanel(AssignmentSummary[] Rows, bool CanAuthor);
 public sealed record AssessmentRow(AssignmentSummary Summary, string? Prompt, string? Rubric, QuizQuestionRow[]? Quiz,

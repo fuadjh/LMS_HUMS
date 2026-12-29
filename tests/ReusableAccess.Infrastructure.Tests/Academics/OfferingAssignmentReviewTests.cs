@@ -290,6 +290,13 @@ public sealed partial class LmsPersistenceTests
             Assert.False((await Detail(lead.Id, late.Id)).CanRelease);
             await Fails(409, () => Grade(lead.Id, late.Id, 15, publish: true, revision: 3));
             Assert.Empty(await db.Set<FinalGrade>().AsNoTracking().ToArrayAsync());
+
+            // Count distinct students, not attempts, and ignore a submission tied to another offering.
+            db.AddRange(Response(quiz, enrolled, 2, now), Response(quiz, enrolledSecond, 1, now));
+            await db.SaveChangesAsync();
+            var quizRows = new GetOfferingAssignmentsQuery(first.Id, "teacher");
+            Assert.Equal(1, (await As(lead.Id, quizRows)).Rows.Single(row => row.Id == quiz.Id).ParticipantCount!.Value);
+            Assert.Null((await As(noGradeCo.Id, quizRows)).Rows.Single(row => row.Id == quiz.Id).ParticipantCount);
         }
         finally
         {

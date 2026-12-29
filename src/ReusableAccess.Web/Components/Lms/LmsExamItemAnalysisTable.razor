@@ -1,0 +1,69 @@
+@inherits LmsPage
+
+<div class="item-report" dir="rtl">
+    @if (Report.Participants is not int n)
+    {
+        <MudAlert Severity="Severity.Info">نمونه برای نمایش گزارش کافی نیست.</MudAlert>
+    }
+    else
+    {
+        <p>تلاش‌های واجد شرایط: <strong>@Fa(n)</strong>. رنگ بر پایهٔ افتراق برای اولویت بازبینی است، نه تصمیم حذف سؤال.</p>
+        <div class="report-legend">
+            @foreach (var band in Enum.GetValues<ItemReviewBand>().Reverse())
+            { <span class="@BandClass(band)">@BandLabel(band)</span> }
+        </div>
+        <MudTable T="ItemAnalysisRow" Items="@Report.Items" Dense="true" Elevation="0" RowsPerPage="10"
+                  Breakpoint="Breakpoint.Sm" RowClassFunc="@((row, _) => BandClass(row.Band))">
+            <HeaderContent>
+                <MudTh>سؤال</MudTh><MudTh>ضریب دشواری (سهم پاسخ درست)</MudTh>
+                <MudTh>ضریب افتراق</MudTh><MudTh>تفسیر</MudTh><MudTh>نزده و توزیع گزینه‌ها</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <MudTd DataLabel="سؤال">@Fa(row.Number)</MudTd>
+                <MudTd DataLabel="ضریب دشواری"><bdi>@Metric(row.Difficulty)</bdi></MudTd>
+                <MudTd DataLabel="ضریب افتراق"><bdi>@Metric(row.Discrimination)</bdi></MudTd>
+                <MudTd DataLabel="تفسیر">
+                    <strong>@BandLabel(row.Band)</strong><br />
+                    <small>@Advice(row)</small>
+                </MudTd>
+                <MudTd DataLabel="نزده و توزیع گزینه‌ها">
+                    @if (row.Options is { } options && row.Blank is { } blank)
+                    {
+                        <details><summary>فراوانی و درصد</summary>
+                            <ul><li>نزده: @Frequency(blank)</li>
+                                @for (int i = 0; i < options.Length; i++)
+                                { <li>گزینهٔ @Fa(i + 1): @Frequency(options[i])</li> }
+                            </ul>
+                        </details>
+                    }
+                    else { <span>به‌دلیل تعداد کم نمایش داده نمی‌شود.</span> }
+                </MudTd>
+            </RowTemplate>
+            <PagerContent><MudTablePager RowsPerPageString="ردیف در هر صفحه" /></PagerContent>
+        </MudTable>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ExamItemAnalysisReport Report { get; set; } = new(null, []);
+    private static string Metric(decimal? value) => value is decimal x ? Fa(x.ToString("0.000", CultureInfo.InvariantCulture).Replace('.', '٫')) : "—";
+    private static string Frequency(ItemOptionStatistic x) => $"{Fa(x.Count)} ({Fa(x.Percent)}٪)";
+    private static string BandClass(ItemReviewBand band) => $"band-{band.ToString().ToLowerInvariant()}";
+    private static string BandLabel(ItemReviewBand band) => band switch
+    {
+        ItemReviewBand.Strong => "افتراق بسیار خوب", ItemReviewBand.Good => "افتراق خوب", ItemReviewBand.Review => "نیازمند بازبینی",
+        ItemReviewBand.Weak => "افتراق ضعیف", ItemReviewBand.Negative => "افتراق منفی · اولویت بازبینی", _ => "قابل ارزیابی نیست"
+    };
+    private static string Advice(ItemAnalysisRow row) => row.Band switch
+    {
+        ItemReviewBand.Negative => "کلید، صورت سؤال و گزینه‌های محتمل را بررسی کنید.",
+        ItemReviewBand.Weak or ItemReviewBand.Review => "متن، گزینه‌ها و تناسب با هدف آموزشی را بررسی کنید.",
+        ItemReviewBand.Strong or ItemReviewBand.Good => "همراه با دشواری و هدف آموزشی تفسیر شود.",
+        _ => row.DiscriminationAvailability switch
+        {
+            ItemMetricAvailability.InsufficientSample => "برای افتراق، دست‌کم ۳۰ تلاش لازم است.",
+            ItemMetricAvailability.NoRanking => "گروه‌های بالا و پایین بدون شکستنِ نمره‌های مساوی تفکیک نشدند یا آزمون تک‌سؤالی است.",
+            _ => "آمار این سؤال به‌دلیل تعداد کم پنهان است."
+        }
+    };
+}

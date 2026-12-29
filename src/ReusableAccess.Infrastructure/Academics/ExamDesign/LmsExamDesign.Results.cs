@@ -63,6 +63,10 @@ internal sealed partial class LmsExamDesign
         await Teacher(offering, false, ct);
         var r = await OwnExam(offering, exam, false, ct);
         DemandResultCycle(r);
+        // Preserve result status without querying identifiable appeals for teachers who cannot release results.
+        if (!access.HasTeacher(LmsPermissions.Release))
+            return new(r.ResultsCloseUtc!.Value, r.ResultsPublishedUtc, r.AutoPublishResults, false, false, []);
+
         var appeals = await (from a in data.Read<ExamDesignAttempt>()
                              join u in data.Read<ApplicationUser>() on a.StudentId equals u.Id
                              where a.ExamId == exam && a.AppealedUtc != null
@@ -70,8 +74,28 @@ internal sealed partial class LmsExamDesign
                              select new ExamDesignAppealRow(a.StudentId, u.DisplayName, a.AppealText!, a.AppealedUtc!.Value,
                                  a.AppealReply, a.AppealAnsweredUtc)).Take(200).ToArrayAsync(ct);
         return new(r.ResultsCloseUtc!.Value, r.ResultsPublishedUtc, r.AutoPublishResults,
-            !r.ResultsPublishedUtc.HasValue && r.ResultsCloseUtc <= data.Now && access.HasTeacher(LmsPermissions.Release), access.HasTeacher(LmsPermissions.Release), appeals);
+            !r.ResultsPublishedUtc.HasValue && r.ResultsCloseUtc <= data.Now, true, appeals)
+        {
+            CanSetAutomatic = !r.ResultsPublishedUtc.HasValue
+        };
     }
+
+    public Task<bool> SetResultMode(Guid offering, Guid exam, ExamDesignResultModeInput input, CancellationToken ct) => Write(async () =>
+    {
+        await Teacher(offering, false, ct);
+        await access.AsTeacher(LmsPermissions.Release, ct);
+        await using var tx = await data.Transaction(ct);
+        var r = await OwnExam(offering, exam, true, ct);
+        DemandResultCycle(r);
+        if (r.ResultsPublishedUtc.HasValue) throw LmsError.Conflict("نتیجه منتشر شده و شیوهٔ انتشار دیگر قابل تغییر نیست.");
+        if (input.Automatic is not bool automatic) throw LmsError.Invalid("شیوهٔ انتشار نتیجه را مشخص کنید.");
+        if (r.AutoPublishResults != automatic)
+        {
+            r.AutoPublishResults = automatic;
+            r.Revision = Guid.NewGuid();
+        }
+        return await data.Finish(tx, true, exam, ct);
+    });
 
     public Task<bool> PublishResults(Guid offering, Guid exam, CancellationToken ct) => Write(async () =>
     {

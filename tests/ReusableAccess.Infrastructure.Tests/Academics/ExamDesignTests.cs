@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using ReusableAccess.Application.Errors;
 using ReusableAccess.Contracts;
 using ReusableAccess.Domain.Academics;
+using ReusableAccess.Domain.Entities;
 using ReusableAccess.Infrastructure.Academics;
 using ReusableAccess.Infrastructure.Persistence;
 
@@ -235,7 +236,8 @@ public sealed partial class LmsPersistenceTests
                 EnrollOpensUtc=clock.Now.AddDays(-7),EnrollClosesUtc=clock.Now.AddDays(-1),DropOpensUtc=clock.Now.AddDays(-1),DropClosesUtc=clock.Now.AddDays(1),Active=true};
             Offering Group(Guid lead,string code)=>new(){CourseId=course.Id,TermId=term.Id,OwnerMajorId=major.Id,LeadId=lead,GroupCode=code,Audience=OfferingAudience.Specialized,Active=true,PublishedUtc=clock.Now.AddDays(-1)};
             var offer=Group(teacher.Id,"1");var otherOffer=Group(other.Id,"2");
-            db.AddRange(teacher,other,admin,office,center,outsider,faculty,outside,major,course,term,offer,otherOffer,
+            var secondOffer=Group(teacher.Id,"3");
+            db.AddRange(teacher,other,admin,office,center,outsider,faculty,outside,major,course,term,offer,otherOffer,secondOffer,
                 new InstructorProfile{Id=teacher.Id,MajorId=major.Id,Active=true},new InstructorProfile{Id=other.Id,MajorId=major.Id,Active=true});
             await db.SaveChangesAsync();db.ChangeTracker.Clear();
             await As(admin.Id,s=>s.Grant(new(office.Id,faculty.Id,ExamDesignRole.Office,true),default));
@@ -318,8 +320,35 @@ public sealed partial class LmsPersistenceTests
                 return f;
             }
             var online = await Online(false);
+            var manualMode = await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,online.Id,default));
+            Assert.False(manualMode.Automatic);
+            Assert.False(manualMode.CanPublish);
+            Assert.True(manualMode.CanSetAutomatic);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.SetResultMode(secondOffer.Id,online.Id,new(true),default)))).StatusCode);
+            Assert.Equal(400,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.SetResultMode(offer.Id,online.Id,new(null),default)))).StatusCode);
+            var secondExam = new ExamDesignForm { Id = Guid.NewGuid(), Mode = ExamDesignMode.Written, Title = "آزمون ارائهٔ دوم",
+                Items = [new() { Id = Guid.NewGuid(), Stem = "متن سؤال تشریحی", Options = [] }] };
+            await As(teacher.Id,s=>s.Save(secondOffer.Id,secondExam,default));
+
+            var offerExams = await As(teacher.Id,s=>s.OfferingExams(offer.Id,1,default));
+            Assert.True(offerExams.Enabled);
+            Assert.All(offerExams.Rows,row=>Assert.Equal(offer.Id,row.OfferingId));
+            var listedOnline = Assert.Single(offerExams.Rows.Where(row=>row.Id==online.Id));
+            Assert.True(listedOnline.HasResultCycle);
+            Assert.Equal(online.StartsUtc, listedOnline.StartsUtc);
+            Assert.Equal(0, listedOnline.ParticipantCount!.Value);
+            Assert.Equal(listedOnline.Id,(await As(teacher.Id,s=>s.Get(listedOnline.OfferingId,listedOnline.Id,default))).Row.Id);
+            Assert.Contains((await As(teacher.Id,s=>s.Archive(1,null,default))).Rows,row=>row.Exam.Id==online.Id && row.Exam.OfferingId==offer.Id);
+            var listedSecond = Assert.Single((await As(teacher.Id,s=>s.OfferingExams(secondOffer.Id,1,default))).Rows);
+            Assert.Equal(secondExam.Id,listedSecond.Id);
+            Assert.Equal(secondOffer.Id,listedSecond.OfferingId);
+            Assert.False(listedSecond.HasResultCycle);
+            Assert.Null(listedSecond.ParticipantCount);
+            Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(other.Id,s=>s.OfferingExams(offer.Id,1,default)))).StatusCode);
             clock.Now = online.StartsUtc!.Value;
             var attempt = await As(student.Id,s=>s.Attempt(offer.Id,online.Id,true,null,default));
+            var afterStart = await As(teacher.Id,s=>s.OfferingExams(offer.Id,1,default));
+            Assert.Equal(1, afterStart.Rows.Single(row=>row.Id==online.Id).ParticipantCount!.Value);
             var finished = await As(student.Id,s=>s.Attempt(offer.Id,online.Id,false,new(attempt.Revision,1,"finish"),default));
             Assert.True(finished.Done); Assert.False(finished.HasPublishedResult);
             Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(student.Id,s=>s.Result(offer.Id,online.Id,default)))).StatusCode);
@@ -330,10 +359,40 @@ public sealed partial class LmsPersistenceTests
             Assert.Equal(20m,result.Score); Assert.Equal(1,Assert.Single(result.Answers).Selected!.Value);
             Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(classmate.Id,s=>s.Result(offer.Id,online.Id,default)))).StatusCode);
             Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(other.Id,s=>s.ReleaseStatus(offer.Id,online.Id,default)))).StatusCode);
-            Assert.NotNull((await As(student.Id,s=>s.Appeal(offer.Id,online.Id,new("درخواست بررسی"),default))).AppealedUtc);
-            Assert.True(await As(teacher.Id,s=>s.ReplyToAppeal(offer.Id,online.Id,student.Id,new("بررسی شد"),default)));
-            Assert.Equal("بررسی شد",(await As(student.Id,s=>s.Result(offer.Id,online.Id,default))).AppealReply);
+            const string appealText = "درخواست بررسی";
+            const string replyText = "بررسی شد";
+            Assert.NotNull((await As(student.Id,s=>s.Appeal(offer.Id,online.Id,new(appealText),default))).AppealedUtc);
+            Assert.True(await As(teacher.Id,s=>s.ReplyToAppeal(offer.Id,online.Id,student.Id,new(replyText),default)));
+
             var automatic = await Online(true);
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.SetResultMode(offer.Id,online.Id,new(true),default)))).StatusCode);
+
+            // Reuse the same owning lead and leave Teach in place on the fixture's teacher role.
+            var teacherRole = await db.Set<Role>().Include(x => x.Permissions).SingleAsync(x => x.Code == LmsPermissions.TeacherRole);
+            var release = await db.Set<Permission>().SingleAsync(p => p.Key == LmsPermissions.Release);
+            Assert.True(teacherRole.RemovePermission(release.Id));
+            await db.SaveChangesAsync();
+            var restricted = await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,online.Id,default));
+            Assert.Equal(result.PublishedUtc, restricted.PublishedUtc!.Value);
+            Assert.False(restricted.CanPublish);
+            Assert.False(restricted.CanReply);
+            Assert.False(restricted.CanSetAutomatic);
+            Assert.False((await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,automatic.Id,default))).CanSetAutomatic);
+            Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.SetResultMode(offer.Id,automatic.Id,new(false),default)))).StatusCode);
+            Assert.Equal(403,(await Assert.ThrowsAsync<UseCaseException>(()=>Online(true))).StatusCode);
+            Assert.Empty(restricted.Appeals);
+            var ownResult = await As(student.Id,s=>s.Result(offer.Id,online.Id,default));
+            Assert.Equal(appealText, ownResult.AppealText);
+            Assert.Equal(replyText, ownResult.AppealReply);
+
+            Assert.True(teacherRole.AddPermission(release));
+            await db.SaveChangesAsync();
+            var allowed = await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,online.Id,default));
+            Assert.True(allowed.CanReply);
+            Assert.Equal(new ExamDesignAppealRow(student.Id, student.DisplayName, appealText, ownResult.AppealedUtc!.Value,
+                replyText, ownResult.AppealAnsweredUtc), Assert.Single(allowed.Appeals));
+            Assert.False(allowed.CanSetAutomatic);
+            Assert.True((await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,automatic.Id,default))).Automatic);
             clock.Now = automatic.StartsUtc!.Value;
             await As(student.Id,s=>s.Attempt(offer.Id,automatic.Id,true,null,default));
             async Task<bool> RunAuto()
@@ -343,7 +402,16 @@ public sealed partial class LmsPersistenceTests
             }
             Assert.False(await RunAuto());
             clock.Now = automatic.EndsUtc!.Value;
+            Assert.True(await As(teacher.Id,s=>s.SetResultMode(offer.Id,automatic.Id,new(false),default)));
+            Assert.False(await RunAuto());
+            var due = await As(teacher.Id,s=>s.ReleaseStatus(offer.Id,automatic.Id,default));
+            Assert.False(due.Automatic);
+            Assert.True(due.CanPublish);
+            Assert.Null(due.PublishedUtc);
+            Assert.Equal(404,(await Assert.ThrowsAsync<UseCaseException>(()=>As(student.Id,s=>s.Result(offer.Id,automatic.Id,default)))).StatusCode);
+            Assert.True(await As(teacher.Id,s=>s.SetResultMode(offer.Id,automatic.Id,new(true),default)));
             Assert.True(await RunAuto()); Assert.False(await RunAuto());
+            Assert.Equal(409,(await Assert.ThrowsAsync<UseCaseException>(()=>As(teacher.Id,s=>s.SetResultMode(offer.Id,automatic.Id,new(false),default)))).StatusCode);
             var autoResult = await As(student.Id,s=>s.Result(offer.Id,automatic.Id,default));
             Assert.Equal(0m,autoResult.Score);
             clock.Now = autoResult.AppealDeadlineUtc;

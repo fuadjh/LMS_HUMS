@@ -1,0 +1,148 @@
+@inherits LmsPage
+@implements IDisposable
+
+@if (Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true">@Error</MudAlert>
+    <MudButton Disabled="@Busy" OnClick="() => Load(_requestedPage)">تلاش دوباره برای دریافت آزمون‌های طراح</MudButton>
+}
+<MudTable T="ExamRow" Items="@Rows" RowsPerPage="10" Loading="@(Busy || QuizBusy)"
+          Dense="true" Hover="true" Striped="true" Elevation="0" Breakpoint="Breakpoint.Sm" aria-label="آزمون‌های ارائه">
+    <HeaderContent>
+        <MudTh>عنوان و نوع</MudTh>
+        <MudTh>وضعیت</MudTh>
+        <MudTh>تاریخ برگزاری</MudTh>
+        <MudTh>شرکت‌کنندگان</MudTh>
+        <MudTh>اقدام‌ها</MudTh>
+    </HeaderContent>
+    <RowTemplate Context="row">
+        <MudTd DataLabel="عنوان و نوع">
+            <strong>@row.Title</strong><br />
+            <small class="lms-muted">@row.Kind</small>
+        </MudTd>
+        <MudTd DataLabel="وضعیت">
+            @if (row.Designed is { } designed)
+            { <span class="lms-pill">@ExamDesignLabels.State(designed.State)</span> }
+            else if (row.Quiz is { } quiz)
+            { <AssignmentStatusBadge Status="@quiz.Status" /> }
+        </MudTd>
+        <MudTd DataLabel="تاریخ برگزاری">
+            @if (row.StartsUtc is { } starts) { <bdi>@DateText(starts)</bdi> }
+            else { <span class="lms-muted">تعیین نشده</span> }
+            @if (row.Quiz?.DeadlineUtc is { } deadline)
+            { <br /><small class="lms-muted">پایان پذیرش: <bdi>@DateText(deadline)</bdi></small> }
+        </MudTd>
+        <MudTd DataLabel="شرکت‌کنندگان">
+            @if (row.ParticipantCount is int count)
+            { <bdi title="@(row.Designed is null ? "تعداد دانشجویان دارای ارسال؛ ارسال تکراری یک نفر جدا شمرده نمی‌شود." : "تعداد داوطلبانی که آزمون آنلاین را آغاز کرده‌اند.")">@Fa(count)</bdi> }
+            else { <span class="lms-muted" title="شمار حضور در سامانه ثبت نشده یا برای این نقش قابل مشاهده نیست.">—</span> }
+        </MudTd>
+        <MudTd DataLabel="اقدام‌ها">
+            <div class="lms-row">
+                @if (row.Designed is { } exam)
+                {
+                    <MudButton Size="MudBlazor.Size.Small" Href="@DesignerLink(exam)">طراح</MudButton>
+                    @if (exam.HasResultCycle)
+                    {
+                        <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   OnClick="() => OpenResults(exam)">مدیریت نتیجه و اعتراض</MudButton>
+                    }
+                }
+                else if (row.Quiz is { } direct)
+                {
+                    <MudButton Size="MudBlazor.Size.Small" Disabled="@QuizBusy" OnClick="() => OpenQuiz.InvokeAsync(direct.Id)">جزئیات</MudButton>
+                }
+                <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Text" OnClick="() => OpenAnalysis(row)">تحلیل سختی و کیفیت</MudButton>
+            </div>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>@(Busy || QuizBusy ? "در حال دریافت آزمون‌ها…" : "آزمونی برای نمایش وجود ندارد.")</NoRecordsContent>
+    <PagerContent><MudTablePager RowsPerPageString="ردیف در هر صفحه" /></PagerContent>
+</MudTable>
+@if (_page is { More: true } page)
+{
+    <MudButton Disabled="@Busy" OnClick="() => Load(page.Page + 1)">دریافت آزمون‌های بیشتر</MudButton>
+}
+
+<AppModal Visible="@(_resultExam is not null)" VisibleChanged="CloseResults" Width="MaxWidth.Large"
+          Title="مدیریت نتیجه و اعتراض" Lead="@(_resultExam?.Title)" AllowEscape="true">
+    <ChildContent>
+        @if (_resultExam is { } exam)
+        {
+            <LmsExamResultsDesk @key="(exam.OfferingId, exam.Id)" Offering="@exam.OfferingId" Exam="@exam.Id" AllowResultModeChange="true" InDialog="true" />
+        }
+    </ChildContent>
+    <Actions><MudButton OnClick="CloseResultsButton">بستن</MudButton></Actions>
+</AppModal>
+<AppModal Visible="@(_analysisExam is not null)" VisibleChanged="CloseAnalysis" Width="MaxWidth.Medium"
+          Title="تحلیل سختی و کیفیت آزمون" Lead="@(_analysisExam?.Title)" AllowEscape="true">
+    <ChildContent>
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">محاسبهٔ شاخص‌های تحلیل هنوز پیاده‌سازی نشده است.</MudAlert>
+    </ChildContent>
+    <Actions><MudButton OnClick="CloseAnalysisButton">بستن</MudButton></Actions>
+</AppModal>
+
+@code {
+    [Parameter] public Guid OfferingId { get; set; }
+    [Parameter] public bool ShowDesigned { get; set; }
+    [Parameter] public AssignmentSummary[] Quizzes { get; set; } = [];
+    [Parameter] public bool QuizBusy { get; set; }
+    [Parameter] public EventCallback<Guid> OpenQuiz { get; set; }
+
+    private readonly CancellationTokenSource _life = new();
+    private readonly Dictionary<Guid, ExamDesignOfferingRow> _designed = new();
+    private ExamDesignOfferingPage? _page;
+    private ExamDesignOfferingRow? _resultExam;
+    private ExamRow? _analysisExam;
+    private int _requestedPage = 1;
+
+    private sealed record ExamRow(AssignmentSummary? Quiz, ExamDesignOfferingRow? Designed)
+    {
+        public Guid Id => Designed?.Id ?? Quiz!.Id;
+        public string Title => Designed?.Title ?? Quiz!.Title;
+        public string Kind => Designed is { } exam ? ModeLabel(exam.Mode) : "چهارگزینه‌ای ارائه";
+        public DateTimeOffset? StartsUtc => Designed is { } exam ? exam.StartsUtc : Quiz?.OpensUtc;
+        public int? ParticipantCount => Designed is { } exam ? exam.ParticipantCount : Quiz?.ParticipantCount;
+    }
+
+    private IEnumerable<ExamRow> Rows => Quizzes.Select(q => new ExamRow(q, null))
+        .Concat(_designed.Values.Select(e => new ExamRow(null, e)))
+        .OrderBy(row => !row.StartsUtc.HasValue).ThenByDescending(row => row.StartsUtc)
+        .ThenBy(row => row.Title).ThenBy(row => row.Id);
+
+    protected override Task OnInitializedAsync() => ShowDesigned ? Load(1) : Task.CompletedTask;
+
+    private Task Load(int page) => Run(async () =>
+    {
+        _requestedPage = page;
+        var ct = _life.Token;
+        try
+        {
+            var result = await Get<ExamDesignOfferingPage>($"exam-design/offering/{OfferingId:D}/exams?page={page}", ct);
+            if (ct.IsCancellationRequested) return;
+            if (!result.Enabled) { _designed.Clear(); _page = null; return; }
+            foreach (var exam in result.Rows)
+                if (exam.OfferingId == OfferingId) _designed[exam.Id] = exam;
+            _page = result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }, inlineErrors: true);
+
+    private void OpenResults(ExamDesignOfferingRow exam) => _resultExam = exam;
+    private void OpenAnalysis(ExamRow exam) => _analysisExam = exam;
+    private void CloseResults(bool visible) { if (!visible) CloseResultsButton(); }
+    private void CloseAnalysis(bool visible) { if (!visible) CloseAnalysisButton(); }
+    private void CloseResultsButton() => _resultExam = null;
+    private void CloseAnalysisButton() => _analysisExam = null;
+    private static string DesignerLink(ExamDesignOfferingRow row) => $"/lms/exam-design?offering={row.OfferingId:D}&exam={row.Id:D}";
+    private static string ModeLabel(ExamDesignMode mode) => mode switch
+    {
+        ExamDesignMode.Electronic => "الکترونیکی",
+        ExamDesignMode.Center => "مرکزی",
+        ExamDesignMode.Written => "تشریحی",
+        ExamDesignMode.Bank => "بانک سؤال",
+        _ => "نامشخص"
+    };
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

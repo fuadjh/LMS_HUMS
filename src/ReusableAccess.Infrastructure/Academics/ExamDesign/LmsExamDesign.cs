@@ -109,6 +109,28 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         r.Trail=crypto.Pack("review",r.Id,r.OfferingId,r.OwnerId,b);
     }
 
+    public async Task<ExamDesignOfferingPage> OfferingExams(Guid offering, int page, CancellationToken ct)
+    {
+        if (!Enabled) return new(false, [], 1, false);
+        await Teacher(offering, false, ct);
+        page = Math.Clamp(page, 1, int.MaxValue / PageSize);
+        var electronic = N(ExamDesignMode.Electronic);
+        var published = N(ExamDesignState.Published);
+        var attempts = data.Read<ExamDesignAttempt>();
+        var rows = await Own(data.Read<ExamDesignDraft>(), offering)
+            .OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id)
+            .Skip((page - 1) * PageSize).Take(PageSize + 1)
+            .Select(r => new ExamDesignOfferingRow(r.Id, r.OfferingId, r.Title, (ExamDesignMode)r.Mode,
+                (ExamDesignState)r.State, r.Mode == electronic && r.State == published && r.ResultsCloseUtc.HasValue)
+            {
+                StartsUtc = r.StartsUtc,
+                ParticipantCount = r.Mode == electronic && r.State == published
+                    ? (int?)attempts.Count(a => a.ExamId == r.Id) : null
+            })
+            .ToArrayAsync(ct);
+        return new(true, rows.Take(PageSize).ToArray(), page, rows.Length > PageSize);
+    }
+
     public async Task<ExamDesignHome> Home(Guid offering,CancellationToken ct)
     {
         if(!Enabled)return new(false,false,false,"","","",[],[]);
@@ -323,7 +345,9 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         }
         else if(input.Action=="publish" && r.Mode==N(ExamDesignMode.Electronic) && r.State==N(ExamDesignState.Draft))
         {
-            await access.AsTeacher(LmsPermissions.Publish,ct);ExamDesignRules.ReadyOnlinePublication(form);
+            await access.AsTeacher(LmsPermissions.Publish,ct);
+            if(form.AutoPublishResults)await access.AsTeacher(LmsPermissions.Release,ct);
+            ExamDesignRules.ReadyOnlinePublication(form);
             r.ResultsCloseUtc=ExamDesignRules.ResultsClose(form);
             r.AutoPublishResults=form.AutoPublishResults;
             if(form.LastStartUtc<=data.Now)throw LmsError.Invalid("مهلت شروع باید پس از زمان جاری باشد.");

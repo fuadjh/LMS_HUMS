@@ -1,0 +1,10 @@
+.item-report { --strong:#dcfce7; --good:#e0f2fe; --review:#fef3c7; --weak:#ffedd5; --negative:#fee2e2; --unavailable:#f1f5f9; }
+.report-legend { display:flex; flex-wrap:wrap; gap:.4rem; margin:.75rem 0; }
+.report-legend span { padding:.25rem .55rem; border-radius:.45rem; }
+.item-report ::deep .band-strong, .report-legend .band-strong { background:var(--strong); color:#172431; }
+.item-report ::deep .band-good, .report-legend .band-good { background:var(--good); color:#172431; }
+.item-report ::deep .band-review, .report-legend .band-review { background:var(--review); color:#172431; }
+.item-report ::deep .band-weak, .report-legend .band-weak { background:var(--weak); color:#172431; }
+.item-report ::deep .band-negative, .report-legend .band-negative { background:var(--negative); color:#172431; }
+.item-report ::deep .band-unavailable, .report-legend .band-unavailable { background:var(--unavailable); color:#172431; }
+.item-report ::deep td { color:inherit; }

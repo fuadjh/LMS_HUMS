@@ -76,6 +76,12 @@ public sealed class ExamDesignForm
 }
 public sealed record ExamDesignRow(Guid Id, Guid OfferingId, string Course, string Group, string Term, string Title,
     DateTimeOffset CreatedUtc, DateTimeOffset? StartsUtc, ExamDesignMode Mode, ExamDesignState State, ExamDesignHeld Held, int Count);
+public sealed record ExamDesignOfferingRow(Guid Id, Guid OfferingId, string Title, ExamDesignMode Mode, ExamDesignState State, bool HasResultCycle)
+{
+    public DateTimeOffset? StartsUtc { get; init; }
+    public int? ParticipantCount { get; init; }
+}
+public sealed record ExamDesignOfferingPage(bool Enabled, ExamDesignOfferingRow[] Rows, int Page, bool More);
 public sealed record ExamDesignHome(bool Enabled, bool Ai, bool PdfText, string Course, string Group, string Term, ExamDesignRow[] Drafts, ExamDesignRow[] Library);
 public sealed record ExamDesignTrail(DateTimeOffset AtUtc, string Action);
 public sealed record ExamDesignDetail(ExamDesignRow Row, ExamDesignForm Form, bool QuestionApproved, bool RosterApproved,
@@ -147,6 +153,10 @@ public sealed record ExamDesignResultChoice(int Number, string Stem, string?[] O
 public sealed record ExamDesignResult(decimal Score, decimal Scale, DateTimeOffset PublishedUtc, DateTimeOffset AppealDeadlineUtc,
     ExamDesignResultChoice[] Answers, string? AppealText, DateTimeOffset? AppealedUtc, string? AppealReply, DateTimeOffset? AppealAnsweredUtc);
 public sealed record ExamDesignAppealInput(string Text);
+public sealed record ExamDesignResultModeInput(bool? Automatic);
 public sealed record ExamDesignAppealRow(Guid StudentId, string StudentName, string Text, DateTimeOffset AtUtc, string? Reply, DateTimeOffset? AnsweredUtc);
 public sealed record ExamDesignReleaseStatus(DateTimeOffset ClosesUtc, DateTimeOffset? PublishedUtc, bool Automatic, bool CanPublish, bool CanReply,
-    ExamDesignAppealRow[] Appeals);
+    ExamDesignAppealRow[] Appeals)
+{
+    public bool CanSetAutomatic { get; init; }
+}

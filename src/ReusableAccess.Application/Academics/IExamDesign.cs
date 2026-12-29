@@ -6,6 +6,7 @@ public interface IExamDesign
 {
     Task<ExamDesignArchivePage> Archive(int page, string? search, CancellationToken ct);
     Task<ExamDesignDetail> ReviseQuestion(Guid offering, Guid exam, Guid question, ExamDesignReviseQuestion input, CancellationToken ct);
+    Task<ExamDesignOfferingPage> OfferingExams(Guid offering, int page, CancellationToken ct);
     Task<ExamDesignHome> Home(Guid offering, CancellationToken ct);
     Task<ExamDesignBankPage> Bank(Guid offering, string? term, int? difficulty, bool? scenario, string? topic, Guid? origin, int page, CancellationToken ct);
     Task<ExamDesignQuestion> BankItem(Guid offering, Guid item, CancellationToken ct);
@@ -33,6 +34,7 @@ public interface IExamDesign
     Task<ExamDesignResult> Result(Guid offering, Guid exam, CancellationToken ct);
     Task<ExamDesignResult> Appeal(Guid offering, Guid exam, ExamDesignAppealInput input, CancellationToken ct);
     Task<ExamDesignReleaseStatus> ReleaseStatus(Guid offering, Guid exam, CancellationToken ct);
+    Task<bool> SetResultMode(Guid offering, Guid exam, ExamDesignResultModeInput input, CancellationToken ct);
     Task<bool> PublishResults(Guid offering, Guid exam, CancellationToken ct);
     Task<bool> ReplyToAppeal(Guid offering, Guid exam, Guid student, ExamDesignAppealInput input, CancellationToken ct);
     Task<ExamDesignAttemptView> Attempt(Guid offering, Guid exam, bool start, ExamDesignAttemptChange? change, CancellationToken ct);

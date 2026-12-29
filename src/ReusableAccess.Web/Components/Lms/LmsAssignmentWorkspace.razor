@@ -21,6 +21,11 @@
         <LmsExamCandidate @key="OfferingId" Offering="@OfferingId" Quizzes="@Assignments(true)"
                           QuizzesLoading="@(_panel is null && Busy)" ParentBusy="@Busy" OpenQuiz="Open" />
     }
+    else if (Quizzes && View == "teacher")
+    {
+        <LmsOfferingExams @key="(OfferingId, ShowDesignedExams)" OfferingId="@OfferingId" ShowDesigned="@ShowDesignedExams"
+                         Quizzes="@Assignments(true)" QuizBusy="@Busy" OpenQuiz="Open" />
+    }
     else { @AssignmentTable(Quizzes) }
 </section>
 
@@ -275,6 +280,7 @@
     [Parameter] public Guid? InitialAssignmentId { get; set; }
     [Parameter] public bool Quizzes { get; set; }
     [Parameter] public bool ShowElectronicExams { get; set; }
+    [Parameter] public bool ShowDesignedExams { get; set; }
     [Parameter] public bool InitiallyReadOnly { get; set; }
     [Parameter] public bool CanGrade { get; set; }
     [Parameter] public bool CanRelease { get; set; }

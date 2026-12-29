@@ -59,7 +59,28 @@ internal sealed class AssignmentQueries(LmsData data, LmsAccess access, LmsUploa
         var now = data.Now;
         var w = await Authorize(offeringId, view, now, ct);
         var assessments = await Rows(w).OrderBy(a => a.DueUtc == null).ThenBy(a => a.DueUtc).ThenBy(a => a.Id).Take(500).ToArrayAsync(ct);
-        return new(assessments.Select(a => Summary(AssignmentPolicies.Status(now, a, w.Info.Term), a)).ToArray(), CanAuthor(w));
+        var counts = new Dictionary<Guid, int>();
+        if (w.Teacher && (w.Lead || w.Co?.CanGrade == true) &&
+            (access.HasTeacher(LmsPermissions.Grade) || access.HasTeacher(LmsPermissions.Release)))
+        {
+            var quizIds = assessments.Where(a => a.QuizSpec is not null).Select(a => a.Id).ToArray();
+            if (quizIds.Length > 0)
+            {
+                var participants = (from submission in data.Read<Submission>()
+                                    join enrollment in data.Read<Enrollment>() on submission.EnrollmentId equals enrollment.Id
+                                    join study in data.Read<StudyRecord>() on enrollment.StudyRecordId equals study.Id
+                                    where enrollment.OfferingId == offeringId && quizIds.Contains(submission.AssessmentId)
+                                    select new { submission.AssessmentId, study.StudentId }).Distinct();
+                counts = await participants.GroupBy(x => x.AssessmentId)
+                    .Select(g => new { AssessmentId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.AssessmentId, x => x.Count, ct);
+                foreach (var id in quizIds) counts.TryAdd(id, 0);
+            }
+        }
+        return new(assessments.Select(a => Summary(AssignmentPolicies.Status(now, a, w.Info.Term), a) with
+        {
+            ParticipantCount = counts.TryGetValue(a.Id, out var count) ? count : null
+        }).ToArray(), CanAuthor(w));
     }
 
     public async Task<AssessmentRow> DetailAsync(Guid offeringId, Guid assessmentId, string view, CancellationToken ct)
