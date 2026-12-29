@@ -377,7 +377,7 @@ else if (_home is { Enabled:true })
                                 </div>
                             }
                             <div class="exam-row">
-                                @if(!CenterFour && edit.Options.Length<12){<button type="button" class="exam-link" @onclick="AddOption">افزودن گزینه</button>}
+                                @if(!CenterFour && edit.Options.Length<OptionLimit){<button type="button" class="exam-link" @onclick="AddOption">افزودن گزینه</button>}
                                 @if(edit.Options.Length>4){<button type="button" class="exam-link" @onclick="RemoveOption">حذف آخرین گزینه</button>}
                             </div>
                         </fieldset>

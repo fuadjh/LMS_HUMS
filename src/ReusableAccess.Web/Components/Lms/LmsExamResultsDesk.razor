@@ -8,6 +8,27 @@
     @if(_status is {} state)
     {
         <p>پایان مهلت همه: <bdi>@DateText(state.ClosesUtc)</bdi> · شیوهٔ انتشار: @(state.Automatic ? "خودکار" : "دستی")</p>
+        @if (state.AnswerSheet is { } sheet)
+        {
+            <fieldset class="exam-fields" disabled="@Busy">
+                <legend>دسترسی دانشجو به پاسخ‌برگ</legend>
+                @if (state.PublishedUtc is null)
+                {
+                    <label>ساعت نمایش از لحظهٔ انتشار <input type="number" min="1" max="720" @bind="_sheetHours" /></label>
+                    <label><input type="checkbox" @bind="_fullStem" /> نمایش متن کامل سؤال (در غیر این صورت چهار واژهٔ اول)</label>
+                    <label><input type="checkbox" @bind="_showKey" /> نمایش کلید و درستی پاسخ</label>
+                    <MudButton OnClick="SaveSheet" Disabled="@(Busy || !SheetDirty || _sheetHours is < 1 or > 720)" Variant="Variant.Outlined">ذخیرهٔ تنظیمات پاسخ‌برگ</MudButton>
+                    @if (SheetDirty) { <p>تنظیمات ذخیره نشده‌اند؛ انتشار خودکار از تنظیمات ذخیره‌شده استفاده می‌کند.</p> }
+                }
+                else
+                {
+                    <p>مهلت نمایش: <bdi>@DateText(sheet.VisibleUntilUtc)</bdi> · @(sheet.ShowFullStem ? "متن کامل" : "متن کوتاه") · @(sheet.ShowKey ? "کلید نمایان" : "کلید پنهان")</p>
+                    <label>ساعت تمدید <input type="number" min="1" max="720" @bind="_extensionHours" /></label>
+                    <MudButton OnClick="ExtendSheet" Disabled="@(Busy || _extensionHours is < 1 or > 720)" Variant="Variant.Outlined">تمدید مهلت پاسخ‌برگ</MudButton>
+                    <small>تمدید از پایان مهلت فعلی یا، اگر گذشته باشد، از همین لحظه است؛ مهلت اعتراض عوض نمی‌شود.</small>
+                }
+            </fieldset>
+        }
         @if (state.PublishedUtc is null)
         {
             <p>@(state.Automatic ? "انتشار خودکار پس از پایان مهلت، در نوبت بعدی پردازش انجام می‌شود." : "انتشار دستی فقط پس از پایان مهلت امکان‌پذیر است.")</p>
@@ -60,10 +81,10 @@
             @if(_confirm)
             {
                 <p>با انتشار، دانشجو نمره و پاسخ‌برگ خودش را می‌بیند و مهلت ۷۲ساعتهٔ اعتراض آغاز می‌شود.</p>
-                <MudButton OnClick="Publish" Disabled="@Busy" Color="Color.Warning">تأیید انتشار نتیجه</MudButton>
+                <MudButton OnClick="Publish" Disabled="@(Busy || SheetDirty)" Color="Color.Warning">تأیید انتشار نتیجه</MudButton>
                 <MudButton OnClick="()=>_confirm=false" Disabled="@Busy">انصراف</MudButton>
             }
-            else{<MudButton OnClick="AskPublish" Disabled="@Busy">انتشار دستی نتیجه</MudButton>}
+            else{<MudButton OnClick="AskPublish" Disabled="@(Busy || SheetDirty)">انتشار دستی نتیجه</MudButton>}
         }
         else{<p>نتیجه هنوز منتشر نشده است.</p>}
     }
@@ -81,12 +102,35 @@
     private string _reply="";
     private Guid? _replyTo;
     private string Root=>$"exam-design/offering/{Offering:D}/exam/{Exam:D}/results";
-    private async Task Load()=>_status=await Get<ExamDesignReleaseStatus>(Root);
+    private int _sheetHours = 72, _extensionHours = 24;
+    private bool _fullStem, _showKey;
+    private bool SheetDirty => _status?.AnswerSheet is { } sheet &&
+        (sheet.Hours != _sheetHours || sheet.ShowFullStem != _fullStem || sheet.ShowKey != _showKey);
+    private async Task Load()
+    {
+        _status=await Get<ExamDesignReleaseStatus>(Root);
+        if (_status.AnswerSheet is { } sheet)
+        { _sheetHours=sheet.Hours; _fullStem=sheet.ShowFullStem; _showKey=sheet.ShowKey; }
+    }
+    private Task SaveSheet()=>Run(async()=>
+    {
+        if (_status?.AnswerSheet is not { } sheet) return;
+        _confirm=false;
+        await Post<bool>(Root+"/answer-sheet",new ExamAnswerSheetPolicyInput(sheet.Revision,_sheetHours,_fullStem,_showKey));
+        await Load();
+    },inlineErrors:true);
+    private Task ExtendSheet()=>Run(async()=>
+    {
+        if (_status?.AnswerSheet is not { } sheet) return;
+        await Post<bool>(Root+"/answer-sheet/extend",new ExamAnswerSheetExtensionInput(sheet.Revision,_extensionHours));
+        await Load();
+    },inlineErrors:true);
     private Task Reload()=>Run(async()=>{_confirm=false;_pendingAutomatic=null;await Load();},inlineErrors:true);
     private void AskPublish(){_pendingAutomatic=null;_confirm=true;}
     private void AskResultMode(bool automatic){_confirm=false;_pendingAutomatic=automatic;}
     private Task SetResultMode(bool automatic)=>Run(async()=>
     {
+        if (SheetDirty) { ShowInlineError("ابتدا تنظیمات پاسخ‌برگ را ذخیره کنید."); return; }
         _pendingAutomatic=null;
         await Post<bool>(Root+"/mode",new ExamDesignResultModeInput(automatic));
         await Load();

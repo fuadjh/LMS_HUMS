@@ -7,6 +7,7 @@ public sealed record ExamItemDefinition(int ChoiceCount, int Key, decimal Weight
 
 public static class ExamItemAnalyzer
 {
+    public const int MaxParticipants = 5_000;
     private const int MinParticipants = 10, MinDiscriminationParticipants = 30, MinCell = 5;
 
     // Each input row is one eligible candidate; choices and keys are one-based. Null is genuinely blank.
@@ -17,6 +18,7 @@ public static class ExamItemAnalyzer
                 i.Weight <= 0m || i.Penalty < 0m || i.Penalty > i.Weight))
             throw new ArgumentException("Invalid multiple-choice exam definition.", nameof(items));
         int n = answers.Count;
+        if (n > MaxParticipants) throw new ArgumentException("Analysis capacity exceeded.", nameof(answers));
         if (n < MinParticipants) return new(null, []);
         var totals = new decimal[n];
         var counts = items.Select(i => new int[i.ChoiceCount + 1]).ToArray();

@@ -7,6 +7,7 @@ namespace ReusableAccess.Application.Academics;
 public interface IAssignmentQueries
 {
     Task<AssignmentPanel> ListAsync(Guid offeringId, string view, CancellationToken ct);
+    Task<ExamItemAnalysisReport> AnalyzeQuizAsync(Guid offeringId, Guid assessmentId, CancellationToken ct);
     Task<AssessmentRow> DetailAsync(Guid offeringId, Guid assessmentId, string view, CancellationToken ct);
     Task<AssignmentQueueRow[]> QueueAsync(CancellationToken ct);
     Task<AssignmentTemplateRow[]> TemplatesAsync(string? search, int page, CancellationToken ct);
@@ -32,6 +33,13 @@ public interface ICourseDiscussionCommands
 }
 
 public sealed record GetOfferingAssignmentsQuery(Guid OfferingId, string View) : IRequest<AssignmentPanel>;
+public sealed record GetOfferingQuizAnalysisQuery(Guid OfferingId, Guid AssessmentId) : IRequest<ExamItemAnalysisReport>;
+public sealed class GetOfferingQuizAnalysisHandler(IAssignmentQueries feature) : IRequestHandler<GetOfferingQuizAnalysisQuery, ExamItemAnalysisReport>
+{
+    public Task<ExamItemAnalysisReport> Handle(GetOfferingQuizAnalysisQuery request, CancellationToken ct)
+        => feature.AnalyzeQuizAsync(request.OfferingId, request.AssessmentId, ct);
+}
+
 public sealed record GetOfferingAssignmentQuery(Guid OfferingId, Guid AssessmentId, string View) : IRequest<AssessmentRow>;
 public sealed record GetAssignmentQueueQuery() : IRequest<AssignmentQueueRow[]>;
 public sealed record GetAssignmentTemplatesQuery(string? Search, int Page) : IRequest<AssignmentTemplateRow[]>;

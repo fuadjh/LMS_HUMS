@@ -100,7 +100,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         r.StartsUtc is { } start && now<start;
     private static bool CanRevise(ExamDesignDraft r)=>r.State==N(ExamDesignState.Draft) && !r.QuestionApproved;
     private sealed record Journal(string? QuestionIssue,string? RosterIssue,ExamDesignTrail[] Trail,
-        ExamDesignQuestionRevision[]? QuestionRevisions=null);
+        ExamDesignQuestionRevision[]? QuestionRevisions=null, AnswerSheetPolicy? AnswerSheet=null);
     private Journal History(ExamDesignDraft r)=>r.Trail is {Length:>0}?crypto.Open<Journal>("review",r.Id,r.OfferingId,r.OwnerId,r.Trail):new(null,null,[]);
     private void Log(ExamDesignDraft r,string action,Func<Journal,Journal>? edit=null)
     {

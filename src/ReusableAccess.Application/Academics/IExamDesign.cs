@@ -33,6 +33,7 @@ public interface IExamDesign
     Task<ExamDesignStudentRow[]> StudentHome(Guid offering, CancellationToken ct);
     Task<ExamDesignResult> Result(Guid offering, Guid exam, CancellationToken ct);
     Task<ExamDesignResult> Appeal(Guid offering, Guid exam, ExamDesignAppealInput input, CancellationToken ct);
+    Task<ExamItemAnalysisReport> AnalyzeResults(Guid offering, Guid exam, CancellationToken ct);
     Task<ExamDesignReleaseStatus> ReleaseStatus(Guid offering, Guid exam, CancellationToken ct);
     Task<bool> SetResultMode(Guid offering, Guid exam, ExamDesignResultModeInput input, CancellationToken ct);
     Task<bool> PublishResults(Guid offering, Guid exam, CancellationToken ct);

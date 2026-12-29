@@ -1,0 +1,19 @@
+.personal-result { display:grid; gap:1rem; }
+.score-card { display:flex; gap:.85rem 1.4rem; align-items:center; flex-wrap:wrap; padding:1rem; border:1px solid #b6c9dc; background:#f4f9ff; color:#142539; border-radius:1rem; }
+.score-card small,.score-card strong { display:block; }
+.score-value { font-size:1.35rem; }
+.score-dates { flex-basis:100%; }
+.appeal-card { border:1px solid #d89c17; background:#fff7d9; color:#503207; border-radius:.85rem; padding:1rem; }
+.appeal-card textarea { display:block; width:100%; margin:.4rem 0 .65rem; border:1px solid #a56908; border-radius:.4rem; padding:.5rem; }
+.appeal-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.sheet-card header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem; align-items:baseline; }
+.sheet-scroll { overflow:auto; }
+.sheet-scroll table { width:100%; border-collapse:collapse; }
+.sheet-scroll :is(th,td) { padding:.5rem; text-align:center; border-bottom:1px solid #94a3b8; }
+.sheet-scroll th:first-child { text-align:start; min-width:10rem; font-weight:normal; }
+.sheet-number { font-weight:bold; }
+.blank-label { display:inline-block; padding-inline:.4rem; }
+.sheet-box { display:inline-grid; width:1.9rem; height:1.9rem; place-items:center; border:1px solid #64748b; border-radius:.3rem; }
+.sheet-box.right { color:#146c36; border-color:#19713c; background:#f0fdf4; }
+.sheet-box.wrong { color:#a22626; border-color:#b33b3b; background:#fff1f2; }
+.sheet-box.selected { border-width:3px; font-weight:bold; }

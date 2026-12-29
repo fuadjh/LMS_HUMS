@@ -28,6 +28,7 @@ public static class LmsRegistration
         services.AddScoped<ExamDesignAi>();
         services.AddScoped<LmsExamDesign>();
         services.AddScoped<IExamDesign>(sp => sp.GetRequiredService<LmsExamDesign>());
+        services.AddScoped<IExamAnswerSheetSettings>(sp => sp.GetRequiredService<LmsExamDesign>());
         services.AddHostedService<ExamResultsWorker>();
         services.AddScoped<LmsCatalog>();
         services.AddScoped<ILmsCatalog>(p => p.GetRequiredService<LmsCatalog>());

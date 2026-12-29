@@ -149,9 +149,23 @@ public sealed record ExamDesignAttemptView(Guid Revision, DateTimeOffset Deadlin
 }
 public sealed record ExamDesignAttemptChange(Guid ExpectedRevision, int? Choice, string Action);
 
-public sealed record ExamDesignResultChoice(int Number, string Stem, string?[] Options, int? Selected);
+public sealed record ExamDesignResultChoice(int Number, string Stem, string?[] Options, int? Selected)
+{
+    public int ChoiceCount { get; init; }
+    public int? CorrectOption { get; init; }
+}
+public sealed record ExamAnswerSheetPolicyInput(Guid ExpectedRevision, int Hours, bool ShowFullStem, bool ShowKey);
+public sealed record ExamAnswerSheetExtensionInput(Guid ExpectedRevision, int Hours);
+public sealed record ExamAnswerSheetSettings(Guid Revision, int Hours, bool ShowFullStem, bool ShowKey, DateTimeOffset? VisibleUntilUtc);
 public sealed record ExamDesignResult(decimal Score, decimal Scale, DateTimeOffset PublishedUtc, DateTimeOffset AppealDeadlineUtc,
-    ExamDesignResultChoice[] Answers, string? AppealText, DateTimeOffset? AppealedUtc, string? AppealReply, DateTimeOffset? AppealAnsweredUtc);
+    ExamDesignResultChoice[] Answers, string? AppealText, DateTimeOffset? AppealedUtc, string? AppealReply, DateTimeOffset? AppealAnsweredUtc)
+{
+    public int? Rank { get; init; }
+    public int? RankedParticipants { get; init; }
+    public DateTimeOffset? AnswerSheetUntilUtc { get; init; }
+    public DateTimeOffset ServerNowUtc { get; init; }
+    public bool ShowFullStem { get; init; }
+}
 public sealed record ExamDesignAppealInput(string Text);
 public sealed record ExamDesignResultModeInput(bool? Automatic);
 public sealed record ExamDesignAppealRow(Guid StudentId, string StudentName, string Text, DateTimeOffset AtUtc, string? Reply, DateTimeOffset? AnsweredUtc);
@@ -159,4 +173,5 @@ public sealed record ExamDesignReleaseStatus(DateTimeOffset ClosesUtc, DateTimeO
     ExamDesignAppealRow[] Appeals)
 {
     public bool CanSetAutomatic { get; init; }
+    public ExamAnswerSheetSettings? AnswerSheet { get; init; }
 }

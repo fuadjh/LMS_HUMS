@@ -74,10 +74,21 @@
     </ChildContent>
     <Actions><MudButton OnClick="CloseResultsButton">بستن</MudButton></Actions>
 </AppModal>
-<AppModal Visible="@(_analysisExam is not null)" VisibleChanged="CloseAnalysis" Width="MaxWidth.Medium"
+<AppModal Visible="@(_analysisExam is not null)" VisibleChanged="CloseAnalysis" Width="MaxWidth.Large"
           Title="تحلیل سختی و کیفیت آزمون" Lead="@(_analysisExam?.Title)" AllowEscape="true">
     <ChildContent>
-        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">محاسبهٔ شاخص‌های تحلیل هنوز پیاده‌سازی نشده است.</MudAlert>
+        @if (_analysisExam is { Designed: { HasResultCycle: true } exam })
+        {
+            <LmsOfferingExamAnalysis @key="(OfferingId, exam.Id, true)" OfferingId="@OfferingId" ExamId="@exam.Id" Electronic="true" />
+        }
+        else if (_analysisExam is { Quiz: { } quiz })
+        {
+            <LmsOfferingExamAnalysis @key="(OfferingId, quiz.Id, false)" OfferingId="@OfferingId" ExamId="@quiz.Id" />
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info">برای این آزمون چرخهٔ نتیجهٔ الکترونیکی در دسترس نیست.</MudAlert>
+        }
     </ChildContent>
     <Actions><MudButton OnClick="CloseAnalysisButton">بستن</MudButton></Actions>
 </AppModal>
@@ -100,7 +111,7 @@
     {
         public Guid Id => Designed?.Id ?? Quiz!.Id;
         public string Title => Designed?.Title ?? Quiz!.Title;
-        public string Kind => Designed is { } exam ? ModeLabel(exam.Mode) : "چهارگزینه‌ای ارائه";
+        public string Kind => Designed is { } exam ? ModeLabel(exam.Mode) : "چندگزینه‌ای ارائه";
         public DateTimeOffset? StartsUtc => Designed is { } exam ? exam.StartsUtc : Quiz?.OpensUtc;
         public int? ParticipantCount => Designed is { } exam ? exam.ParticipantCount : Quiz?.ParticipantCount;
     }

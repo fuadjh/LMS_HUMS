@@ -1,0 +1,168 @@
+@inherits LmsPage
+@implements IDisposable
+
+<div class="personal-result" dir="rtl">
+    @if (Error is not null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
+    @if (_result is not { } result)
+    {
+        @if (Busy) { <p role="status">در حال دریافت وضعیت…</p> }
+        else
+        {
+            @if (_pending) { <MudAlert Severity="Severity.Info">هنوز نتیجه‌ای برای تلاش شما منتشر نشده است.</MudAlert> }
+            <MudButton OnClick="Reload">بررسی دوباره</MudButton>
+        }
+    }
+    else
+    {
+        <section class="score-card" aria-label="نمره و رتبهٔ من">
+            <div><small>نمرهٔ من</small><strong class="score-value">@Fa(result.Score) از @Fa(result.Scale)</strong></div>
+            <div><small>رتبهٔ من</small><strong>@(result.Rank is int rank ? $"{Fa(rank)} از {Fa(result.RankedParticipants)}" : "نمایش داده نمی‌شود")</strong></div>
+            @if (result.AppealedUtc.HasValue || Now < result.AppealDeadlineUtc)
+            {
+                <MudButton OnClick="ToggleAppeal" Disabled="@Busy" Variant="Variant.Outlined" Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.Chat" aria-expanded="@(_appealOpen ? "true" : "false")">
+                    @(result.AppealedUtc.HasValue ? "پیگیری اعتراض" : "اعتراض دارم")
+                </MudButton>
+            }
+            <small class="score-dates">آخرین مهلت ثبت اعتراض: <bdi>@DateText(result.AppealDeadlineUtc)</bdi></small>
+        </section>
+        @if (_appealOpen)
+        {
+            <section class="appeal-card" aria-label="اعتراض به نتیجه">
+                @if (result.AppealedUtc is { } filed)
+                {
+                    <strong>ثبت‌شده در @DateText(filed)</strong>
+                    <p class="appeal-text">@result.AppealText</p>
+                    @if (result.AppealReply is not null)
+                    {
+                        <p><strong>پاسخ استاد</strong> · <bdi>@DateText(result.AppealAnsweredUtc)</bdi></p>
+                        <p class="appeal-text">@result.AppealReply</p>
+                    }
+                    else { <p>در انتظار پاسخ استاد</p> }
+                    <MudButton OnClick="Reload" Disabled="@Busy">به‌روزرسانی پیگیری</MudButton>
+                }
+                else if (Now < result.AppealDeadlineUtc)
+                {
+                    <label>دلیل اعتراض<textarea @bind="_text" @bind:event="oninput" maxlength="1500" rows="3" disabled="@Busy"></textarea></label>
+                    <MudButton OnClick="SendAppeal" Disabled="@(Busy || string.IsNullOrWhiteSpace(_text))" Variant="Variant.Filled" Color="Color.Warning">ثبت اعتراض</MudButton>
+                }
+                else { <p>مهلت ثبت اعتراض پایان یافته است.</p> }
+            </section>
+        }
+        <section class="sheet-card" aria-label="پاسخ‌برگ شخصی">
+            <header><h3>پاسخ‌برگ شخصی</h3><small>مهلت نمایش: <bdi>@DateText(result.AnswerSheetUntilUtc)</bdi></small></header>
+            @if (result.AnswerSheetUntilUtc is { } end && Now < end && result.Answers.Length > 0)
+            {
+                var columns = result.Answers.Max(x => x.ChoiceCount);
+                @if (result.Answers.Any(x => x.CorrectOption.HasValue))
+                { <p class="sheet-note">تیک پررنگ: انتخاب صحیح شما؛ تیک با کادر عادی: کلید؛ ضربدر: انتخاب نادرست.</p> }
+                else { <p class="sheet-note">کلید پنهان است؛ مربع پررنگ فقط انتخاب شما را نشان می‌دهد.</p> }
+                <div class="sheet-scroll" tabindex="0" role="region" aria-label="جدول پاسخ‌برگ">
+                    <table>
+                        <thead><tr><th scope="col">سؤال</th>
+                            @for (int i = 1; i <= columns; i++) { <th scope="col">@Fa(i)</th> }
+                        </tr></thead>
+                        <tbody>
+                            @foreach (var answer in result.Answers)
+                            {
+                                <tr @key="answer.Number">
+                                    <th scope="row"><span class="sheet-number">@Fa(answer.Number).</span>
+                                        @if (result.ShowFullStem) { <RichBodyView Body="@answer.Stem" /> }
+                                        else { <span>@answer.Stem</span> }
+                                        @if (!answer.Selected.HasValue) { <small class="blank-label">نزده</small> }
+                                    </th>
+                                    @for (int i = 1; i <= columns; i++)
+                                    {
+                                        var mark = Cell(answer, i);
+                                        <td><span class="@mark.Style" aria-label="@mark.Label" title="@mark.Label">@mark.Symbol</span></td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <p>پاسخ‌برگ در دسترس نیست یا مهلت نمایش پایان یافته است.</p>
+                <MudButton OnClick="Reload" Disabled="@Busy">بررسی تمدید مهلت</MudButton>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid Offering { get; set; }
+    [Parameter, EditorRequired] public Guid Exam { get; set; }
+    private readonly CancellationTokenSource _life = new();
+    private ExamDesignResult? _result;
+    private string _text = "";
+    private bool _appealOpen, _pending, _disposed;
+    private DateTimeOffset _serverTime;
+    private long _clockMark;
+    private DateTimeOffset Now => _serverTime + System.Diagnostics.Stopwatch.GetElapsedTime(_clockMark);
+    private string Scope => $"exam-design/offering/{Offering:D}/student/{Exam:D}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_disposed) _ = Tick(_life.Token);
+        await Reload();
+    }
+    private Task Reload() => Run(async () =>
+    {
+        var ct = _life.Token;
+        try { Apply(await Get<ExamDesignResult>($"{Scope}/result", ct)); }
+        catch (ConsoleApiException ex) when (ex.StatusCode == 404) { _pending=true; _result=null; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }, inlineErrors: true);
+    private void Apply(ExamDesignResult result)
+    {
+        if (_disposed) return;
+        _serverTime = result.ServerNowUtc;
+        _clockMark = System.Diagnostics.Stopwatch.GetTimestamp();
+        _pending=false;
+        _result=result;
+    }
+    private async Task ToggleAppeal()
+    {
+        _appealOpen = !_appealOpen;
+        if (_appealOpen && _result?.AppealedUtc is not null) await Reload();
+    }
+    private Task SendAppeal() => Run(async () =>
+    {
+        var ct = _life.Token;
+        try
+        {
+            Apply(await Api.PostAsync<ExamDesignResult>($"api/lms/{Scope}/appeal", new ExamDesignAppealInput(_text), ct));
+            _text="";
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }, inlineErrors: true);
+    private async Task Tick(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct)) await InvokeAsync(() =>
+            {
+                if (_disposed || _result is not { } result) return;
+                if (result.Answers.Length > 0 && result.AnswerSheetUntilUtc <= Now)
+                    _result = result with { Answers = [], ShowFullStem = false };
+                StateHasChanged();
+            });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+    private static (string Style, string Symbol, string Label) Cell(ExamDesignResultChoice row, int i)
+    {
+        if (i > row.ChoiceCount) return ("sheet-na", "—", "گزینه وجود ندارد");
+        if (row.CorrectOption == i) return row.Selected == i
+            ? ("sheet-box selected right", "✓", "انتخاب صحیح شما")
+            : ("sheet-box right", "✓", "گزینهٔ صحیح");
+        if (row.Selected == i) return row.CorrectOption.HasValue
+            ? ("sheet-box wrong", "×", "انتخاب نادرست شما")
+            : ("sheet-box selected", "●", "انتخاب شما؛ کلید پنهان است");
+        return ("sheet-box", "", "انتخاب نشده");
+    }
+    public void Dispose() { _disposed=true; _life.Cancel(); _life.Dispose(); }
+}

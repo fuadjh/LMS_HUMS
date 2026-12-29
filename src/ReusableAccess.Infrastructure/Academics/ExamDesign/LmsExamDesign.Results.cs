@@ -29,20 +29,10 @@ internal sealed partial class LmsExamDesign
     private AttemptData ReadAnswers(ExamDesignDraft exam, ExamDesignAttempt attempt) =>
         crypto.Open<AttemptData>("attempt", exam.Id, exam.OfferingId, attempt.StudentId, attempt.Response);
 
-    private ExamDesignResult ResultView(ExamDesignDraft exam, ExamDesignAttempt attempt)
-    {
-        var f = Body(exam);
-        var choices = ReadAnswers(exam, attempt).Choices;
-        var published = exam.ResultsPublishedUtc!.Value;
-        return new(attempt.ResultScore!.Value, f.ScoreScale ?? 20m, published, published.AddHours(72),
-            f.Items.Select((q, i) => new ExamDesignResultChoice(i + 1, q.Stem, q.Options, choices[i])).ToArray(),
-            attempt.AppealText, attempt.AppealedUtc, attempt.AppealReply, attempt.AppealAnsweredUtc);
-    }
-
     public async Task<ExamDesignResult> Result(Guid offering, Guid exam, CancellationToken ct)
     {
         var (r, a) = await OwnResult(offering, exam, false, ct);
-        return ResultView(r, a);
+        return await ResultView(r, a, ct);
     }
 
     public Task<ExamDesignResult> Appeal(Guid offering, Guid exam, ExamDesignAppealInput input, CancellationToken ct) => Write(async () =>
@@ -55,7 +45,7 @@ internal sealed partial class LmsExamDesign
         a.AppealText = LmsError.Text(input.Text, 1500);
         a.AppealedUtc = now;
         a.Revision = Guid.NewGuid();
-        return await data.Finish(tx, ResultView(r, a), exam, ct);
+        return await data.Finish(tx, await ResultView(r, a, ct), exam, ct);
     });
 
     public async Task<ExamDesignReleaseStatus> ReleaseStatus(Guid offering, Guid exam, CancellationToken ct)
@@ -76,7 +66,8 @@ internal sealed partial class LmsExamDesign
         return new(r.ResultsCloseUtc!.Value, r.ResultsPublishedUtc, r.AutoPublishResults,
             !r.ResultsPublishedUtc.HasValue && r.ResultsCloseUtc <= data.Now, true, appeals)
         {
-            CanSetAutomatic = !r.ResultsPublishedUtc.HasValue
+            CanSetAutomatic = !r.ResultsPublishedUtc.HasValue,
+            AnswerSheet = AnswerSheetSettings(r)
         };
     }
 

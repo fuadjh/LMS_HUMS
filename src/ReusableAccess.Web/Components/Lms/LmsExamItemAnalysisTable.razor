@@ -7,7 +7,7 @@
     }
     else
     {
-        <p>تلاش‌های واجد شرایط: <strong>@Fa(n)</strong>. رنگ بر پایهٔ افتراق برای اولویت بازبینی است، نه تصمیم حذف سؤال.</p>
+        <p>تلاش‌های واجد شرایط: <strong>@Fa(n)</strong>. رنگ بر پایهٔ افتراق برای اولویت بازبینی است، نه تصمیم حذف سؤال. درجهٔ دشواری با مرزهای نمایشی LMS برچسب می‌خورد.</p>
         <div class="report-legend">
             @foreach (var band in Enum.GetValues<ItemReviewBand>().Reverse())
             { <span class="@BandClass(band)">@BandLabel(band)</span> }
@@ -20,7 +20,7 @@
             </HeaderContent>
             <RowTemplate Context="row">
                 <MudTd DataLabel="سؤال">@Fa(row.Number)</MudTd>
-                <MudTd DataLabel="ضریب دشواری"><bdi>@Metric(row.Difficulty)</bdi></MudTd>
+                <MudTd DataLabel="ضریب دشواری"><bdi>@Metric(row.Difficulty)</bdi><br /><small>@DifficultyLabel(row.Difficulty)</small></MudTd>
                 <MudTd DataLabel="ضریب افتراق"><bdi>@Metric(row.Discrimination)</bdi></MudTd>
                 <MudTd DataLabel="تفسیر">
                     <strong>@BandLabel(row.Band)</strong><br />
@@ -48,6 +48,11 @@
     [Parameter, EditorRequired] public ExamItemAnalysisReport Report { get; set; } = new(null, []);
     private static string Metric(decimal? value) => value is decimal x ? Fa(x.ToString("0.000", CultureInfo.InvariantCulture).Replace('.', '٫')) : "—";
     private static string Frequency(ItemOptionStatistic x) => $"{Fa(x.Count)} ({Fa(x.Percent)}٪)";
+    private static string DifficultyLabel(decimal? value) => value switch
+    {
+        null => "نمایش داده نمی‌شود", < .25m => "فوق‌العاده دشوار", < .45m => "خیلی دشوار",
+        < .60m => "دشوار", < .85m => "متوسط", _ => "ساده"
+    };
     private static string BandClass(ItemReviewBand band) => $"band-{band.ToString().ToLowerInvariant()}";
     private static string BandLabel(ItemReviewBand band) => band switch
     {

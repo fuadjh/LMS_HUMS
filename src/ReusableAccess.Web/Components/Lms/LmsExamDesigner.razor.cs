@@ -189,7 +189,8 @@ public partial class LmsExamDesigner
             ScenarioTitle=q.ScenarioTitle,Scenario=q.Scenario,KeepScenarioTogether=q.KeepScenarioTogether,Seconds=q.Seconds,Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,
             Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed,BankCluster=q.BankCluster,ClusterSize=q.ClusterSize};
     }
-    private void AddOption(){if(!CenterFour && _editor is {} q && q.Options.Length<12)q.Options=[..q.Options,null];}
+    private int OptionLimit => _form.Mode == ExamDesignMode.Electronic ? 6 : 12;
+    private void AddOption(){if(!CenterFour && _editor is {} q && q.Options.Length<OptionLimit)q.Options=[..q.Options,null];}
     private void RemoveOption(){if(_editor is {} q && q.Options.Length>4){q.Options=q.Options[..^1];if(q.Key>q.Options.Length)q.Key=null;}}
     private static string Normalize(string? text)=>string.Join(" ",(text??"").Normalize(System.Text.NormalizationForm.FormKC)
         .Replace('ي','ی').Replace('ى','ی').Replace('ك','ک').Replace('\u200c',' ').Replace("\u200e","").Replace("\u200f","").Replace("\u0640","")
@@ -205,6 +206,7 @@ public partial class LmsExamDesigner
         if(!HasStem(q.Stem))return "متن سؤال را تکمیل کنید.";
         if (!Written)
         {
+            if(q.Options.Length > OptionLimit)return "تعداد گزینه‌ها از سقف این مسیر بیشتر است.";
             if(q.Key is not int key || key<1 || key>q.Options.Length || string.IsNullOrWhiteSpace(q.Options[key-1]))return "گزینهٔ درست مشخص نیست.";
             var distinct=q.Options.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(Normalize).ToArray();
             if(distinct.Length<2)return "حداقل دو گزینه لازم است.";
@@ -318,7 +320,8 @@ public partial class LmsExamDesigner
                 var end=_form.Timing==ExamDesignTiming.CommonEnd?EditedDate(_ends,_form.EndsUtc):null;
                 if(last is null || last<=start || (_form.Timing==ExamDesignTiming.CommonEnd && (end is null || end<=start || last>end)))
                     return "مهلت شروع و پایان مشترک را با ساعت آغاز هماهنگ کنید.";
-                if(_items.Any(q=>!ExamDesignCenterPaper.HasFourChoices(q)))return "برای انتشار آنلاین، هر سؤال باید چهار گزینهٔ پُر و یک پاسخ درست داشته باشد.";
+                if(_items.Any(q => q.Options is not { Length: >= 4 and <= 6 } || q.Options.Any(string.IsNullOrWhiteSpace) || Problem(q) is not null))
+                    return "برای انتشار آنلاین، هر سؤال باید ۴ تا ۶ گزینهٔ پُر و متفاوت و یک پاسخ درست داشته باشد.";
                 if(last<=DateTimeOffset.UtcNow)return "مهلت شروع باید پس از زمان فعلی باشد.";
             }
             return null;

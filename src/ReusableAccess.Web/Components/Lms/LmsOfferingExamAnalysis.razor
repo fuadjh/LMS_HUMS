@@ -1,0 +1,43 @@
+@inherits LmsPage
+@implements IDisposable
+
+@if (Busy)
+{
+    <MudProgressLinear Indeterminate="true" />
+    <p role="status">در حال محاسبهٔ تحلیل همین آزمون…</p>
+}
+else if (Error is not null)
+{
+    <MudAlert Severity="Severity.Warning">@Error</MudAlert>
+    <MudButton OnClick="Load">بررسی دوباره</MudButton>
+}
+else if (_report is { } report)
+{
+    <p class="lms-muted">@(Electronic ? "نمونه شامل تلاش‌های نمره‌دارِ تحویل‌شده یا منقضی است." : "برای هر دانشجو آخرین ارسالِ دارای نمرهٔ منتشرشده تحلیل می‌شود.")</p>
+    <LmsExamItemAnalysisTable Report="@report" />
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid OfferingId { get; set; }
+    [Parameter, EditorRequired] public Guid ExamId { get; set; }
+    [Parameter] public bool Electronic { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private ExamItemAnalysisReport? _report;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private Task Load() => Run(async () =>
+    {
+        var ct = _lifetime.Token;
+        var path = Electronic ? $"exam-design/offering/{OfferingId:D}/exam/{ExamId:D}/analytics"
+                              : $"offerings/{OfferingId:D}/assignments/{ExamId:D}/analytics";
+        try
+        {
+            var report = await Get<ExamItemAnalysisReport>(path, ct);
+            if (!ct.IsCancellationRequested) _report = report;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }, inlineErrors: true);
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+}

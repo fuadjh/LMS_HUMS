@@ -74,7 +74,7 @@ internal sealed class LmsGrading(LmsData data, LmsAccess access, LmsUploadPolici
         if (quiz is not null)
         {
             var answers = input.Answers ?? [];
-            if (hashIds.Length != 0 || body.Length != 0 || answers.Length != quiz.Length || answers.Any(x => x is < 0 or > 3))
+            if (hashIds.Length != 0 || body.Length != 0 || answers.Length != quiz.Length || quiz.Where((q, j) => answers[j] < 0 || answers[j] >= q.Choices.Length).Any())
                 throw LmsError.Invalid("برای هر سؤال یک گزینه انتخاب کنید؛ آزمون پیوست یا متن جدا ندارد.");
             var correct = quiz.Select((q, j) => q.CorrectIndex == answers[j]).Count(x => x);
             quizScore = Math.Round(a.MaxScore * correct / quiz.Length, 2, MidpointRounding.AwayFromZero);

@@ -5,7 +5,7 @@ using ReusableAccess.Domain.Academics;
 
 namespace ReusableAccess.Infrastructure.Academics;
 
-internal sealed class AssignmentQueries(LmsData data, LmsAccess access, LmsUploadPolicies policies) : IAssignmentQueries
+internal sealed partial class AssignmentQueries(LmsData data, LmsAccess access, LmsUploadPolicies policies) : IAssignmentQueries
 {
     private sealed record Workspace(OfferingInfo Info, bool Teacher, bool SeesPublished, bool Lead, CoTeacher? Co,
         Enrollment? Own, bool CanSubmit, bool Writable);

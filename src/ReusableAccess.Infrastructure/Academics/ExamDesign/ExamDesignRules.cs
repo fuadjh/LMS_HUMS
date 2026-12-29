@@ -82,6 +82,8 @@ internal static class ExamDesignRules
         foreach (var q in f.Items)
         {
             if (q is null || q.Id == Guid.Empty || !seen.Add(q.Id)) throw LmsError.Invalid("شناسهٔ سؤال خالی یا تکراری است.");
+            if (f.Mode == ExamDesignMode.Electronic && q.Options is { Length: > 6 })
+                throw LmsError.Invalid("سؤال آزمون آنلاین حداکثر ۶ گزینه دارد.");
             ValidateQuestion(q, f.Mode == ExamDesignMode.Written);
             if (q.ScenarioTitle is { } title)
             {
@@ -120,8 +122,10 @@ internal static class ExamDesignRules
             throw LmsError.Invalid("آخرین زمان مجاز شروع باید پس از آغاز باشد.");
         if (f.ScoreScale is decimal scale && (scale <= 0 || scale > 1000 || decimal.Round(scale,2) != scale))
             throw LmsError.Invalid("مقیاس نمره باید مثبت و حداکثر با دو رقم اعشار باشد.");
-        if (f.Items.Any(q => !ExamDesignCenterPaper.HasFourChoices(q) || q.Options.Select(Norm).Distinct().Count()!=4))
-            throw LmsError.Invalid("برای انتشار آنلاین، هر سؤال باید دقیقاً چهار گزینهٔ متفاوت و یک پاسخ درست داشته باشد.");
+        if (f.Items.Any(q => q.Options is not { Length: >= 4 and <= 6 } || q.Key is not int key ||
+            key < 1 || key > q.Options.Length || q.Options.Any(string.IsNullOrWhiteSpace) ||
+            q.Options.Select(Norm).Distinct().Count() != q.Options.Length))
+            throw LmsError.Invalid("برای انتشار آنلاین، هر سؤال باید ۴ تا ۶ گزینهٔ پُر و متفاوت و یک پاسخ درست داشته باشد.");
     }
     internal static DateTimeOffset ResultsClose(ExamDesignForm f) => Deadline(f, f.LastStartUtc!.Value);
     internal static bool AppealOpen(DateTimeOffset published, DateTimeOffset now) => now >= published && now < published.AddHours(72);

@@ -185,16 +185,22 @@
             <label>تعداد تلاش<input type="number" min="1" max="20" @bind="_maxAttempts" /></label>
         </div>
         @if (_editId is not null)
-        { <label class="lms-inline"><input type="checkbox" @bind:get="_isQuiz" @bind:set="ChangeQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چهارگزینه‌ای</label> }
+        { <label class="lms-inline"><input type="checkbox" @bind:get="_isQuiz" @bind:set="ChangeQuiz" disabled="@(Busy || _promptTransfer)" /> آزمون چندگزینه‌ای</label> }
         @if (_isQuiz)
         {
             @foreach (var question in _questions)
             {
                 <article class="lms-card my-2" @key="question">
                     <label>صورت سؤال<textarea @bind="question.Prompt" maxlength="1000"></textarea></label>
-                    @for (var j = 0; j < 4; j++)
+                    @for (var j = 0; j < question.Choices.Length; j++)
                     { var index = j; <label>گزینهٔ @Fa(j + 1)<input @bind="question.Choices[index]" maxlength="500" /></label> }
-                    <label>گزینهٔ درست<select @bind="question.Correct"><option value="0">۱</option><option value="1">۲</option><option value="2">۳</option><option value="3">۴</option></select></label>
+                    <label>گزینهٔ درست<select @bind="question.Correct">
+                        <option value="-1">انتخاب کنید</option>
+                        @for (var j = 0; j < question.Choices.Length; j++)
+                        { <option value="@j">@Fa(j + 1)</option> }
+                    </select></label>
+                    <MudButton OnClick="() => question.AddChoice()" Disabled="@(Busy || question.Choices.Length >= 6)">افزودن گزینه</MudButton>
+                    <MudButton OnClick="() => question.RemoveChoice()" Disabled="@(Busy || question.Choices.Length <= 4)">حذف آخرین گزینه</MudButton>
                     <MudButton OnClick="() => RemoveQuestion(question)" Disabled="@Busy">برداشتن سؤال</MudButton>
                 </article>
             }
@@ -316,15 +322,22 @@
     private sealed class QuestionEdit(string prompt, string[] choices, int correct)
     {
         public string Prompt { get; set; } = prompt;
-        public string[] Choices { get; } = choices;
+        public string[] Choices { get; private set; } = choices;
         public int Correct { get; set; } = correct;
+        public void AddChoice() { if (Choices.Length < 6) Choices = [..Choices, ""]; }
+        public void RemoveChoice()
+        {
+            if (Choices.Length <= 4) return;
+            Choices = Choices[..^1];
+            if (Correct >= Choices.Length) Correct = -1;
+        }
     }
     private readonly List<QuestionEdit> _questions = [];
     private void AddQuestion() => _questions.Add(new("", ["", "", "", ""], 0));
     private void RemoveQuestion(QuestionEdit question) => _questions.Remove(question);
     private AssignmentSummary[] Assignments(bool quiz) => _panel?.Rows.Where(x => x.IsQuiz == quiz).ToArray() ?? [];
 
-    private RenderFragment AssignmentTable(bool quiz) => @<AppDataTable TRow="AssignmentSummary" Caption="@(quiz ? "آزمون‌های چهارگزینه‌ای" : "تکالیف مستقل")"
+    private RenderFragment AssignmentTable(bool quiz) => @<AppDataTable TRow="AssignmentSummary" Caption="@(quiz ? "آزمون‌های چندگزینه‌ای" : "تکالیف مستقل")"
         Items="@Assignments(quiz)" RowKey="@(r => r.Id)" Loading="@Busy" EmptyText="@(quiz ? "آزمون قابل نمایشی نیست." : "تکلیف قابل نمایشی نیست.")">
         <Columns><th scope="col">عنوان</th><th scope="col">وضعیت</th><th scope="col">پایان پذیرش</th><th scope="col">اقدام</th></Columns>
         <RowCells Context="row">
