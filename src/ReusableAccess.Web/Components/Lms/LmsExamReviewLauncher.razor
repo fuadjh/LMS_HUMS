@@ -1,0 +1,21 @@
+<MudButton OnClick="Open" Variant="Variant.Outlined" Color="Color.Primary">بررسی نمره و اعتراض‌ها</MudButton>
+<AppModal Visible="@_open" VisibleChanged="SetVisible" Title="بررسی نمره و اعتراض‌ها" Lead="@ExamTitle"
+          Width="MaxWidth.Large" AllowEscape="true">
+    <ChildContent>
+        @if (_open)
+        {
+            <LmsExamResultsDesk @key="(Offering, Exam)" Offering="@Offering" Exam="@Exam" InDialog="true" />
+        }
+    </ChildContent>
+    <Actions><MudButton OnClick="Close">بستن</MudButton></Actions>
+</AppModal>
+
+@code {
+    [Parameter, EditorRequired] public Guid Offering { get; set; }
+    [Parameter, EditorRequired] public Guid Exam { get; set; }
+    [Parameter] public string? ExamTitle { get; set; }
+    private bool _open;
+    private void Open() => _open = true;
+    private void Close() => _open = false;
+    private void SetVisible(bool visible) => _open = visible;
+}

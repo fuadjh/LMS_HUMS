@@ -280,7 +280,7 @@ else if (_home is { Enabled:true })
                     }
                     @if(_detail is { HasResultCycle: true } online)
                     {
-                        <LmsExamResultsDesk @key="online.Row.Id" Offering="Offering" Exam="online.Row.Id" />
+                        <LmsExamReviewLauncher @key="(Offering, online.Row.Id)" Offering="@Offering" Exam="@online.Row.Id" ExamTitle="@online.Row.Title" />
                     }
                     @if(CanWithdraw)
                     {
@@ -494,20 +494,47 @@ else if (_home is { Enabled:true })
             }
             @if(_tool=="bank")
             {
-                <div class="exam-form">
-                    <div class="exam-cols"><label>جستجوی تنه یا گزینه<input @bind="_filter" /></label><label>مبحث<input @bind="_topic" /></label><label>دشواری<select @bind="_levelFilter"><option value="-1">همه</option><option value="0">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@((int)l)">@ExamDesignLabels.Level(l)</option>}</select></label>
-                        <label>نوع سناریو<select @bind="_scenarioFilter"><option value="all">همه</option><option value="yes">سناریودار</option><option value="no">مستقل</option></select></label>
-                        <label>آزمون مبدأ<select @bind="_originFilter"><option value="">همه</option>@foreach(var ex in McqLibrary()){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
-                    </div><button type="button" class="course-btn quiet" @onclick="FilterBank">اعمال فیلتر</button>
+                <div class="exam-form bank-picker">
+                    <fieldset class="bank-filters" disabled="@Busy">
+                        <legend>فیلترهای بانک</legend>
+                        <div class="exam-cols">
+                            <label>جست‌وجوی تنه یا گزینه<input type="search" maxlength="140" @bind="_filter" @bind:after="FilterBank" /></label>
+                            <label>دشواری<select @bind="_levelFilter" @bind:after="FilterBank"><option value="-1">همه</option><option value="0">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@((int)l)">@ExamDesignLabels.Level(l)</option>}</select></label>
+                            <label>نوع سناریو<select @bind="_scenarioFilter" @bind:after="FilterBank"><option value="all">همه</option><option value="yes">سناریودار</option><option value="no">مستقل</option></select></label>
+                            <label>آزمون مبدأ<select @bind="_originFilter" @bind:after="FilterBank"><option value="">همه</option>@foreach(var ex in McqLibrary()){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
+                        </div>
+                    </fieldset>
                     @if(_bank is { } bank)
                     {
-                        <div class="ra-data-table-frame"><table class="ra-data-table"><thead><tr><th>تنهٔ سؤال</th><th>دشواری</th><th>مبحث / سناریو</th><th>انتخاب</th></tr></thead><tbody>
-                        @foreach(var item in bank.Rows)
-                        {<tr data-level="@((int?)item.Level??0)"><td><RichBodyView Body="@item.Stem" /></td><td>@ExamDesignLabels.Level(item.Level)</td><td>@item.Topic @item.ScenarioTitle</td><td><button type="button" class="course-btn quiet" disabled="@_items.Any(x=>x.BankId==item.Id)" @onclick="()=>AddBank(item.Id)">افزودن</button></td></tr>}
-                        </tbody></table></div>
-                        @if(bank.Rows.Length==0){<p>موردی پیدا نشد.</p>}
-                        <div class="lms-row"><button type="button" class="course-btn quiet" disabled="@(bank.Page<=1)" @onclick="()=>LoadBank(bank.Page-1)">قبلی</button><span>@Fa(bank.Page)</span><button type="button" class="course-btn quiet" disabled="@(!bank.More)" @onclick="()=>LoadBank(bank.Page+1)">بعدی</button></div>
+                        <nav class="bank-topics" aria-label="مبحث‌های بانک سؤال">
+                            <button type="button" aria-pressed="@(_bankTab.Length == 0 ? "true" : "false")" disabled="@Busy" @onclick='() => SelectBankTab("")'>همهٔ مباحث (@Fa(bank.Total))</button>
+                            @foreach (var topic in bank.Topics)
+                            {
+                                <button @key="topic.Tab" type="button" aria-pressed="@(_bankTab == topic.Tab ? "true" : "false")" disabled="@Busy" @onclick="() => SelectBankTab(topic.Tab)">@topic.Label (@Fa(topic.Count))</button>
+                            }
+                        </nav>
+                        <MudTable T="ExamDesignBankRow" Items="@bank.Rows" Breakpoint="Breakpoint.Sm" Dense="true" Hover="true" Elevation="0">
+                            <HeaderContent><MudTh>تنهٔ سؤال</MudTh><MudTh>دشواری</MudTh><MudTh>مبحث / سناریو</MudTh><MudTh>در آزمون</MudTh></HeaderContent>
+                            <RowTemplate Context="item">
+                                <MudTd DataLabel="تنهٔ سؤال"><RichBodyView Body="@item.Stem" /></MudTd>
+                                <MudTd DataLabel="دشواری">@ExamDesignLabels.Level(item.Level)</MudTd>
+                                <MudTd DataLabel="مبحث / سناریو">@item.Topic @item.ScenarioTitle</MudTd>
+                                <MudTd DataLabel="در آزمون">
+                                    <input @key="(item.Id, _bankCheckVersion)" class="bank-check" type="checkbox" aria-label="انتخاب این سؤال برای آزمون"
+                                           checked="@_items.Any(x => x.BankId == item.Id)" disabled="@(Busy || Locked)" @onchange="e => ToggleBank(item.Id, e.Value is true)" />
+                                </MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent>موردی پیدا نشد.</NoRecordsContent>
+                        </MudTable>
+                        <div class="lms-row bank-pages" aria-label="صفحه‌بندی مبحث">
+                            <MudButton Disabled="@(Busy || bank.Page <= 1)" OnClick="() => LoadBank(bank.Page - 1)">قبلی</MudButton>
+                            <span>صفحهٔ @Fa(bank.Page)</span>
+                            <MudButton Disabled="@(Busy || !bank.More)" OnClick="() => LoadBank(bank.Page + 1)">بعدی</MudButton>
+                        </div>
                     }
+                    else if (Busy) { <p role="status">در حال دریافت سؤال‌ها…</p> }
+                    else { <MudButton OnClick="() => LoadBank(1)">دریافت دوبارهٔ سؤال‌ها</MudButton> }
+                    <small>علامت‌زدن یا برداشتن تیک، طرح فعلی را تغییر می‌دهد. برای ثبت نهایی، طرح را ذخیره کنید. اعضای سناریوی یکپارچه با هم انتخاب می‌شوند.</small>
                 </div>
             }
             @if(_tool=="copy")

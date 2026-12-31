@@ -36,10 +36,12 @@ public partial class LmsExamDesigner
     private decimal? _suggestedPoints;
     private int _step,_levelFilter=-1,_total=20;
     private int[] _quotas=[3,7,5,5];
-    private string _starts="",_last="",_ends="",_tool="",_filter="",_topic="",_quickTopic="",_excerpt="",_sourceExam="",_scenarioFilter="all",_originFilter="";
+    private string _starts="",_last="",_ends="",_tool="",_filter="",_quickTopic="",_excerpt="",_sourceExam="",_scenarioFilter="all",_originFilter="";
     private ExamDesignImport? _import;
     private ExamDesignQuickResult? _quick;
     private ExamDesignBankPage? _bank;
+    private string _bankTab = "";
+    private int _bankCheckVersion;
     private string? _aiMessage;
     private ExamDesignQuestion[] _copy=[];
     private string Root=>$"exam-design/offering/{Offering:D}";
@@ -263,22 +265,43 @@ public partial class LmsExamDesigner
         if(!e.File.Name.EndsWith(".docx",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("فقط DOCX قابل ورود است.");
         _import=await Send<ExamDesignImport>("word",new ExamDesignUpload{Bytes=await Bytes(e.File,_life.Token)});},inlineErrors:true);
     private Task AddWord()=>Run(()=>{if(_import is {} i&&(i.UnresolvedTitles.Length==0||_acceptUnknown)){Append(i.Items);_import=null;_tool="";}return Task.CompletedTask;},inlineErrors:true);
-    private Task OpenBank(){_bank=null;Tool("bank");return LoadBank(1);}
-    private Task FilterBank()=>LoadBank(1);
-    private Task LoadBank(int page)=>Run(async()=>
+    private Task OpenBank() { if (Locked || Busy) return Task.CompletedTask; _bank = null; _bankTab = ""; Tool("bank"); return LoadBank(1); }
+    private Task FilterBank() { if (Busy) return Task.CompletedTask; _bankTab = ""; return LoadBank(1); }
+    private Task SelectBankTab(string tab) { if (Busy || tab == _bankTab) return Task.CompletedTask; _bankTab = tab; return LoadBank(1); }
+    private Task LoadBank(int page) => Run(async () =>
     {
-        var qp=$"page={page}&term={Q(_filter)}&topic={Q(_topic)}";
-        if(_levelFilter>=0)qp+=$"&difficulty={_levelFilter}";
-        if(_scenarioFilter!="all")qp+=$"&scenario={(_scenarioFilter=="yes"?"true":"false")}";
-        if(Guid.TryParse(_originFilter,out var origin))qp+=$"&origin={origin:D}";
-        _bank=await Get<ExamDesignBankPage>($"{Root}/bank?{qp}",_life.Token);
+        _bank = null;
+        var qp = $"page={page}&term={Q(_filter)}";
+        if (_bankTab.Length > 0) qp += $"&tab={Q(_bankTab)}";
+        if (_levelFilter >= 0) qp += $"&difficulty={_levelFilter}";
+        if (_scenarioFilter != "all") qp += $"&scenario={(_scenarioFilter == "yes" ? "true" : "false")}";
+        if (Guid.TryParse(_originFilter,out var origin)) qp += $"&origin={origin:D}";
+        _bank = await Get<ExamDesignBankPage>($"{Root}/bank?{qp}",_life.Token);
     },inlineErrors:true);
-    private Task AddBank(Guid id)=>Run(async()=>
+    private async Task ToggleBank(Guid id, bool selected)
     {
-        if(_items.Any(x=>x.BankId==id))return;
-        var batch=await Get<ExamDesignQuestion[]>($"{Root}/bank/{id:D}/pick",_life.Token);
-        Append(batch.Where(q=>!_items.Any(x=>x.BankId==q.BankId)));
-    },inlineErrors:true);
+        try
+        {
+            await Run(async () =>
+            {
+                if (Locked || _tool != "bank") return;
+                var existing = _items.FirstOrDefault(q => q.BankId == id);
+                if (!selected)
+                {
+                    if (existing is null) return;
+                    if (existing.KeepScenarioTogether && existing.BankCluster is Guid cluster)
+                        _items.RemoveAll(q => q.BankId.HasValue && q.KeepScenarioTogether && q.BankCluster == cluster);
+                    else _items.Remove(existing);
+                    MarkDirty();
+                    return;
+                }
+                if (existing is not null) return;
+                var batch = await Get<ExamDesignQuestion[]>($"{Root}/bank/{id:D}/pick",_life.Token);
+                Append(batch.Where(q => !_items.Any(x => x.BankId == q.BankId)));
+            }, inlineErrors:true);
+        }
+        finally { _bankCheckVersion++; } // Restore the actual selection after a failed request or capacity check.
+    }
     private Task InspectCopy()=>Run(async()=>{if(!Guid.TryParse(_sourceExam,out var id)||!McqLibrary().Any(x=>x.Id==id))throw new ArgumentException("آزمون مبدأ را انتخاب کنید.");_copy=(await Get<ExamDesignDetail>($"{Root}/copy/{id:D}",_life.Token)).Form.Items;},inlineErrors:true);
     private Task AddAllCopy()=>Run(()=>{Append(_copy);_copy=[];_tool="";return Task.CompletedTask;},inlineErrors:true);
     private Task AddFromCopy(ExamDesignQuestion q)=>Run(()=>

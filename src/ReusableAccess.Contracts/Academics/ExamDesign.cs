@@ -106,7 +106,12 @@ public sealed class ExamDesignReviseQuestion
     public string Note { get; set; } = "";
 }
 public sealed record ExamDesignBankRow(Guid Id, string Stem, ExamDesignLevel? Level, string? Topic, string? ScenarioTitle, Guid? OriginExamId);
-public sealed record ExamDesignBankPage(ExamDesignBankRow[] Rows, int Page, bool More);
+public sealed record ExamDesignBankTopic(string Tab, string Label, int Count);
+public sealed record ExamDesignBankPage(ExamDesignBankRow[] Rows, int Page, bool More)
+{
+    public ExamDesignBankTopic[] Topics { get; init; } = [];
+    public int Total { get; init; }
+}
 public sealed record ExamDesignCandidate(int Number, Guid? BankId, string Result, int? SimilarityPercent);
 public sealed record ExamDesignSaved(Guid Id, Guid? Revision, int AddedToBank, ExamDesignCandidate[] BankReview);
 public sealed record ExamDesignDecision(Guid ExpectedRevision, string Action);

@@ -65,7 +65,7 @@
 }
 
 <AppModal Visible="@(_resultExam is not null)" VisibleChanged="CloseResults" Width="MaxWidth.Large"
-          Title="مدیریت نتیجه و اعتراض" Lead="@(_resultExam?.Title)" AllowEscape="true">
+          Title="بررسی نمره و اعتراض‌ها" Lead="@(_resultExam?.Title)" AllowEscape="true">
     <ChildContent>
         @if (_resultExam is { } exam)
         {

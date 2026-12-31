@@ -15,7 +15,7 @@ internal static class ExamDesignEndpoints
         var o=api.MapGroup("/offering/{offering:guid}");
         o.MapGet("",async (Guid offering,IExamDesign s,CancellationToken ct)=>Data(await s.Home(offering,ct))).WithName("lms.examdesign.home");
         o.MapGet("/exams",async (Guid offering,int? page,IExamDesign s,CancellationToken ct)=>Data(await s.OfferingExams(offering,page??1,ct))).WithName("lms.examdesign.offeringexams");
-        o.MapGet("/bank",async (Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int? page,IExamDesign s,CancellationToken ct)=>Data(await s.Bank(offering,term,difficulty,scenario,topic,origin,page??1,ct))).WithName("lms.examdesign.bank");
+        o.MapGet("/bank",async (Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int? page,string? tab,IExamDesign s,CancellationToken ct)=>Data(await s.Bank(offering,term,difficulty,scenario,topic,origin,page??1,ct,tab))).WithName("lms.examdesign.bank");
         o.MapGet("/bank/{item:guid}",async (Guid offering,Guid item,IExamDesign s,CancellationToken ct)=>Data(await s.BankItem(offering,item,ct))).WithName("lms.examdesign.bankitem");
         o.MapGet("/bank/{item:guid}/pick",async (Guid offering,Guid item,IExamDesign s,CancellationToken ct)=>Data(await s.BankPick(offering,item,ct))).WithName("lms.examdesign.bankpick");
         o.MapPost("/quick",async (Guid offering,ExamDesignQuickInput input,IExamDesign s,CancellationToken ct)=>Data(await s.Quick(offering,input,ct))).WithMetadata(new RequestSizeLimitAttribute(16_384),new LmsReadOnlyPost()).WithName("lms.examdesign.quick");

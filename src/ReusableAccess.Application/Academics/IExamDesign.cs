@@ -8,7 +8,7 @@ public interface IExamDesign
     Task<ExamDesignDetail> ReviseQuestion(Guid offering, Guid exam, Guid question, ExamDesignReviseQuestion input, CancellationToken ct);
     Task<ExamDesignOfferingPage> OfferingExams(Guid offering, int page, CancellationToken ct);
     Task<ExamDesignHome> Home(Guid offering, CancellationToken ct);
-    Task<ExamDesignBankPage> Bank(Guid offering, string? term, int? difficulty, bool? scenario, string? topic, Guid? origin, int page, CancellationToken ct);
+    Task<ExamDesignBankPage> Bank(Guid offering, string? term, int? difficulty, bool? scenario, string? topic, Guid? origin, int page, CancellationToken ct, string? tab = null);
     Task<ExamDesignQuestion> BankItem(Guid offering, Guid item, CancellationToken ct);
     Task<ExamDesignQuestion[]> BankPick(Guid offering, Guid item, CancellationToken ct);
     Task<ExamDesignQuickResult> Quick(Guid offering, ExamDesignQuickInput input, CancellationToken ct);

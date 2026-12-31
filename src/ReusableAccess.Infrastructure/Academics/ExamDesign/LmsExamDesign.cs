@@ -147,7 +147,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             x.r.CreatedUtc,x.r.StartsUtc,(ExamDesignMode)x.r.Mode,(ExamDesignState)x.r.State,(ExamDesignHeld)x.r.Held,x.r.Count)).ToArray();
         return new(true,ai.Enabled,ai.PdfText,info.Course.Title,info.Offering.GroupCode,TermLabel(info),mapped.Where(x=>x.OfferingId==offering).ToArray(),mapped);
     }
-    public async Task<ExamDesignBankPage> Bank(Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int page,CancellationToken ct)
+    public async Task<ExamDesignBankPage> Bank(Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int page,CancellationToken ct,string? tab=null)
     {
         var o=await Teacher(offering,false,ct);
         var q=OwnBank(o.Course.Id);
@@ -157,17 +157,32 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         if(rows.Length>ExamDesignRules.MaxBank)throw LmsError.Conflict("سقف بازیابی بانک تجاوز کرده است.");
         var query=ExamDesignRules.Norm(ExamDesignRules.Optional(term,140)); var top=ExamDesignRules.Norm(ExamDesignRules.Optional(topic,100));
         page=Math.Clamp(page,1,100);
-        var result=new List<ExamDesignBankRow>();int skip=(page-1)*PageSize;
+        if (tab is not null && tab != "none" && (!tab.StartsWith("topic:", StringComparison.Ordinal) || tab.Length > 600))
+            throw LmsError.Invalid("تب مبحث معتبر نیست.");
+        var active = tab is not null && tab != "none" ? tab[6..] : null;
+        var topics = new Dictionary<string, (string Label, int Count)>(StringComparer.Ordinal);
+        var result = new List<ExamDesignBankRow>(PageSize + 1);
+        int skip = (page - 1) * PageSize, total = 0;
         foreach(var row in rows)
         {
             ct.ThrowIfCancellationRequested();var v=BankBody(row);
             if((scenario.HasValue && scenario!=(v.ScenarioTitle is not null)) || (top!="" && !ExamDesignRules.Norm(v.Topic).Contains(top,StringComparison.Ordinal)) ||
                 (query!="" && !ExamDesignRules.Norm(ExamDesignRules.Plain(v.Stem)+" "+string.Join(" ",v.Options)).Contains(query,StringComparison.Ordinal)))continue;
-            if(skip>0){skip--;continue;}
-            result.Add(new(row.Id,v.Stem,v.Level,v.Topic,v.ScenarioTitle,row.OriginExamId));
-            if(result.Count>PageSize)break;
+            var norm = ExamDesignRules.Norm(v.Topic);
+            var label = norm.Length == 0 ? "بدون مبحث" : v.Topic!;
+            var key = norm.Length == 0 ? "none" : "topic:" + norm;
+            topics[key] = topics.TryGetValue(key, out var existing) ? (existing.Label, existing.Count + 1) : (label, 1);
+            total++;
+            if (tab == "none" && norm.Length != 0 || active is not null && norm != active) continue;
+            if (skip > 0) { skip--; continue; }
+            if (result.Count <= PageSize) result.Add(new(row.Id,v.Stem,v.Level,v.Topic,v.ScenarioTitle,row.OriginExamId));
         }
-        return new(result.Take(PageSize).ToArray(),page,result.Count>PageSize);
+        return new(result.Take(PageSize).ToArray(),page,result.Count>PageSize)
+        {
+            Total = total,
+            Topics = topics.OrderBy(x => x.Key == "none").ThenBy(x => x.Value.Label, StringComparer.Ordinal)
+                .Select(x => new ExamDesignBankTopic(x.Key, x.Value.Label, x.Value.Count)).ToArray()
+        };
     }
     public async Task<ExamDesignQuestion> BankItem(Guid offering,Guid item,CancellationToken ct)
     {

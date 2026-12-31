@@ -1,13 +1,19 @@
 @inherits LmsPage
 
-<section class="exam-notice" aria-label="مدیریت نتیجهٔ آزمون">
+<section class="exam-review" dir="rtl" aria-label="بررسی نتیجهٔ آزمون">
     @if (!InDialog) { <h3>نتیجه و اعتراض‌های آزمون آنلاین</h3> }
     @if (Busy && _status is null) { <p role="status">در حال دریافت وضعیت نتیجه…</p> }
     @if(Error is not null){<MudAlert Severity="Severity.Error">@Error</MudAlert>}
-    <MudButton OnClick="Reload" Disabled="@Busy">@(_status is null ? "نمایش وضعیت نتیجه" : "به‌روزرسانی وضعیت")</MudButton>
+    <MudButton OnClick="Reload" Disabled="@(Busy || ReplyDirty || SheetDirty)">@(_status is null ? "نمایش وضعیت نتیجه" : "به‌روزرسانی وضعیت")</MudButton>
     @if(_status is {} state)
     {
-        <p>پایان مهلت همه: <bdi>@DateText(state.ClosesUtc)</bdi> · شیوهٔ انتشار: @(state.Automatic ? "خودکار" : "دستی")</p>
+        <dl class="review-summary" aria-label="خلاصهٔ وضعیت نتیجه">
+            <div><dt>وضعیت نتیجه</dt><dd>@(state.PublishedUtc.HasValue ? "منتشرشده" : "منتشرنشده")</dd></div>
+            <div><dt>شیوهٔ انتشار</dt><dd>@(state.Automatic ? "خودکار" : "دستی")</dd></div>
+            <div><dt>پایان مهلت آزمون</dt><dd><bdi>@DateText(state.ClosesUtc)</bdi></dd></div>
+            @if (state.PublishedUtc is { } publishedAt)
+            { <div><dt>زمان انتشار نتیجه</dt><dd><bdi>@DateText(publishedAt)</bdi></dd></div> }
+        </dl>
         @if (state.AnswerSheet is { } sheet)
         {
             <fieldset class="exam-fields" disabled="@Busy">
@@ -46,35 +52,71 @@
                 }
             }
         }
-        @if(state.PublishedUtc is {} published)
+        @if (state.PublishedUtc.HasValue)
         {
-            <p>نتیجه در <bdi>@DateText(published)</bdi> منتشر شد.</p>
-            @if(!state.CanReply)
-            {
-                <p>مجوز مشاهدهٔ جزئیات اعتراض‌ها را ندارید.</p>
-            }
-            else
-            {
-                @if(state.Appeals.Length==0){<p>اعتراضی ثبت نشده است.</p>}
-                @foreach(var appeal in state.Appeals)
+            <section class="review-panel" aria-label="بررسی اعتراض به نمره">
+                <h3>بررسی اعتراض به نمره</h3>
+                @if (!state.CanReply)
                 {
-                    <details @key="appeal.StudentId">
-                        <summary>@appeal.StudentName · @DateText(appeal.AtUtc) · @(appeal.AnsweredUtc.HasValue ? "پاسخ‌داده‌شده" : "در انتظار پاسخ")</summary>
-                        <p>@appeal.Text</p>
-                        @if(appeal.Reply is not null){<p>پاسخ: @appeal.Reply</p>}
-                        else
-                        {
-                            @if(_replyTo==appeal.StudentId)
-                            {
-                                <label>پاسخ به اعتراض <textarea @bind="_reply" rows="3" maxlength="1500"></textarea></label>
-                                <MudButton OnClick="SendReply" Disabled="@(Busy || string.IsNullOrWhiteSpace(_reply))">ثبت پاسخ</MudButton>
-                            }
-                            else{<MudButton OnClick="()=>Select(appeal.StudentId)" Disabled="@Busy">پاسخ به اعتراض</MudButton>}
-                        }
-                    </details>
+                    <p>مجوز مشاهدهٔ جزئیات اعتراض‌ها را ندارید.</p>
                 }
-                @if(state.Appeals.Length==200){<p>حداکثر ۲۰۰ مورد در هر بار نمایش؛ اعتراض‌های بی‌پاسخ اول می‌آیند.</p>}
-            }
+                else if (SelectedAppeal is { } appeal)
+                {
+                    <MudButton OnClick="BackToAppeals" Disabled="@Busy" Variant="Variant.Outlined">بازگشت به جدول</MudButton>
+                    <dl class="review-summary">
+                        <div><dt>دانشجو</dt><dd>@appeal.StudentName</dd></div>
+                        <div><dt>زمان ثبت</dt><dd><bdi>@DateText(appeal.AtUtc)</bdi></dd></div>
+                        <div><dt>وضعیت</dt><dd>@AppealStatus(appeal)</dd></div>
+                    </dl>
+                    <h4>متن اعتراض</h4>
+                    <p class="review-message">@appeal.Text</p>
+                    @if (appeal.AnsweredUtc is { } answered)
+                    {
+                        <h4>پاسخ استاد · <bdi>@DateText(answered)</bdi></h4>
+                        <p class="review-message">@appeal.Reply</p>
+                    }
+                    else
+                    {
+                        <label class="review-reply">پاسخ استاد
+                            <textarea @bind="_reply" @bind:event="oninput" disabled="@Busy" rows="4" maxlength="1500"></textarea>
+                        </label>
+                        <MudButton OnClick="SendReply" Disabled="@(Busy || !ReplyDirty)" Color="Color.Primary" Variant="Variant.Filled">ثبت پاسخ</MudButton>
+                    }
+                }
+                else
+                {
+                    <div class="review-toolbar">
+                        <small>رکوردهای دریافت‌شده: @Fa(state.Appeals.Length) · بی‌پاسخ: @Fa(state.Appeals.Count(x => !x.AnsweredUtc.HasValue))</small>
+                        <label>فیلتر وضعیت
+                            <select @bind="_filter" disabled="@Busy">
+                                <option value="all">همه</option>
+                                <option value="pending">در انتظار پاسخ</option>
+                                <option value="answered">پاسخ‌داده‌شده</option>
+                            </select>
+                        </label>
+                    </div>
+                    <MudTable @key="_filter" T="ExamDesignAppealRow" Items="@VisibleAppeals(state)" Loading="@Busy"
+                              Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0" RowsPerPage="10">
+                        <HeaderContent>
+                            <MudTh>دانشجو</MudTh><MudTh>زمان ثبت</MudTh><MudTh>وضعیت بررسی</MudTh><MudTh>زمان پاسخ</MudTh><MudTh>اقدام</MudTh>
+                        </HeaderContent>
+                        <RowTemplate Context="row">
+                            <MudTd DataLabel="دانشجو">@row.StudentName</MudTd>
+                            <MudTd DataLabel="زمان ثبت"><bdi>@DateText(row.AtUtc)</bdi></MudTd>
+                            <MudTd DataLabel="وضعیت بررسی"><span class="@(row.AnsweredUtc.HasValue ? "review-badge complete" : "review-badge pending")">@AppealStatus(row)</span></MudTd>
+                            <MudTd DataLabel="زمان پاسخ"><bdi>@DateText(row.AnsweredUtc)</bdi></MudTd>
+                            <MudTd DataLabel="اقدام">
+                                <MudButton OnClick="() => Select(row.StudentId)" Disabled="@Busy" Variant="Variant.Text" Color="Color.Primary"
+                                           aria-label="@($"بررسی اعتراض {row.StudentName}")">جزئیات</MudButton>
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent><p>اعتراضی مطابق این فیلتر یافت نشد.</p></NoRecordsContent>
+                        <PagerContent><MudTablePager RowsPerPageString="ردیف در هر صفحه" /></PagerContent>
+                    </MudTable>
+                    @if (state.Appeals.Length == 200)
+                    { <p>سرور حداکثر ۲۰۰ اعتراض را برمی‌گرداند و موارد بی‌پاسخ را در اولویت قرار می‌دهد؛ فیلتر و صفحه‌بندی روی همین فهرست‌اند.</p> }
+                }
+            </section>
         }
         else if(state.CanPublish)
         {
@@ -101,6 +143,13 @@
     private bool? _pendingAutomatic;
     private string _reply="";
     private Guid? _replyTo;
+    private string _filter = "all";
+    private bool ReplyDirty => !string.IsNullOrWhiteSpace(_reply);
+    private ExamDesignAppealRow? SelectedAppeal => _status is { CanReply: true } state && _replyTo is Guid id
+        ? state.Appeals.FirstOrDefault(x => x.StudentId == id) : null;
+    private IEnumerable<ExamDesignAppealRow> VisibleAppeals(ExamDesignReleaseStatus state) => state.Appeals.Where(x =>
+        _filter == "all" || (_filter == "answered" && x.AnsweredUtc.HasValue) || (_filter == "pending" && !x.AnsweredUtc.HasValue));
+    private static string AppealStatus(ExamDesignAppealRow appeal) => appeal.AnsweredUtc.HasValue ? "پاسخ‌داده‌شده" : "در انتظار پاسخ";
     private string Root=>$"exam-design/offering/{Offering:D}/exam/{Exam:D}/results";
     private int _sheetHours = 72, _extensionHours = 24;
     private bool _fullStem, _showKey;
@@ -135,12 +184,16 @@
         await Post<bool>(Root+"/mode",new ExamDesignResultModeInput(automatic));
         await Load();
     },inlineErrors:true);
-    private void Select(Guid student){_replyTo=student;_reply="";}
+    private void Select(Guid student) { ClearError(); _replyTo=student; _reply=""; }
+    private void BackToAppeals() { ClearError(); _replyTo=null; _reply=""; }
     private Task Publish()=>Run(async()=>{await Post<bool>(Root+"/publish");_confirm=false;await Load();},inlineErrors:true);
     private Task SendReply()=>Run(async()=>
     {
-        if(_replyTo is not Guid student || string.IsNullOrWhiteSpace(_reply))return;
-        await Post<bool>($"{Root}/appeals/{student:D}",new ExamDesignAppealInput(_reply));
-        _replyTo=null;_reply="";await Load();
+        if (SelectedAppeal is not { AnsweredUtc: null } appeal || !ReplyDirty) return;
+        if (!await Post<bool>($"{Root}/appeals/{appeal.StudentId:D}",new ExamDesignAppealInput(_reply)))
+        { ShowInlineError("ثبت پاسخ تأیید نشد."); return; }
+        _reply="";
+        _status=null;
+        await Load();
     },inlineErrors:true);
 }
