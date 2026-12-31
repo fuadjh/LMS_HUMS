@@ -33,8 +33,9 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
         DemandEnabled();
         await access.AsTeacher(LmsPermissions.Teach, ct);
         var canManage = access.HasTeacher(LmsPermissions.Content);
+        var aiAvailable = canManage && await ai.BankEnabled(ct);
         return await BankScope().OrderBy(c => c.Title).ThenBy(c => c.Id)
-            .Select(c => new ExamBankManagedCourse(Id: c.Id, Code: c.Code, Title: c.Title, CanManage: canManage)).ToArrayAsync(ct);
+            .Select(c => new ExamBankManagedCourse(Id: c.Id, Code: c.Code, Title: c.Title, CanManage: canManage) { AiAvailable = aiAvailable }).ToArrayAsync(ct);
     }
     public async Task<ExamBankEntries> BankEntries(Guid course, int page, bool retired, CancellationToken ct)
     {
@@ -122,6 +123,14 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
         ExamDesignRules.ValidateQuestion(q);
         if (q.Options is not { Length: >= 4 and <= 6 } || q.Options.Any(string.IsNullOrWhiteSpace))
             throw LmsError.Invalid("برای سؤال تازهٔ بانک، ۴ تا ۶ گزینهٔ پُر و متفاوت وارد کنید.");
+        await EnsureBankEntrySpace(course, q, ct);
+        var entry = NewBankItem(q, course, null);
+        data.Db.Add(entry);
+        return await data.Finish(tx, entry.Id, entry.Id, ct);
+    });
+
+    private async Task EnsureBankEntrySpace(Guid course, ExamDesignQuestion q, CancellationToken ct)
+    {
         if (await OwnBank(course).CountAsync(ct) >= ExamDesignRules.MaxBank)
             throw LmsError.Conflict("ظرفیت سؤال‌های فعال بانک تکمیل است.");
         var fingerprint = ExamDesignRules.Norm(ExamDesignRules.Plain(q.Stem));
@@ -131,10 +140,7 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
             if (ExamDesignRules.Norm(ExamDesignRules.Plain(existing.Stem)) == fingerprint)
                 throw LmsError.Conflict("متن سؤال در بانک این درس (فعال یا ازرده‌خارج‌شده) تکراری است.");
         }
-        var entry = NewBankItem(q, course, null);
-        data.Db.Add(entry);
-        return await data.Finish(tx, entry.Id, entry.Id, ct);
-    });
+    }
 
     public async Task<ExamBankEditData> BankEdit(Guid course, Guid id, CancellationToken ct)
     {

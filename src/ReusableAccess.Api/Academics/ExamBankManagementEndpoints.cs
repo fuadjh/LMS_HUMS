@@ -25,6 +25,23 @@ internal static class ExamBankManagementEndpoints
             .WithName("lms.exam.bank.browse");
         course.MapGet("/export-parts", async (Guid course, IExamBankManagement s, CancellationToken ct) =>
             Data(await s.BankExportParts(course, ct))).WithName("lms.exam.bank.exportparts").RequireRateLimiting("lms-sensitive");
+        var ai = course.MapGroup("/ai");
+        ai.MapGet("/capabilities", async (Guid course, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.BankAiCapabilities(course, ct))).WithName("lms.exam.bank.ai.capabilities");
+        ai.MapPost("/source", async (Guid course, ExamDesignUpload input, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.ExtractBankAiSource(course, input, ct)))
+            .WithMetadata(new RequestSizeLimitAttribute(3 * 1024 * 1024), new LmsReadOnlyPost())
+            .RequireRateLimiting("lms-sensitive").WithName("lms.exam.bank.ai.source");
+        ai.MapPost("/samples", async (Guid course, ExamBankAiSampleRequest input, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.PreviewBankAiSamples(course, input, ct)))
+            .WithMetadata(new RequestSizeLimitAttribute(4096), new LmsReadOnlyPost()).WithName("lms.exam.bank.ai.samples");
+        ai.MapPost("/generate", async (Guid course, ExamBankAiGenerate input, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.GenerateBankAi(course, input, ct)))
+            .WithMetadata(new RequestSizeLimitAttribute(131_072))
+            .RequireRateLimiting("lms-ai").WithName("lms.exam.bank.ai.generate");
+        ai.MapPost("/save", async (Guid course, ExamBankAiSave input, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.SaveBankAi(course, input, ct)))
+            .WithMetadata(new RequestSizeLimitAttribute(300_000)).WithName("lms.exam.bank.ai.save");
         course.MapPost("/item", async (Guid course, ExamBankCreate input, IExamBankManagement s, CancellationToken ct) =>
             Data(await s.CreateBankEntry(course, input, ct))).WithMetadata(new RequestSizeLimitAttribute(300_000)).WithName("lms.exam.bank.create");
         course.MapGet("/item/{id:guid}", async (Guid course, Guid id, IExamBankManagement s, CancellationToken ct) =>

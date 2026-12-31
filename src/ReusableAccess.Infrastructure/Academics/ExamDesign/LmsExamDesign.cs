@@ -73,9 +73,9 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         q.BankId=x.Id;q.Level=(ExamDesignLevel?)x.Level;
         return q;
     }
-    private ExamDesignBankItem NewBankItem(ExamDesignQuestion q,Guid course,Guid? origin)
+    private ExamDesignBankItem NewBankItem(ExamDesignQuestion q,Guid course,Guid? origin,Guid? entryId=null)
     {
-        var id=Guid.NewGuid();
+        var id=entryId??Guid.NewGuid();
         var bankForm=Clone(q,false);bankForm.Points=null; // Baram belongs to a placement in an exam.
         return new(){Id=id,CourseId=course,OwnerId=access.ActorId,OriginExamId=origin,Level=(int?)q.Level,CreatedUtc=data.Now,
             Body=crypto.Pack("bank",id,course,access.ActorId,bankForm), Answer=crypto.Pack("bank-key",id,course,access.ActorId,new[]{q.Key!.Value})};

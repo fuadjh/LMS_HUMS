@@ -1,0 +1,271 @@
+@inherits LmsPage
+@implements IDisposable
+
+<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(Disabled || Busy)" OnClick="Open">✦ طراحی با هوش مصنوعی</MudButton>
+<AppModal Visible="@_open" VisibleChanged="VisibilityChanged" Title="طراحی با هوش مصنوعی در بانک درس"
+          Lead="@CourseTitle" Busy="@Busy" Error="@Error" Width="MaxWidth.Large">
+    <ChildContent>
+        <div class="bank-ai" dir="rtl">
+            <ol class="ai-steps" aria-label="گام‌های طراحی">
+                <li aria-current="@(_step == Step.Source ? "step" : null)">۱. منبع و مشخصات</li>
+                <li aria-current="@((_step == Step.Pick || _step == Step.Consent) ? "step" : null)">۲. نمونه‌ها و تأیید ارسال</li>
+                <li aria-current="@(_step == Step.Review ? "step" : null)">۳. بازبینی و ثبت</li>
+            </ol>
+            @if (Busy) { <MudProgressLinear Indeterminate="true" /><p role="status">در حال انجام عملیات…</p> }
+            @if (_step == Step.Source)
+            {
+                @if (_capabilities is null)
+                {
+                    @if (!Busy) { <MudButton OnClick="LoadCapabilities">تلاش دوباره برای دریافت تنظیمات</MudButton> }
+                }
+                else
+                {
+                    <fieldset class="ai-fields" disabled="@Busy">
+                        <label>فایل منبع سؤال
+                            <InputFile OnChange="ReadSource" accept="@(_capabilities.PdfText ? ".docx,.pdf" : ".docx")" />
+                        </label>
+                        <small>فرمت مجاز: Word (.docx)@(_capabilities.PdfText ? " یا PDF متنی (.pdf)" : "؛ استخراج PDF فعال نیست")؛ حداکثر ۲ مگابایت (۲٬۰۹۷٬۱۵۲ بایت). PDF اسکن‌شده پذیرفته نمی‌شود.</small>
+                        <label>گزیدهٔ آموزشی قابل ارسال
+                            <textarea rows="6" maxlength="@ExamBankAiLimits.MaxExcerptChars" @bind="_excerpt" @bind:event="oninput"></textarea>
+                        </label>
+                        <small>گزیده را بررسی کنید یا آن را دستی وارد کنید: ۷۰ تا ۱۶٬۰۰۰ نویسه. فایل کامل به AvalAI ارسال نمی‌شود.</small>
+                        <div class="ai-grid">
+                            <label>مبحث<input maxlength="100" @bind="_topic" /></label>
+                            <label>تعداد سؤال<input type="number" min="1" max="10" @bind="_count" /></label>
+                        </div>
+                    </fieldset>
+                }
+            }
+            else if (_step == Step.Pick)
+            {
+                <p>۱ تا ۳ سؤال فعال از همین بانک انتخاب کنید. انتخاب‌ها با تغییر صفحه یا جست‌وجو باقی می‌مانند.</p>
+                <div class="ai-actions">
+                    <input type="search" aria-label="جست‌وجوی نمونه" maxlength="140" @bind="_search" disabled="@Busy" />
+                    <MudButton Disabled="@Busy" OnClick="SearchSamples">جست‌وجو / بازخوانی</MudButton>
+                </div>
+                @if (_selected.Count > 0)
+                {
+                    <ul class="ai-selected" aria-label="نمونه‌های انتخاب‌شده">
+                        @foreach (var sample in _selected.Values)
+                        {
+                            <li @key="sample.Id">
+                                @(sample.Title ?? sample.Stem)
+                                <button type="button" disabled="@Busy" @onclick="() => Toggle(sample,false)">برداشتن</button>
+                            </li>
+                        }
+                    </ul>
+                    <MudButton Disabled="@Busy" OnClick="ClearSelection">پاک‌کردن انتخاب‌ها</MudButton>
+                }
+                @if (_samplePage is { } samplePage)
+                {
+                    <MudTable T="ExamBankEntry" Items="@(samplePage.Rows)" RowsPerPage="20" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent><MudTh>انتخاب</MudTh><MudTh>متن سؤال</MudTh><MudTh>مبحث</MudTh></HeaderContent>
+                        <RowTemplate Context="row">
+                            <MudTd DataLabel="انتخاب"><input @key="(row.Id,_checkboxVersion)" type="checkbox" checked="@_selected.ContainsKey(row.Id)"
+                                disabled="@Busy" aria-label="انتخاب این سؤال به عنوان الگو" @onchange="e => Toggle(row,e.Value is true)" /></MudTd>
+                            <MudTd DataLabel="متن سؤال">@row.Stem</MudTd>
+                            <MudTd DataLabel="مبحث">@(row.Topic ?? "—")</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>سؤالی پیدا نشد. اگر بانک خالی است، ابتدا در بانک سؤال دستی ثبت کنید.</NoRecordsContent>
+                    </MudTable>
+                    <div class="ai-actions">
+                        <MudButton Disabled="@(Busy || samplePage.Page <= 1)" OnClick="() => FindSamples(samplePage.Page - 1)">قبلی</MudButton>
+                        <span>صفحهٔ @Fa(samplePage.Page)</span>
+                        <MudButton Disabled="@(Busy || !samplePage.More)" OnClick="() => FindSamples(samplePage.Page + 1)">بعدی</MudButton>
+                    </div>
+                }
+            }
+            else if (_step == Step.Consent)
+            {
+                <p>فقط <b>مبحث، تعداد، گزیدهٔ زیر و متن و گزینه‌های نمونه‌ها</b> ارسال می‌شود؛ نه فایل، نه کل بانک و نه کلید نمونه‌ها.</p>
+                <details><summary>گزیدهٔ منبع (@Fa(_excerpt.Trim().Length) نویسه)</summary><p class="ai-source">@_excerpt.Trim()</p></details>
+                <p><b>مبحث:</b> @_topic · <b>تعداد:</b> @Fa(_count)</p>
+                @foreach (var example in _preview)
+                {
+                    <div class="ai-sample"><p>@example.Stem</p><ol>@foreach (var option in example.Options) { <li>@option</li> }</ol></div>
+                }
+                <label class="ai-check"><input type="checkbox" @bind="_consent" disabled="@Busy" />
+                    محتوای بالا را بازبینی کرده‌ام؛ مجاز به ارسال آن هستم و دادهٔ شخصی، نمره یا محتوای محرمانه ندارد.</label>
+            }
+            else if (Current is { } draft)
+            {
+                <p>پیشنهاد @Fa(_position+1) از @Fa(_drafts.Length) · ثبت‌شده: @Fa(_saved) · ردشده: @Fa(_rejected)</p>
+                <p class="ai-sample">در صورت تغییر سؤال، سازگاری شاهد منبع و کلید را دوباره بررسی کنید.</p>
+                <LmsExamQuestionEditor @key="draft.Question.Id" @ref="_editor" Question="@draft.Question" Disabled="@Busy" ForBank="true" OptionLimit="4" />
+                <label class="ai-check"><input type="checkbox" @bind="_reviewed" disabled="@Busy" />
+                    متن، چهار گزینه، کلید و انطباق با منبع را بررسی و تأیید کردم.</label>
+            }
+            else
+            {
+                <p role="status">بازبینی پایان یافت. ثبت‌شده: @Fa(_saved) · ردشده: @Fa(_rejected).</p>
+            }
+            @if (_confirmClose)
+            {
+                <div class="ai-sample" role="alert">
+                    پیشنهادهای بازبینی‌نشده با بستن پنجره کنار گذاشته می‌شوند؛ ثبت‌های قبلی باقی می‌مانند.
+                    <div class="ai-actions">
+                        <MudButton Disabled="@Busy" OnClick="KeepOpen">ادامهٔ بازبینی</MudButton>
+                        <MudButton Disabled="@Busy" Color="Color.Warning" OnClick="Close">بستن پنجره</MudButton>
+                    </div>
+                </div>
+            }
+        </div>
+    </ChildContent>
+    <Actions>
+        @switch (_step)
+        {
+            case Step.Source:
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || _capabilities is null)" OnClick="NextToSamples">انتخاب نمونه‌ها</MudButton>
+                break;
+            case Step.Pick:
+                <MudButton Disabled="@Busy" OnClick="BackToSource">بازگشت</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || _selected.Count == 0)" OnClick="Preview">پیش‌نمایش ارسال</MudButton>
+                break;
+            case Step.Consent:
+                <MudButton Disabled="@Busy" OnClick="BackToSamples">بازگشت به نمونه‌ها</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || !_consent)" OnClick="Generate">دریافت پیشنهاد از AvalAI</MudButton>
+                break;
+            case Step.Review when Current is not null:
+                <MudButton Disabled="@Busy" Color="Color.Warning" OnClick="Reject">رد این پیشنهاد</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || !_reviewed)" OnClick="Save">تأیید و ثبت در بانک</MudButton>
+                break;
+        }
+        @if (!_confirmClose) { <MudButton Disabled="@Busy" OnClick="AskClose">بستن</MudButton> }
+    </Actions>
+</AppModal>
+
+@code {
+    [Parameter, EditorRequired] public Guid CourseId { get; set; }
+    [Parameter] public string? CourseTitle { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback BankChanged { get; set; }
+    private enum Step { Source, Pick, Consent, Review }
+    private Step _step;
+    private readonly CancellationTokenSource _life = new();
+    private readonly Dictionary<Guid,ExamBankEntry> _selected = new();
+    private bool _open, _consent, _reviewed, _confirmClose;
+    private string _topic = "", _excerpt = "", _search = "", _appliedSearch = "";
+    private int _count = 3, _position, _saved, _rejected, _checkboxVersion;
+    private ExamBankAiCapabilities? _capabilities;
+    private ExamBankBrowse? _samplePage;
+    private ExamBankAiSampleRef[] _references = [];
+    private ExamBankAiStyleSample[] _preview = [];
+    private ExamBankAiDraft[] _drafts = [];
+    private LmsExamQuestionEditor? _editor;
+    private ExamBankAiDraft? Current => _position < _drafts.Length ? _drafts[_position] : null;
+    private string Root => $"exam-banks/{CourseId:D}";
+
+    private Task Work(Func<CancellationToken,Task> action) => Run(async ()=>
+    {
+        var ct=_life.Token;
+        try { await action(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (IOException) { ShowInlineError("خواندن فایل کامل نشد؛ فایل را دوباره انتخاب کنید."); }
+    },inlineErrors:true);
+    private Task<T> Send<T>(string path,object payload,CancellationToken ct) => Api.PostAsync<T>($"api/lms/{Root}/ai/{path}",payload,ct);
+    private Task Open()
+    {
+        if (Busy || Disabled || _open) return Task.CompletedTask;
+        _open=true; _step=Step.Source; _count=3;
+        return LoadCapabilities();
+    }
+    private Task LoadCapabilities() => Work(async ct => _capabilities=await Get<ExamBankAiCapabilities>(Root+"/ai/capabilities",ct));
+    private Task ReadSource(InputFileChangeEventArgs e) => Work(async ct =>
+    {
+        var file=e.File;
+        var kind=Path.GetExtension(file.Name).ToLowerInvariant() switch
+        {
+            ".docx"=>"docx", ".pdf" when _capabilities?.PdfText==true=>"pdf",
+            _=>throw new ArgumentException(_capabilities?.PdfText==true ? "فایل Word (.docx) یا PDF متنی انتخاب کنید." : "فقط فایل Word (.docx) قابل بارگذاری است.")
+        };
+        if (file.Size is <=0 or >ExamBankAiLimits.MaxFileBytes) throw new ArgumentException("فایل خالی است یا حجم آن از ۲ مگابایت بیشتر است.");
+        using var bytes=new MemoryStream();
+        await using (var stream=file.OpenReadStream(ExamBankAiLimits.MaxFileBytes,ct)) await stream.CopyToAsync(bytes,ct);
+        _excerpt=await Send<string>("source",new ExamDesignUpload { Kind=kind,Bytes=bytes.ToArray() },ct);
+    });
+    private Task NextToSamples() => Work(async ct =>
+    {
+        if (string.IsNullOrWhiteSpace(_topic)) throw new ArgumentException("مبحث سؤال را مشخص کنید.");
+        if (_count is <1 or >ExamBankAiLimits.MaxQuestions) throw new ArgumentException("تعداد سؤال باید بین ۱ و ۱۰ باشد.");
+        if (_excerpt.Trim().Length is <ExamBankAiLimits.MinExcerptChars or >ExamBankAiLimits.MaxExcerptChars)
+            throw new ArgumentException("برای طراحی سؤال، گزیده‌ای با ۷۰ تا ۱۶٬۰۰۰ نویسه وارد کنید.");
+        _step=Step.Pick;
+        if (_samplePage is null) await FetchSamples(1,"",ct);
+    });
+    private Task SearchSamples() => Work(ct => FetchSamples(1,_search,ct));
+    private Task FindSamples(int page) => Work(ct => FetchSamples(page,_appliedSearch,ct));
+    private void ClearSelection() { if (!Busy) { _selected.Clear(); ClearError(); } }
+    private async Task FetchSamples(int page,string search,CancellationToken ct)
+    {
+        _samplePage=await Get<ExamBankBrowse>($"{Root}/browse?page={page}&term={Q(search)}",ct);
+        _appliedSearch=search;
+    }
+    private void Toggle(ExamBankEntry row,bool add)
+    {
+        if (Busy) return;
+        ClearError();
+        if (!add) _selected.Remove(row.Id);
+        else if (_selected.Count < ExamBankAiLimits.MaxSamples || _selected.ContainsKey(row.Id)) _selected[row.Id]=row;
+        else { _checkboxVersion++; Snack.Add("حداکثر سه نمونه می‌توانید انتخاب کنید.",Severity.Warning); }
+    }
+    private Task Preview() => Work(async ct =>
+    {
+        var refs=_selected.Values.Select(r=>new ExamBankAiSampleRef(r.Id,r.Revision)).ToArray();
+        _preview=await Send<ExamBankAiStyleSample[]>("samples",new ExamBankAiSampleRequest(refs),ct);
+        _references=refs; _consent=false; _step=Step.Consent;
+    });
+    private void BackToSource() { ClearError(); _step=Step.Source; _consent=false; }
+    private void BackToSamples() { ClearError(); _step=Step.Pick; _consent=false; }
+    private Task Generate() => Work(async ct =>
+    {
+        if (!_consent || _step!=Step.Consent) return;
+        _consent=false; // A second request, including retries after an error, needs a new confirmation.
+        var drafts=await Send<ExamBankAiDraft[]>("generate",new ExamBankAiGenerate
+        {
+            Topic=_topic.Trim(),Excerpt=_excerpt.Trim(),Total=_count,Samples=_references,AcceptExternalTransfer=true
+        },ct);
+        if (drafts.Length==0)
+        {
+            Snack.Add("پیشنهاد قابل بازبینی دریافت نشد. گزیده یا مبحث را تغییر دهید.",Severity.Warning);
+            return;
+        }
+        _drafts=drafts; _step=Step.Review; _position=0; _reviewed=false;
+        if (drafts.Length<_count) Snack.Add($"از {Fa(_count)} سؤال، {Fa(drafts.Length)} پیشنهاد معتبر رسید.",Severity.Warning);
+    });
+    private Task Save() => Work(async ct =>
+    {
+        if (Current is not { } draft || _editor is null || !_reviewed) return;
+        var q=draft.Question;
+        if (q.Key is not int key || key<1 || key>4 || q.Options.Length!=4 || q.Options.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("چهار گزینهٔ پُر و یک کلید معتبر لازم است.");
+        var text=await _editor.ReadStemAsync();
+        await Send<Guid>("save",new ExamBankAiSave
+        {
+            DraftId=q.Id,Receipt=draft.Receipt,Reviewed=true,
+            Question=new(q.Title,text,q.Topic,q.Level,q.Options,key,new(q.Bloom,q.Seconds,q.Weight,q.Penalty,q.Source,q.Rationale))
+        },ct);
+        _saved++;
+        Advance();
+        Snack.Add("سؤال در بانک همین درس ثبت شد.",Severity.Success);
+    });
+    private void Reject() { if (!Busy && Current is not null) { _rejected++; Advance(); } }
+    private void Advance() { _position++; _reviewed=false; _editor=null; _confirmClose=false; ClearError(); }
+    private Task VisibilityChanged(bool visible) => visible ? Task.CompletedTask : AskClose();
+    private Task AskClose()
+    {
+        if (Busy) return Task.CompletedTask;
+        if (Current is not null) { _confirmClose=true; return Task.CompletedTask; }
+        return Close();
+    }
+    private void KeepOpen() => _confirmClose=false;
+    private async Task Close()
+    {
+        if (Busy) return;
+        var refresh=_saved>0;
+        _open=false; _consent=false; _reviewed=false; _confirmClose=false; _capabilities=null;
+        _drafts=[]; _preview=[]; _references=[]; _selected.Clear(); _samplePage=null; _editor=null;
+        _topic=_excerpt=_search=_appliedSearch=""; _saved=_rejected=_position=0; ClearError();
+        if (refresh) await BankChanged.InvokeAsync();
+    }
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

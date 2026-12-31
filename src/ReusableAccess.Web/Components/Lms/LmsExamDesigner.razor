@@ -546,7 +546,10 @@ else if (_context is { Enabled:true })
                     else
                     {
                         <p>فایل در سرور LMS پردازش می‌شود؛ فقط گزیدهٔ زیر پس از تأیید، به AvalAI می‌رود.</p>
-                        <label>پیوست آموزشی (DOCX@(_context?.PdfText==true?" یا PDF متنی":""))<InputFile OnChange="ReadAi" accept="@(_context?.PdfText==true?".docx,.pdf":".docx")" /></label>
+                        <label>فایل منبع سؤال
+                            <InputFile OnChange="ReadAi" accept="@(_context?.PdfText==true?".docx,.pdf":".docx")" />
+                        </label>
+                        <small class="lms-muted">فرمت مجاز: Word (.docx)@(_context?.PdfText==true ? " یا PDF متنی (.pdf)" : "؛ استخراج PDF فعال نیست")؛ حداکثر ۲ مگابایت (۲٬۰۹۷٬۱۵۲ بایت). PDF اسکن‌شده پذیرفته نمی‌شود. در صورت نیاز، گزیده را تا ۱۶٬۰۰۰ نویسه دستی وارد کنید.</small>
                         <label>گزیدهٔ مجاز، قابل ویرایش<textarea rows="4" maxlength="16000" value="@_excerpt" @oninput="AiTextChanged"></textarea></label>
                         <label class="exam-check"><input type="checkbox" @bind="_consent" /> مجاز به ارسال این گزیده هستم؛ دادهٔ بیمار، دانشجو، نمره یا محتوای محرمانهٔ بانک در آن نیست.</label>
                         <button type="button" class="course-btn quiet" disabled="@(!_consent || !QuotasValid)" @onclick="Suggest">پیشنهاد سؤال براساس گزیده</button>

@@ -37,6 +37,11 @@
                 @if (CanManage)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="StartCreate">+ سؤال جدید</MudButton>
+                    @if (selectedCourse.AiAvailable)
+                    {
+                        <LmsExamBankAiWizard @key="selectedCourse.Id" CourseId="@selectedCourse.Id" CourseTitle="@selectedCourse.Title"
+                                             Disabled="@Busy" BankChanged="RefreshAfterAi" />
+                    }
                 }
             </div>
             <fieldset class="bank-filters" disabled="@Busy">
@@ -213,6 +218,12 @@
         return Load(1);
     }
     private Task Refresh() => Work(ct => Fetch(_page?.Page ?? 1, true, ct));
+    private Task RefreshAfterAi()
+    {
+        ResetExport();
+        _state = "active"; _topic = _term = _scenario = ""; _difficulty = -1; _page = null;
+        return Refresh();
+    }
     private Task Load(int page) => Work(ct => Fetch(page, false, ct));
     private Task<ExamBankBrowse> GetPage(int page, bool topics, CancellationToken ct)
     {

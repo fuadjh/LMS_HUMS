@@ -6,7 +6,10 @@ public sealed record ExamBankQuestionDetails(ExamDesignBloom? Bloom, int? Second
     string? Source, string? Rationale);
 public sealed record ExamBankCreate(string? Title, string Stem, string? Topic, ExamDesignLevel? Level, string?[] Options,
     int? Key, ExamBankQuestionDetails? Details);
-public sealed record ExamBankManagedCourse(Guid Id, string Code, string Title, bool CanManage);
+public sealed record ExamBankManagedCourse(Guid Id, string Code, string Title, bool CanManage)
+{
+    public bool AiAvailable { get; init; }
+}
 public sealed record ExamBankEntry(Guid Id, Guid Revision, string? Title, string Stem, string? Topic, ExamDesignLevel? Level, DateTimeOffset? RetiredUtc)
 {
     public ExamBankOrigin Origin { get; init; }
