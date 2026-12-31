@@ -129,7 +129,7 @@ public partial class LmsExamDesigner
         _=>"فقط برای دانشجویان همین گروه، در زمان‌بندی تعیین‌شده."
     };
     private void MarkDirty(){if(!Locked){_dirty=true;_actionConfirm=false;}}
-    private static string BankReason(string s)=>s switch{"conflict"=>"تعارض کلید یا سناریو","duplicate"=>"تکراری","similar"=>"مشابه؛ به بانک افزوده نشد",_=>"ظرفیت بانک پر است"};
+    private static string BankReason(string s)=>s switch{"conflict"=>"تعارض کلید یا سناریو","duplicate"=>"تکراری","similar"=>"مشابه؛ به بانک افزوده نشد","retired"=>"نسخهٔ بانکی از رده خارج شده؛ دوباره وارد بانک نشد",_=>"ظرفیت بانک پر است"};
     private Task CompareWithBank(Guid id)=>Run(async()=>_comparison=await Get<ExamDesignQuestion>($"{Root}/bank/{id:D}",_life.Token),inlineErrors:true);
     private void LoadForm(ExamDesignForm f,ExamDesignDetail? detail,int step)
     {

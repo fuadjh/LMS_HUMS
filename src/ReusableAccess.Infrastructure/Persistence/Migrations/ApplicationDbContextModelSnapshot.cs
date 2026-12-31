@@ -968,6 +968,11 @@ namespace ReusableAccess.Infrastructure.Persistence.Migrations
             AcademicStudyMediaSchemaV12.Build(modelBuilder);
             AcademicExamDesignSchemaV13.Build(modelBuilder);
             AcademicExamResultsSchemaV14.Build(modelBuilder);
+            modelBuilder.Entity("ReusableAccess.Domain.Academics.ExamDesignBankItem", b =>
+            {
+                b.Property<DateTimeOffset?>("RetiredUtc").HasColumnType("datetimeoffset");
+                b.Property<Guid?>("ManagementRevision").HasColumnType("uniqueidentifier").IsConcurrencyToken();
+            });
 #pragma warning restore 612, 618
         }
     }

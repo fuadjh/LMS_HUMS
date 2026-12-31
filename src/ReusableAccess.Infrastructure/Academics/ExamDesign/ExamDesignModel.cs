@@ -43,6 +43,8 @@ internal static class ExamDesignModel
         });
         model.Entity<ExamDesignBankItem>(b =>
         {
+            b.Property(x => x.RetiredUtc).HasColumnType("datetimeoffset");
+            b.Property(x => x.ManagementRevision).HasColumnType("uniqueidentifier").IsConcurrencyToken();
             b.Property(x => x.Id).HasColumnType("uniqueidentifier").ValueGeneratedNever();
             b.Property(x => x.OwnerId).HasColumnType("uniqueidentifier");
             b.Property(x => x.CourseId).HasColumnType("uniqueidentifier");

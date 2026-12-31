@@ -1,0 +1,10 @@
+namespace ReusableAccess.Contracts;
+public sealed record ExamBankCourse(Guid Id, string Code, string Title, bool CanManage);
+public sealed record ExamBankEntry(Guid Id, Guid Revision, string? Title, string Stem, string? Topic, ExamDesignLevel? Level, DateTimeOffset? RetiredUtc);
+public sealed record ExamBankEntries(ExamBankEntry[] Rows, int Page, bool More, int ExportParts);
+public sealed record ExamBankEditData(Guid Revision, ExamDesignQuestion Question, bool LockedScenario);
+public sealed record ExamBankUpdate(Guid Revision, string? Title, string Stem, string? Topic, ExamDesignLevel? Level, string?[] Options, int Key);
+public sealed record ExamBankRetire(Guid Revision);
+public sealed record ExamBankWorkbookInput(byte[] Bytes);
+public sealed record ExamBankWorkbookRow(int Line, string Status, string? Detail = null);
+public sealed record ExamBankImportReport(ExamBankWorkbookRow[] Rows, bool CanImport, int Imported);

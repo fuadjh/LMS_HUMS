@@ -32,7 +32,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         catch(DbUpdateConcurrencyException){throw LmsError.Conflict("تغییر هم‌زمان؛ ابتدا بازخوانی کنید.");}
         catch(SqlException ex) when(ex.Number==1205){throw LmsError.Conflict("عملیات هم‌زمان؛ پیش از تکرار وضعیت را بررسی کنید.");}
     }
-    private IQueryable<ExamDesignBankItem> OwnBank(Guid course)=>data.Read<ExamDesignBankItem>().Where(x=>x.CourseId==course && x.OwnerId==access.ActorId);
+    private IQueryable<ExamDesignBankItem> OwnBank(Guid course)=>data.Read<ExamDesignBankItem>().Where(x=>x.CourseId==course && x.OwnerId==access.ActorId && x.RetiredUtc==null);
     private IQueryable<ExamDesignDraft> Own(IQueryable<ExamDesignDraft> q,Guid offering)=>q.Where(x=>x.OfferingId==offering && x.OwnerId==access.ActorId);
     private async Task<ExamDesignDraft> OwnExam(Guid offering,Guid id,bool tracking,CancellationToken ct)=>
         await Own(tracking?data.Db.Set<ExamDesignDraft>():data.Read<ExamDesignDraft>(),offering).SingleOrDefaultAsync(x=>x.Id==id,ct)??throw LmsError.Missing();
@@ -278,6 +278,9 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             return await data.Finish(tx,new ExamDesignSaved(exam!.Id,exam.Revision,0,[]),exam.Id,ct);
         }
         var known=await OwnBank(course).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
+        var retiredStems = new HashSet<string>(StringComparer.Ordinal);
+        await foreach (var retired in BankRows(course).Where(r => r.RetiredUtc != null).AsAsyncEnumerable().WithCancellation(ct))
+            retiredStems.Add(ExamDesignRules.Norm(ExamDesignRules.Plain(BankBody(retired).Stem)));
         var pool=new List<ExamDesignRules.Similar>();
         foreach(var r in known){ct.ThrowIfCancellationRequested();pool.Add(new(BankBody(r,true)));}
         double threshold=config.GetValue<double?>("ExamDesign:SimilarityThreshold")??.85;
@@ -298,6 +301,8 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
                 review.Add(new(index,best.Item.BankId,conflict?"conflict":score==1?"duplicate":"similar",(int)Math.Round(score*100)));
                 continue;
             }
+            if (retiredStems.Contains(find.Stem))
+            { review.Add(new(index,null,"retired",null));continue; }
             if(pool.Count>=ExamDesignRules.MaxBank)
             { review.Add(new(index,null,"capacity",null));continue; }
             if(q.KeepScenarioTogether)

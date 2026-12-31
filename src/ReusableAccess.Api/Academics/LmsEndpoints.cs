@@ -166,6 +166,7 @@ public static class LmsEndpoints
             Send(s, new CompleteLearningLessonCommand(id, lesson, edit.Completed), ct)).WithName("lms.learning.completion");
         r.MapLmsStudio();
         r.MapExamDesign();
+        r.MapExamBankManagement();
         r.MapExamAnswerSheet();
         r.MapOnlineClasses();
         r.MapAiAdmin();

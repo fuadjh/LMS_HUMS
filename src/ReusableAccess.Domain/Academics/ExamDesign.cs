@@ -30,6 +30,8 @@ public sealed class ExamDesignDraft
 }
 public sealed class ExamDesignBankItem
 {
+    public DateTimeOffset? RetiredUtc { get; set; }
+    public Guid? ManagementRevision { get; set; }
     public Guid Id { get; set; }
     public Guid OwnerId { get; set; }
     public Guid CourseId { get; set; }

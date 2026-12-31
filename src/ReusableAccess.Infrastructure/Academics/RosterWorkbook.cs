@@ -27,7 +27,7 @@ internal static class RosterWorkbook
     }
 
     // Read only the first worksheet of the supplied template; never evaluate formulas or relationships.
-    internal static RawRow[] ReadRaw(Stream stream, string[] expected, int[] textColumns, bool strict)
+    internal static RawRow[] ReadRaw(Stream stream, string[] expected, int[] textColumns, bool strict, int maxCellLength = 750)
     {
         try
         {
@@ -47,7 +47,7 @@ internal static class RosterWorkbook
             var used = new HashSet<int>();
             foreach (var (row, index) in rows.Skip(1).Select((r, i) => (r, i)))
             {
-                var (v, error) = Cells(row, shared, expected.Length, textColumns, strict);
+                var (v, error) = Cells(row, shared, expected.Length, textColumns, strict, maxCellLength);
                 if (error is null && v.All(string.IsNullOrWhiteSpace)) continue;
                 var line = int.TryParse(row.Attribute("r")?.Value, out var n) && n is >= 2 and <= 1048576 ? n : index + 2;
                 if (!used.Add(line)) throw LmsError.Invalid("شمارهٔ ردیف تکراری است.");
