@@ -64,7 +64,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     {
         Id=newId?Guid.NewGuid():q.Id, OriginalNumber=q.OriginalNumber, BankId=q.BankId, Title=q.Title, Stem=q.Stem, Options=q.Options.ToArray(),
         Key=key?q.Key:null, Level=q.Level, Topic=q.Topic, WordLabel=q.WordLabel, Points=q.Points, Bloom=q.Bloom, ScenarioTitle=q.ScenarioTitle, Scenario=q.Scenario, KeepScenarioTogether=q.KeepScenarioTogether,
-        BankCluster=q.BankCluster,ClusterSize=q.ClusterSize,Seconds=q.Seconds, Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed
+        BankCluster=q.BankCluster,ClusterSize=q.ClusterSize,Seconds=q.Seconds, Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed,BankOrigin=q.BankOrigin
     };
     private ExamDesignQuestion BankBody(ExamDesignBankItem x,bool key=false)
     {
@@ -131,10 +131,17 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         return new(true, rows.Take(PageSize).ToArray(), page, rows.Length > PageSize);
     }
 
+    public async Task<ExamDesignContext> Context(Guid offering,CancellationToken ct)
+    {
+        if(!Enabled)return new(false,false,false,"","","");
+        var info=await Teacher(offering,false,ct);
+        return new(true,ai.Enabled,ai.PdfText,info.Course.Title,info.Offering.GroupCode,TermLabel(info));
+    }
+
     public async Task<ExamDesignHome> Home(Guid offering,CancellationToken ct)
     {
-        if(!Enabled)return new(false,false,false,"","","",[],[]);
-        var info=await Teacher(offering,false,ct);
+        var context=await Context(offering,ct);
+        if(!context.Enabled)return new(false,false,false,"","","",[],[]);
         var self=access.ActorId;
         var list=await (from r in data.Read<ExamDesignDraft>()
                         join o in data.Read<Offering>() on r.OfferingId equals o.Id
@@ -142,10 +149,12 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
                         join t in data.Read<Term>() on o.TermId equals t.Id
                         where r.OwnerId==self && o.LeadId==self
                         orderby (o.Id==offering) descending, r.CreatedUtc descending
-                        select new {r,o.GroupCode,c.Title,t.Year,t.Season}).Take(300).ToArrayAsync(ct);
-        var mapped=list.Select(x=>new ExamDesignRow(x.r.Id,x.r.OfferingId,x.Title,x.GroupCode,LmsError.Season(x.Season)+" "+x.Year,x.r.Title,
-            x.r.CreatedUtc,x.r.StartsUtc,(ExamDesignMode)x.r.Mode,(ExamDesignState)x.r.State,(ExamDesignHeld)x.r.Held,x.r.Count)).ToArray();
-        return new(true,ai.Enabled,ai.PdfText,info.Course.Title,info.Offering.GroupCode,TermLabel(info),mapped.Where(x=>x.OfferingId==offering).ToArray(),mapped);
+                        // The library is a summary: don't materialize protected exam blobs.
+                        select new {r.Id,r.OfferingId,CourseTitle=c.Title,o.GroupCode,t.Year,t.Season,
+                            r.Title,r.CreatedUtc,r.StartsUtc,r.Mode,r.State,r.Held,r.Count}).Take(300).ToArrayAsync(ct);
+        var mapped=list.Select(x=>new ExamDesignRow(x.Id,x.OfferingId,x.CourseTitle,x.GroupCode,LmsError.Season(x.Season)+" "+x.Year,x.Title,
+            x.CreatedUtc,x.StartsUtc,(ExamDesignMode)x.Mode,(ExamDesignState)x.State,(ExamDesignHeld)x.Held,x.Count)).ToArray();
+        return new(true,context.Ai,context.PdfText,context.Course,context.Group,context.Term,mapped.Where(x=>x.OfferingId==offering).ToArray(),mapped);
     }
     public async Task<ExamDesignBankPage> Bank(Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int page,CancellationToken ct,string? tab=null)
     {
@@ -175,7 +184,7 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             total++;
             if (tab == "none" && norm.Length != 0 || active is not null && norm != active) continue;
             if (skip > 0) { skip--; continue; }
-            if (result.Count <= PageSize) result.Add(new(row.Id,v.Stem,v.Level,v.Topic,v.ScenarioTitle,row.OriginExamId));
+            if (result.Count <= PageSize) result.Add(new(row.Id,v.Stem,v.Level,v.Topic,v.ScenarioTitle,row.OriginExamId) { Origin=v.BankOrigin });
         }
         return new(result.Take(PageSize).ToArray(),page,result.Count>PageSize)
         {
@@ -193,12 +202,12 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
     {
         var info=await Teacher(offering,true,ct);var db=OwnBank(info.Course.Id);
         var row=await db.SingleOrDefaultAsync(x=>x.Id==item,ct)??throw LmsError.Missing();var q=BankBody(row,true);
-        if(!q.KeepScenarioTogether)return [Clone(q,newId:true)];
+        if(!q.KeepScenarioTogether)return [BankPlacement(q,offering)];
         var rows=await db.Where(x=>x.OriginExamId==row.OriginExamId).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
         var group=rows.Select(x=>(R:x,Q:BankBody(x))).Where(x=>x.Q.KeepScenarioTogether && q.BankCluster.HasValue && x.Q.BankCluster==q.BankCluster)
             .OrderBy(x=>x.Q.OriginalNumber).ThenBy(x=>x.R.Id).ToArray();
         if(group.Length!=q.ClusterSize)throw LmsError.Conflict("سناریوی یکپارچه در بانک کامل نیست؛ از بانک آزمون انتخاب کنید.");
-        return group.Select(x=>Clone(BankBody(x.R,true),newId:true)).ToArray();
+        return group.Select(x=>BankPlacement(BankBody(x.R,true),offering)).ToArray();
     }
     public async Task<ExamDesignQuickResult> Quick(Guid offering,ExamDesignQuickInput input,CancellationToken ct)
     {
@@ -229,53 +238,57 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             var take=singles.Where(x=>(int)x.Q.Level!.Value==i+1).OrderBy(_=>RandomNumberGenerator.GetInt32(int.MaxValue)).Take(need[i]).ToArray();
             chosen.AddRange(take.Select(x=>x.Row));need[i]-=take.Length;
         }
-        return new(chosen.Select(x=>Clone(BankBody(x,true),newId:true)).ToArray(),new(need[0],need[1],need[2],need[3]));
+        return new(chosen.Select(x=>BankPlacement(BankBody(x,true),offering)).ToArray(),new(need[0],need[1],need[2],need[3]));
     }
     public async Task<ExamDesignImport> InspectWord(Guid offering,ExamDesignUpload input,CancellationToken ct)
     { await Teacher(offering,true,ct);return ExamDesignOfficeFiles.Import(input.Bytes,ct); }
     public async Task<string> ExtractSource(Guid offering,ExamDesignUpload input,CancellationToken ct)
     { await Teacher(offering,true,ct);return await ai.Extract(input,ct); }
     public async Task<ExamDesignQuestion[]> Suggest(Guid offering,ExamDesignAiInput input,CancellationToken ct)
-    { await Teacher(offering,true,ct);return await ai.Generate(input,ct); }
+    {
+        await Teacher(offering,true,ct);
+        var suggestions = await ai.Generate(input,ct);
+        foreach (var q in suggestions) StampAiOrigin(q, offering, ExamBankOrigin.Ai);
+        return suggestions;
+    }
 
     public Task<ExamDesignSaved> Save(Guid offering,ExamDesignForm input,CancellationToken ct)=>Write(async ()=>
     {
+        if (input.Mode == ExamDesignMode.Bank)
+            throw LmsError.Invalid("سؤال مستقل را از تب مدیریت بانک سؤال ثبت کنید.");
         ExamDesignRules.Validate(input);
         await using var tx=await data.Transaction(ct);
         var info=await Teacher(offering,true,ct); var course=info.Course.Id;
-        ExamDesignDraft? exam=null;
+        ExamDesignDraft exam;
         ExamDesignForm? priorForm=null;
-        if(input.Mode!=ExamDesignMode.Bank)
+        if(input.ExpectedRevision.HasValue)
         {
-            if(input.ExpectedRevision.HasValue)
+            exam=await OwnExam(offering,input.Id,true,ct);
+            Rev(exam.Revision,input.ExpectedRevision);
+            if(exam.State!=N(ExamDesignState.Draft) || exam.Mode!=(int)input.Mode || exam.QuestionApproved)
+                throw LmsError.Conflict("این نسخه قابل ویرایش نیست؛ برای تغییر مسیر یک پیش‌نویس تازه بسازید.");
+            priorForm=Body(exam,true);
+            if(History(exam).QuestionIssue is not null)
             {
-                exam=await OwnExam(offering,input.Id,true,ct);
-                Rev(exam.Revision,input.ExpectedRevision);
-                if(exam.State!=N(ExamDesignState.Draft) || exam.Mode!=(int)input.Mode || exam.QuestionApproved)
-                    throw LmsError.Conflict("این نسخه قابل ویرایش نیست؛ برای تغییر مسیر یک پیش‌نویس تازه بسازید.");
-                priorForm=Body(exam,true);
-                if(History(exam).QuestionIssue is not null)
-                {
-                    if(input.StartsUtc!=priorForm.StartsUtc || input.Minutes!=priorForm.Minutes)
-                        throw LmsError.Conflict("در اصلاح سؤال ارجاع‌شده، زمان و مدت اجرایی به قوت خود باقی می‌ماند.");
-                }
-            }
-            else
-            {
-                if(await data.Read<ExamDesignDraft>().AnyAsync(x=>x.Id==input.Id,ct)) throw LmsError.Conflict("همین طرح قبلاً ثبت شده است؛ فهرست را بازخوانی کنید.");
-                exam=new(){Id=input.Id,OfferingId=offering,CourseId=course,OwnerId=access.ActorId,Mode=(int)input.Mode,
-                    State=N(ExamDesignState.Draft),CreatedUtc=data.Now};
-                data.Db.Add(exam);
+                if(input.StartsUtc!=priorForm.StartsUtc || input.Minutes!=priorForm.Minutes)
+                    throw LmsError.Conflict("در اصلاح سؤال ارجاع‌شده، زمان و مدت اجرایی به قوت خود باقی می‌ماند.");
             }
         }
-        else if(input.ExpectedRevision.HasValue)throw LmsError.Invalid("ثبت بانک، ویرایش آزمون موجود نیست.");
+        else
+        {
+            if(await data.Read<ExamDesignDraft>().AnyAsync(x=>x.Id==input.Id,ct)) throw LmsError.Conflict("همین طرح قبلاً ثبت شده است؛ فهرست را بازخوانی کنید.");
+            exam=new(){Id=input.Id,OfferingId=offering,CourseId=course,OwnerId=access.ActorId,Mode=(int)input.Mode,
+                State=N(ExamDesignState.Draft),CreatedUtc=data.Now};
+            data.Db.Add(exam);
+        }
+        ResolveDraftOrigins(input, priorForm, offering);
         // Do not trust a profile supplied by a client; neither an edit nor a refresh can downgrade it.
         input.CenterPaperVersion=input.Mode==ExamDesignMode.Center
             ? priorForm?.CenterPaperVersion??ExamDesignCenterPaper.FourChoice : 0;
         if(input.Mode==ExamDesignMode.Written)
         {
-            SaveDraft(exam!,input,priorForm);
-            return await data.Finish(tx,new ExamDesignSaved(exam!.Id,exam.Revision,0,[]),exam.Id,ct);
+            SaveDraft(exam,input,priorForm);
+            return await data.Finish(tx,new ExamDesignSaved(exam.Id,exam.Revision,0,[]),exam.Id,ct);
         }
         var known=await OwnBank(course).Take(ExamDesignRules.MaxBank+1).ToArrayAsync(ct);
         var retiredStems = new HashSet<string>(StringComparer.Ordinal);
@@ -308,16 +321,11 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
             if(q.KeepScenarioTogether)
             { var pair=clusters[ExamDesignRules.Norm(q.ScenarioTitle)]; q.BankCluster=pair.Token; q.ClusterSize=pair.Size; }
             else { q.BankCluster=null; q.ClusterSize=null; }
-            var fresh=NewBankItem(q,course,exam?.Id);q.BankId=fresh.Id;
+            var fresh=NewBankItem(q,course,exam.Id);q.BankId=fresh.Id;
             data.Db.Add(fresh);pool.Add(new(q));added++;
         }
-        Guid? revision=null;
-        if(exam is not null)
-        {
-            SaveDraft(exam,input,priorForm);
-            revision=exam.Revision;
-        }
-        return await data.Finish(tx,new ExamDesignSaved(exam?.Id??Guid.Empty,revision,added,review.ToArray()),exam?.Id??offering,ct);
+        SaveDraft(exam,input,priorForm);
+        return await data.Finish(tx,new ExamDesignSaved(exam.Id,exam.Revision,added,review.ToArray()),exam.Id,ct);
     });
     public async Task<ExamDesignDetail> Get(Guid offering,Guid exam,CancellationToken ct)
     {var o=await Teacher(offering,false,ct); return Detail(await OwnExam(offering,exam,false,ct),o);}
@@ -327,7 +335,13 @@ internal sealed partial class LmsExamDesign(LmsData data,LmsAccess access,LmsOff
         var r=await data.Read<ExamDesignDraft>().SingleOrDefaultAsync(x=>x.Id==source && x.OwnerId==access.ActorId,ct)??throw LmsError.Missing();
         var old=await Teacher(r.OfferingId,false,ct);
         var f=Body(r,true); f.Id=Guid.NewGuid();f.ExpectedRevision=null;f.StartsUtc=null;f.LastStartUtc=null;f.EndsUtc=null;f.AutoPublishResults=false;
-        f.Items=f.Items.Select(q=>{var v=Clone(q,true,true);if(target.Course.Id!=old.Course.Id)v.BankId=null;return v;}).ToArray();
+        f.Items=f.Items.Select(q=>
+        {
+            var v=Clone(q,true,true);
+            if(target.Course.Id!=old.Course.Id)v.BankId=null;
+            if (q.BankOrigin is ExamBankOrigin.Ai or ExamBankOrigin.AiEdited) StampAiOrigin(v,offering,q.BankOrigin);
+            return v;
+        }).ToArray();
         return new(Row(r,old),f,false,false,null,[]);
     }
     public async Task<ExamDesignPrintable> Print(Guid offering,Guid exam,CancellationToken ct)

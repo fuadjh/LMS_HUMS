@@ -3,7 +3,7 @@ namespace ReusableAccess.Contracts;
 public enum ExamDifficulty { Easy = 1, Medium = 2, Hard = 3, VeryHard = 4 }
 public enum ExamStaffRole { FacultyExamOffice = 1, ExamCenter = 2 }
 
-//public sealed record ExamBankCourse(Guid Id, string Title, string Code);
+public sealed record ExamBankCourse(Guid Id, string Title, string Code);
 public sealed record ExamBankRow(Guid Id, Guid Revision, int Position, string Stem, ExamDifficulty? Difficulty);
 public sealed record ExamBankPage(int Page, int Total, ExamBankRow[] Items);
 public sealed class ExamQuestionEdit

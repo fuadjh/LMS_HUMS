@@ -1,37 +1,73 @@
-@page "/lms/exam-banks"
-@attribute [Authorize]
 @inherits LmsPage
 @implements IDisposable
 
-<PageTitle>مدیریت بانک سؤال | پنل استاد</PageTitle>
-<main class="lms lms-teacher" dir="rtl">
+<div class="lms lms-teacher" dir="rtl">
     <section class="lms-card bank-management">
-        <h1>مدیریت بانک سؤال</h1>
+        <h2>مدیریت بانک سؤال</h2>
         <p>سؤال‌های بانک خصوصی هر درس را بازبینی کنید یا با Excel به بانک درس دیگری کپی کنید.</p>
         @if (Error is not null && _edit is null && _retire is null) { <MudAlert Severity="Severity.Error">@Error</MudAlert> }
         @if (Busy) { <MudProgressLinear Indeterminate="true" /> }
-        <fieldset disabled="@Busy">
-            <legend>بانک درس</legend>
-            <label>درس <select @bind="_course" @bind:after="SwitchCourse">
-                <option value="">انتخاب درس</option>
-                @foreach (var course in _courses)
-                { <option value="@course.Id">@course.Title · @course.Code</option> }
-            </select></label>
-            <label>سؤال‌ها <select @bind="_state" @bind:after="SwitchStatus">
-                <option value="active">فعال</option><option value="retired">ازرده‌خارج‌شده</option>
-            </select></label>
-        </fieldset>
-        @if (_course.HasValue)
+        @{ var selectedCourse = _course; }
+        @if (selectedCourse is null)
         {
-            <MudButton OnClick="() => Load(_page?.Page ?? 1)" Disabled="@Busy">بازخوانی بانک</MudButton>
-            @if (_page is { } page)
+            <h3>بانک درس‌های من</h3>
+            @if (!_coursesLoaded && !Busy && Error is not null)
             {
-                <MudTable T="ExamBankEntry" Items="@page.Rows" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
-                    <HeaderContent><MudTh>سؤال</MudTh><MudTh>مبحث</MudTh><MudTh>دشواری</MudTh><MudTh>وضعیت</MudTh><MudTh>اقدام</MudTh></HeaderContent>
+                <MudButton OnClick="LoadCourses">دریافت دوبارهٔ درس‌ها</MudButton>
+            }
+            @if (_coursesLoaded)
+            {
+                <MudTable T="ExamBankManagedCourse" Items="@_courses" RowsPerPage="10" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent><MudTh>نام درس</MudTh><MudTh>کد درس</MudTh><MudTh>دسترسی</MudTh></HeaderContent>
+                    <RowTemplate Context="course">
+                        <MudTd DataLabel="نام درس"><button type="button" class="bank-course-link" disabled="@Busy" @onclick="() => OpenCourse(course)">@course.Title</button></MudTd>
+                        <MudTd DataLabel="کد درس"><bdi>@Fa(course.Code)</bdi></MudTd>
+                        <MudTd DataLabel="دسترسی">@(course.CanManage ? "مدیریت" : "مشاهده و خروجی")</MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>بانک درسی در دسترس شما نیست.</NoRecordsContent>
+                    <PagerContent><MudTablePager RowsPerPageString="درس در هر صفحه" /></PagerContent>
+                </MudTable>
+            }
+        }
+        else
+        {
+            <div class="lms-row bank-course-header">
+                <h3>بانک درس · @selectedCourse.Title</h3>
+                <MudButton Disabled="@Busy" OnClick="BackToCourses">بازگشت به درس‌ها</MudButton>
+                @if (CanManage)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@Busy" OnClick="StartCreate">+ سؤال جدید</MudButton>
+                }
+            </div>
+            <fieldset class="bank-filters" disabled="@Busy">
+                <legend>فیلترهای بانک سؤال</legend>
+                <div class="bank-filter-grid">
+                    <label>جست‌وجوی سؤال<input type="search" maxlength="140" @bind="_term" @bind:after="FiltersChanged" /></label>
+                    <label>دشواری<select @bind="_difficulty" @bind:after="FiltersChanged">
+                        <option value="-1">همه</option><option value="0">تعیین‌نشده</option>
+                        @foreach(var l in Enum.GetValues<ExamDesignLevel>()) { <option value="@((int)l)">@ExamDesignLabels.Level(l)</option> }
+                    </select></label>
+                    <label>نوع سناریو<select @bind="_scenario" @bind:after="FiltersChanged"><option value="">همه</option><option value="true">سناریودار</option><option value="false">مستقل</option></select></label>
+                    <label>وضعیت<select @bind="_state" @bind:after="FiltersChanged"><option value="active">فعال</option><option value="retired">ازرده‌خارج‌شده</option></select></label>
+                </div>
+            </fieldset>
+            <nav class="lms-row bank-topics" aria-label="تب‌های مبحث بانک سؤال">
+                <button type="button" aria-pressed="@(_topic.Length == 0 ? "true" : "false")" disabled="@Busy" @onclick='() => SelectTopic("")'>همهٔ مباحث (@Fa(_topics.Sum(t => (long)t.Count)))</button>
+                @foreach (var topic in _topics)
+                {
+                    <button @key="topic.Tab" type="button" aria-pressed="@(_topic == topic.Tab ? "true" : "false")" disabled="@Busy"
+                            @onclick="() => SelectTopic(topic.Tab)">@topic.Label (@Fa(topic.Count))</button>
+                }
+            </nav>
+            @if (_page is { } bankPage)
+            {
+                <MudTable T="ExamBankEntry" Items="@(bankPage.Rows)" RowsPerPage="20" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent><MudTh>سؤال</MudTh><MudTh>مبحث / سناریو</MudTh><MudTh>دشواری</MudTh><MudTh>منشأ طراحی</MudTh><MudTh>وضعیت</MudTh><MudTh>اقدام</MudTh></HeaderContent>
                     <RowTemplate Context="row">
                         <MudTd DataLabel="سؤال"><strong>@row.Title</strong><div class="bank-text">@row.Stem</div></MudTd>
-                        <MudTd DataLabel="مبحث">@(row.Topic ?? "—")</MudTd>
+                        <MudTd DataLabel="مبحث / سناریو">@(row.Topic ?? "—") @if (row.ScenarioTitle is not null) { <small> · @row.ScenarioTitle</small> }</MudTd>
                         <MudTd DataLabel="دشواری">@ExamDesignLabels.Level(row.Level)</MudTd>
+                        <MudTd DataLabel="منشأ طراحی"><LmsExamOriginBadge Origin="@row.Origin" /></MudTd>
                         <MudTd DataLabel="وضعیت">@(row.RetiredUtc.HasValue ? "ازرده‌خارج‌شده" : "فعال")</MudTd>
                         <MudTd DataLabel="اقدام">
                             @if (CanManage && !row.RetiredUtc.HasValue)
@@ -41,32 +77,41 @@
                             }
                         </MudTd>
                     </RowTemplate>
-                    <NoRecordsContent>سؤالی در این فهرست وجود ندارد.</NoRecordsContent>
+                    <NoRecordsContent>سؤالی مطابق فیلترهای این مبحث پیدا نشد.</NoRecordsContent>
                 </MudTable>
-                <div class="lms-row"><MudButton Disabled="@(Busy || page.Page <= 1)" OnClick="() => Load(page.Page - 1)">قبلی</MudButton>
-                    <span>صفحهٔ @Fa(page.Page)</span><MudButton Disabled="@(Busy || !page.More)" OnClick="() => Load(page.Page + 1)">بعدی</MudButton></div>
-                <fieldset disabled="@Busy">
-                    <legend>ورود و خروج Excel</legend>
-                    <div class="lms-row">
+                <div class="lms-row" aria-label="صفحه‌بندی سؤال‌ها">
+                    <MudButton Disabled="@(Busy || bankPage.Page <= 1)" OnClick="() => Load(bankPage.Page - 1)">قبلی</MudButton>
+                    <span>صفحهٔ @Fa(bankPage.Page)</span>
+                    <MudButton Disabled="@(Busy || !bankPage.More)" OnClick="() => Load(bankPage.Page + 1)">بعدی</MudButton>
+                    <MudButton Disabled="@Busy" OnClick="Refresh">بازخوانی بانک</MudButton>
+                </div>
+            }
+            else if (!Busy) { <MudButton OnClick="Refresh">دریافت دوبارهٔ سؤال‌ها</MudButton> }
+            <fieldset disabled="@Busy">
+                <legend>ورود و خروج Excel</legend>
+                <div class="lms-row">
+                    @if (_exportParts is int count)
+                    {
                         <label>بخش خروجی <select @bind="_exportPart">
-                            @for (int i = 1; i <= page.ExportParts; i++) { <option value="@i">@Fa(i)</option> }
+                            @for (int i = 1; i <= count; i++) { <option value="@i">@Fa(i)</option> }
                         </select></label>
                         <a href="@ExportUrl" download data-enhance-nav="false">دریافت Excel سؤال‌های فعال / قالب</a>
-                    </div>
-                    @if (CanManage)
-                    {
-                        <label>فایل برای ورود به همین درس <InputFile OnChange="Preview" accept=".xlsx" /></label>
-                        <small>حداکثر ۲ مگابایت. ردیف‌های خطادار و تکراری را پیش از ورود اصلاح کنید.</small>
                     }
-                </fieldset>
-            }
+                    else { <MudButton Disabled="@Busy" OnClick="PrepareExport">آماده‌سازی خروجی Excel</MudButton> }
+                </div>
+                @if (CanManage)
+                {
+                    <label>فایل برای ورود به همین درس <InputFile OnChange="Preview" accept=".xlsx" /></label>
+                    <small>حداکثر ۲ مگابایت. ردیف‌های خطادار و تکراری را پیش از ورود اصلاح کنید.</small>
+                }
+            </fieldset>
         }
         @if (_import is { } report)
         {
             @if (report.Imported > 0) { <p role="status">@Fa(report.Imported) سؤال به بانک اضافه شد.</p> }
             else
             {
-                <MudTable T="ExamBankWorkbookRow" Items="@report.Rows" RowsPerPage="10" Dense="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                <MudTable T="ExamBankWorkbookRow" Items="@(report.Rows)" RowsPerPage="10" Dense="true" Elevation="0" Breakpoint="Breakpoint.Sm">
                     <HeaderContent><MudTh>ردیف</MudTh><MudTh>وضعیت</MudTh><MudTh>توضیح</MudTh></HeaderContent>
                     <RowTemplate Context="row">
                         <MudTd DataLabel="ردیف">@(row.Line > 0 ? Fa(row.Line) : "کل فایل")</MudTd>
@@ -79,34 +124,22 @@
             }
         }
     </section>
-</main>
+</div>
 
-<AppModal Visible="@(_edit is not null)" VisibleChanged="EditVisibility" Title="ویرایش سؤال بانک" Width="MaxWidth.Large" Busy="@Busy" Error="@Error">
+<AppModal Visible="@(_edit is not null)" VisibleChanged="EditVisibility" Title="@(_editId.HasValue ? "ویرایش سؤال بانک" : "سؤال جدید در بانک")"
+          Width="MaxWidth.Large" Busy="@Busy" Error="@Error">
     <ChildContent>
         @if (_edit is { } detail)
         {
-            var q = detail.Question;
-            <fieldset class="bank-editor" disabled="@Busy">
-                <label>عنوان <input @bind="q.Title" maxlength="160" /></label>
-                <label>مبحث <input @bind="q.Topic" maxlength="100" /></label>
-                <label>دشواری <select @bind="_level">
-                    <option value="0">تعیین‌نشده</option>
-                    @foreach (var l in Enum.GetValues<ExamDesignLevel>()) { <option value="@((int)l)">@ExamDesignLabels.Level(l)</option> }
-                </select></label>
-                <LmsRichEditor @ref="_editor" Label="متن سؤال" Value="@q.Stem" CanImage="false" Disabled="@Busy" />
-                @for (int i = 0; i < q.Options.Length; i++)
-                { var index = i; <label>گزینهٔ @Fa(i+1) <input @bind="q.Options[index]" maxlength="1700" /></label> }
-                <label>کلید <select @bind="_key">
-                    <option value="0">انتخاب کنید</option>
-                    @for (int i = 1; i <= q.Options.Length; i++) { <option value="@i">@Fa(i)</option> }
-                </select></label>
-                <div class="lms-row"><MudButton OnClick="AddOption" Disabled="@(Busy || q.Options.Length >= 12)">افزودن گزینه</MudButton>
-                    <MudButton OnClick="RemoveOption" Disabled="@(Busy || q.Options.Length <= 4)">حذف آخرین گزینه</MudButton></div>
-                @if (detail.LockedScenario) { <small>عضویت این سؤال در سناریوی یکپارچه حفظ می‌شود.</small> }
-            </fieldset>
+            @if (detail.LockedScenario) { <p class="lms-muted">عضویت در سناریوی یکپارچه حفظ می‌شود.</p> }
+            <LmsExamQuestionEditor @ref="_editor" @key="detail.Question.Id" Question="@detail.Question" Disabled="@Busy"
+                                   ForBank="true" ForNewBank="@(!_editId.HasValue)" OptionLimit="@_optionLimit" />
         }
     </ChildContent>
-    <Actions><MudButton Disabled="@Busy" OnClick="CloseEdit">انصراف</MudButton><MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || _key == 0)" OnClick="SaveEdit">ذخیره</MudButton></Actions>
+    <Actions>
+        <MudButton Disabled="@Busy" OnClick="CloseEdit">انصراف</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@Busy" OnClick="SaveEdit">ذخیره در بانک</MudButton>
+    </Actions>
 </AppModal>
 <AppModal Visible="@(_retire is not null)" VisibleChanged="RetireVisibility" Title="از رده خارج‌کردن سؤال" Busy="@Busy" Error="@Error">
     <ChildContent><p>سؤال از بانک فعال خارج می‌شود؛ آزمون‌های قبلی تغییر نمی‌کنند. اگر عضو سناریوی یکپارچه باشد، همهٔ اعضای فعال آن نیز از رده خارج می‌شوند.</p></ChildContent>
@@ -115,22 +148,31 @@
 
 @code {
     private readonly CancellationTokenSource _life = new();
-    private ExamBankCourse[] _courses = [];
-    private Guid? _course;
-    private string _state = "active";
-    private ExamBankEntries? _page;
+    private ExamBankManagedCourse[] _courses = [];
+    private bool _coursesLoaded;
+    private ExamBankManagedCourse? _course;
+    private string _state = "active", _term = "", _scenario = "", _topic = "";
+    private int _difficulty = -1;
+    private ExamBankBrowse? _page;
+    private ExamDesignBankTopic[] _topics = [];
     private ExamBankEditData? _edit;
-    private Guid _editId;
-    private int _key, _level, _exportPart = 1;
-    private LmsRichEditor? _editor;
+    private Guid? _editId;
+    private int _optionLimit = 6, _exportPart = 1;
+    private int? _exportParts;
+    private LmsExamQuestionEditor? _editor;
     private ExamBankEntry? _retire;
     private ExamBankImportReport? _import;
     private ExamBankWorkbookInput? _pending;
-    private bool CanManage => _courses.Any(c => c.Id == _course && c.CanManage);
-    private string Root => $"exam-banks/{_course:D}";
+    private bool CanManage => _course?.CanManage == true;
+    private string Root => $"exam-banks/{_course!.Id:D}";
     private string ExportUrl => $"/bff/lms/{Root}/bank.xlsx?part={_exportPart}";
 
-    protected override Task OnInitializedAsync() => Work(async ct => _courses = await Get<ExamBankCourse[]>("exam-banks", ct));
+    protected override Task OnInitializedAsync() => LoadCourses();
+    private Task LoadCourses() => Work(async ct =>
+    {
+        _courses = await Get<ExamBankManagedCourse[]>("exam-banks", ct);
+        _coursesLoaded = true;
+    });
     private Task Work(Func<CancellationToken, Task> action) => Run(async () =>
     {
         var ct = _life.Token;
@@ -138,45 +180,109 @@
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (IOException) { ShowInlineError("خواندن فایل کامل نشد."); }
     }, inlineErrors:true);
-    private Task SwitchCourse() { ClearImport(); _page = null; _state = "active"; _exportPart = 1; return Load(1); }
-    private Task SwitchStatus() { _page = null; return Load(1); }
-    private Task Load(int page) => Work(ct => Fetch(page, ct));
-    private async Task Fetch(int page, CancellationToken ct)
+    private Task OpenCourse(ExamBankManagedCourse course)
     {
-        if (!_course.HasValue) return;
-        _page = await Get<ExamBankEntries>($"{Root}?page={page}&retired={(_state == "retired" ? "true" : "false")}", ct);
-        _exportPart = Math.Clamp(_exportPart, 1, _page.ExportParts);
+        if (Busy) return Task.CompletedTask;
+        _course = course;
+        ResetCourse();
+        return Refresh();
+    }
+    private void BackToCourses()
+    {
+        if (Busy) return;
+        _course = null;
+        ResetCourse();
+        ClearError();
+    }
+    private void ResetCourse()
+    {
+        ClearImport(); _page = null; _topics = []; _topic = _term = _scenario = "";
+        _difficulty = -1; _state = "active"; ResetExport();
+    }
+    private void ResetExport() { _exportPart = 1; _exportParts = null; }
+    private Task PrepareExport() => Work(async ct => _exportParts = await Get<int>(Root + "/export-parts", ct));
+    private Task FiltersChanged()
+    {
+        _topic = ""; _topics = []; _page = null;
+        return Refresh();
+    }
+    private Task SelectTopic(string tab)
+    {
+        if (Busy || _topic == tab) return Task.CompletedTask;
+        _topic = tab; _page = null;
+        return Load(1);
+    }
+    private Task Refresh() => Work(ct => Fetch(_page?.Page ?? 1, true, ct));
+    private Task Load(int page) => Work(ct => Fetch(page, false, ct));
+    private Task<ExamBankBrowse> GetPage(int page, bool topics, CancellationToken ct)
+    {
+        var endpoint = $"{Root}/browse?page={page}&retired={(_state == "retired" ? "true" : "false")}&topics={(topics ? "true" : "false")}";
+        if (_difficulty >= 0) endpoint += $"&difficulty={_difficulty}";
+        if (_scenario.Length > 0) endpoint += "&scenario=" + Q(_scenario);
+        if (_term.Length > 0) endpoint += "&term=" + Q(_term);
+        if (_topic.Length > 0) endpoint += "&topic=" + Q(_topic);
+        return Get<ExamBankBrowse>(endpoint, ct);
+    }
+    private async Task Fetch(int page, bool topics, CancellationToken ct)
+    {
+        if (_course is null) return;
+        var result = await GetPage(page, topics, ct);
+        if (ct.IsCancellationRequested) return;
+        if (result.Topics is { } updated) _topics = updated;
+        if (_topic.Length > 0 && !_topics.Any(t => t.Tab == _topic))
+        {
+            _topic = "";
+            result = await GetPage(1, false, ct);
+        }
+        else if (result.Rows.Length == 0 && page > 1) result = await GetPage(1, false, ct);
+        if (!ct.IsCancellationRequested) _page = result;
+    }
+    private void StartCreate()
+    {
+        if (!CanManage || Busy) return;
+        ClearError(); _editId = null; _optionLimit = 6; _editor = null;
+        var topic = _topics.FirstOrDefault(t => t.Tab == _topic && t.Tab != "none")?.Label;
+        _edit = new(Guid.Empty, new ExamDesignQuestion { Id = Guid.NewGuid(), Topic = topic, Options = new string?[4] }, false);
     }
     private Task OpenEdit(Guid id) => Work(async ct =>
     {
+        if (!CanManage) return;
         var detail = await Get<ExamBankEditData>($"{Root}/item/{id:D}", ct);
-        _editId = id; _edit = detail; _editor = null; _key = detail.Question.Key ?? 0; _level = (int?)detail.Question.Level ?? 0;
+        if (ct.IsCancellationRequested) return;
+        _editId = id; _edit = detail; _editor = null; _optionLimit = Math.Max(6, detail.Question.Options.Length);
     });
-    private void AddOption() { if (_edit?.Question is { } q && q.Options.Length < 12) q.Options = [..q.Options, null]; }
-    private void RemoveOption()
-    {
-        if (_edit?.Question is not { } q || q.Options.Length <= 4) return;
-        q.Options = q.Options[..^1]; if (_key > q.Options.Length) _key = 0;
-    }
     private Task SaveEdit() => Work(async ct =>
     {
-        if (_edit is not { } e || _editor is null) return;
+        if (!CanManage || _edit is not { } e || _editor is null) return;
         var q = e.Question;
-        var stem = await _editor.ReadAsync();
-        await Post<bool>($"{Root}/item/{_editId:D}", new ExamBankUpdate(e.Revision, q.Title, stem, q.Topic,
-            _level == 0 ? null : (ExamDesignLevel)_level, q.Options, _key));
-        CloseEdit(); ClearImport(); await Fetch(_page?.Page ?? 1, ct);
+        if (q.Key is not int key || key < 1 || key > q.Options.Length || string.IsNullOrWhiteSpace(q.Options[key-1]))
+            throw new ArgumentException("پاسخ درست را از میان گزینه‌های تکمیل‌شده انتخاب کنید.");
+        var stem = await _editor.ReadStemAsync();
+        var details = new ExamBankQuestionDetails(q.Bloom, q.Seconds, q.Weight, q.Penalty, q.Source, q.Rationale);
+        var creating = !_editId.HasValue;
+        if (_editId is Guid id)
+            await Api.PostAsync<bool>($"api/lms/{Root}/item/{id:D}",
+                new ExamBankUpdate(e.Revision,q.Title,stem,q.Topic,q.Level,q.Options,key) { Details = details },ct);
+        else
+            await Api.PostAsync<Guid>($"api/lms/{Root}/item",
+                new ExamBankCreate(q.Title,stem,q.Topic,q.Level,q.Options,key,details),ct);
+        CloseEdit(); ClearImport(); ResetExport();
+        Snack.Add(creating ? "سؤال جدید در بانک ثبت شد." : "تغییر سؤال در بانک ثبت شد.", Severity.Success);
+        if (creating) { _state = "active"; _topic = _term = _scenario = ""; _difficulty = -1; _page = null; }
+        await Fetch(_page?.Page ?? 1, true, ct);
     });
-    private void CloseEdit() { _edit = null; _editor = null; ClearError(); }
+    private void CloseEdit() { _edit = null; _editId = null; _editor = null; ClearError(); }
     private void EditVisibility(bool visible) { if (!visible) CloseEdit(); }
     private void AskRetire(ExamBankEntry row) { ClearError(); _retire = row; }
     private void CloseRetire() { _retire = null; ClearError(); }
     private void RetireVisibility(bool visible) { if (!visible) CloseRetire(); }
     private Task Retire() => Work(async ct =>
     {
-        if (_retire is not { } row) return;
-        await Post<int>($"{Root}/item/{row.Id:D}/retire", new ExamBankRetire(row.Revision));
-        CloseRetire(); ClearImport(); await Fetch(1, ct);
+        if (!CanManage || _retire is not { } row) return;
+        var count = await Api.PostAsync<int>($"api/lms/{Root}/item/{row.Id:D}/retire", new ExamBankRetire(row.Revision), ct);
+        CloseRetire(); ClearImport(); ResetExport();
+        Snack.Add($"{Fa(count)} سؤال از رده خارج شد.", Severity.Success);
+        await Fetch(1, true, ct);
     });
     private void ClearImport() { _import = null; _pending = null; }
     private Task Preview(InputFileChangeEventArgs e) => Work(async ct =>
@@ -184,18 +290,30 @@
         ClearImport();
         if (!e.File.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || e.File.Size is <= 0 or > 2_097_152)
             throw new ArgumentException("فایل XLSX تا ۲ مگابایت انتخاب کنید.");
+        if (!CanManage) return;
         await using var stream = e.File.OpenReadStream(2_097_152, ct);
         using var buffer = new MemoryStream(); await stream.CopyToAsync(buffer, ct);
         var input = new ExamBankWorkbookInput(buffer.ToArray());
-        _import = await Post<ExamBankImportReport>(Root + "/import/preview", input);
-        if (_import.CanImport) _pending = input;
+        _import = await Api.PostAsync<ExamBankImportReport>("api/lms/" + Root + "/import/preview", input, ct);
+        if (_import.CanImport)
+        {
+            _pending = input;
+            Snack.Add("پیش‌نمایش آماده است؛ برای ثبت سؤال‌ها تأیید کنید.", Severity.Info);
+        }
+        else Snack.Add("فایل قابل ورود نیست؛ جزئیات هر ردیف را در جدول ببینید.", Severity.Warning);
     });
     private Task ApplyImport() => Work(async ct =>
     {
-        if (_pending is not { } input || _import?.CanImport != true) return;
-        _import = await Post<ExamBankImportReport>(Root + "/import", input);
+        if (!CanManage || _pending is not { } input || _import?.CanImport != true) return;
+        _import = await Api.PostAsync<ExamBankImportReport>("api/lms/" + Root + "/import", input, ct);
         _pending = null;
-        if (_import.Imported > 0) { _state = "active"; await Fetch(1, ct); }
+        if (_import.Imported > 0)
+        {
+            Snack.Add($"{Fa(_import.Imported)} سؤال به بانک اضافه شد.", Severity.Success);
+            _state = "active"; _topic = ""; ResetExport();
+            await Fetch(1, true, ct);
+        }
+        else Snack.Add("ورود انجام نشد؛ نتیجهٔ بررسی را در جدول ببینید.", Severity.Warning);
     });
     public void Dispose() { _life.Cancel(); _life.Dispose(); }
 }

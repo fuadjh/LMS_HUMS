@@ -1,0 +1,14 @@
+<span class="bank-origin" data-origin="@Origin" title="@Label"><span aria-hidden="true">@Icon</span> @Label</span>
+
+@code {
+    [Parameter] public ExamBankOrigin Origin { get; set; }
+    private string Label => Origin switch
+    {
+        ExamBankOrigin.Human => "انسانی", ExamBankOrigin.Ai => "تولید هوش",
+        ExamBankOrigin.AiEdited => "هوش + ویرایش استاد", _ => "نامشخص"
+    };
+    private string Icon => Origin switch
+    {
+        ExamBankOrigin.Human => "●", ExamBankOrigin.Ai => "✦", ExamBankOrigin.AiEdited => "✎", _ => "?"
+    };
+}

@@ -1,0 +1,4 @@
+.bank-origin{display:inline-flex;align-items:center;gap:.35rem;padding:.15rem .5rem;border-radius:1rem;font-weight:600;white-space:nowrap;background:#e9eef4;color:#34475d}
+.bank-origin[data-origin=Human]{background:#e8f0ff;color:#214d8a}
+.bank-origin[data-origin=Ai]{background:#efe7ff;color:#533280}
+.bank-origin[data-origin=AiEdited]{background:#ddf5eb;color:#165c4a}

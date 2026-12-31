@@ -50,6 +50,7 @@ internal sealed partial class LmsExamDesign
         item.Key=input.Key;
         var note=LmsError.Text(input.Note,300);
         ExamDesignRules.Validate(form);
+        item.BankOrigin = AfterContentEdit(item.BankOrigin,QuestionContent(prior),item);
         if(SameAuthoredQuestion(prior,item))throw LmsError.Invalid("متن، عنوان یا گزینه‌ها تغییری نکرده‌اند.");
         // The edited draft must not mutate a bank item or be mistaken for its former bank version.
         item.BankId=null;item.BankCluster=null;item.ClusterSize=null;

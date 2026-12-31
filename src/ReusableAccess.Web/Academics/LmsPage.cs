@@ -9,10 +9,17 @@ public abstract class LmsPage : ComponentBase
 {
     [Inject] protected ConsoleApi Api { get; set; } = default!;
     [Inject] protected ISnackbar Snack { get; set; } = default!;
+    [CascadingParameter(Name = "ExamWorkspaceNotifications")]
+    protected bool ExamWorkspaceNotifications { get; set; }
+    protected virtual bool NotifyInlineErrors => ExamWorkspaceNotifications;
     protected bool Busy { get; private set; }
     protected string? Error { get; private set; }
     protected void ClearError() => Error = null;
-    protected void ShowInlineError(string message) => Error = message;
+    protected void ShowInlineError(string message)
+    {
+        Error = message;
+        if (NotifyInlineErrors) Snack.Add(message, Severity.Error);
+    }
     protected Task<T> Get<T>(string endpoint, CancellationToken cancellationToken = default) => Api.GetAsync<T>("api/lms/" + endpoint, cancellationToken: cancellationToken);
     protected Task<T> Post<T>(string endpoint, object? body = null) => Api.PostAsync<T>("api/lms/" + endpoint, body ?? new { });
     protected async Task Run(Func<Task> action, string? success = null, bool inlineErrors = false)
@@ -26,8 +33,9 @@ public abstract class LmsPage : ComponentBase
         }
         catch (Exception e) when (e is ConsoleApiException or ArgumentException)
         {
-            ShowInlineError(e.Message);
-            if (!inlineErrors) Snack.Add(e.Message, Severity.Error);
+            Error = e.Message;
+            if (NotifyInlineErrors || !inlineErrors)
+                Snack.Add(e.Message, NotifyInlineErrors && e is ArgumentException ? Severity.Warning : Severity.Error);
         }
         finally { Busy = false; }
     }

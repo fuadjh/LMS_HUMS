@@ -1,0 +1,90 @@
+@{ var edit = Question; }
+<fieldset class="exam-fields exam-form" disabled="@Disabled" @key="edit.Id">
+    <label>عنوان کوتاه سؤال (اختیاری)<input @bind="edit.Title" maxlength="160" /></label>
+    @if (ForBank)
+    {
+        <div class="exam-cols">
+            <label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>
+            <label>دشواری<select @bind="edit.Level"><option value="">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@l">@ExamDesignLabels.Level(l)</option>}</select></label>
+        </div>
+    }
+    @if(CenterFour)
+    {
+        <div class="exam-cols">
+            <label>بارم سؤال<input type="number" min="0.01" max="1000" step="0.01" @bind="edit.Points" /></label>
+            <label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>
+            <label>سطح شناختی (بلوم)<select @bind="edit.Bloom"><option value="">تعیین‌نشده</option>@foreach(var bloom in Enum.GetValues<ExamDesignBloom>()){<option value="@bloom">@BloomLabel(bloom)</option>}</select></label>
+        </div>
+    }
+    @if(edit.OriginalNumber is int wordNumber){<small>شمارهٔ اصلی در Word: @LmsPage.Fa(wordNumber)</small>}
+    <LmsRichEditor @ref="_stemEditor" @key="edit.Id" Label="متن سؤال" Value="@edit.Stem" CanImage="false" Disabled="@Disabled" />
+    @if(!Written)
+    {
+        <fieldset class="exam-fields exam-form exam-options">
+            <legend>گزینه‌ها و کلید</legend>
+            <small>@(CenterFour?"چهار گزینهٔ متفاوت وارد کنید و کنار گزینهٔ صحیح را علامت بزنید.":ForNewBank?"چهار تا شش گزینهٔ پُر و متفاوت وارد کنید و پاسخ درست را مشخص کنید.":"کنار گزینهٔ درست را بزنید.")</small>
+            @for(int j=0;j<edit.Options.Length;j++)
+            {
+                var i=j;
+                <div class="exam-option">
+                    <input type="radio" name="@(_groupId + "-key")" checked="@(edit.Key==i+1)" aria-label="@($"گزینهٔ {LmsPage.Fa(i+1)} درست است")" @onchange="()=>edit.Key=i+1" />
+                    <input @bind="edit.Options[i]" maxlength="1700" placeholder="@($"گزینهٔ {LmsPage.Fa(i+1)}")" aria-label="@($"متن گزینهٔ {LmsPage.Fa(i+1)}")" />
+                </div>
+            }
+            <div class="exam-row">
+                @if(!CenterFour && edit.Options.Length<OptionLimit){<button type="button" class="exam-link" @onclick="AddOption">افزودن گزینه</button>}
+                @if(edit.Options.Length>4){<button type="button" class="exam-link" @onclick="RemoveOption">حذف آخرین گزینه</button>}
+            </div>
+        </fieldset>
+    }
+    @if(edit.TeacherEvidence is not null){<p class="exam-notice"><strong>شاهد منبع · فقط برای استاد:</strong> @edit.TeacherEvidence</p>}
+    <details><summary>جزئیات اختیاری سؤال</summary>
+        <div class="exam-form exam-detail">
+            <div class="exam-cols">
+                @if (ForBank)
+                {
+                    <label>سطح شناختی (بلوم)<select @bind="edit.Bloom"><option value="">تعیین‌نشده</option>@foreach(var bloom in Enum.GetValues<ExamDesignBloom>()){<option value="@bloom">@BloomLabel(bloom)</option>}</select></label>
+                }
+                else
+                {
+                    <label>دشواری<select @bind="edit.Level"><option value="">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@l">@ExamDesignLabels.Level(l)</option>}</select></label>
+                    @if(!CenterFour){<label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>}
+                }
+                <label>زمان سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="edit.Seconds" /></label>
+                <label>وزن<input type="number" min="0.01" max="100" step="0.01" @bind="edit.Weight" /></label><label>نمرهٔ منفی<input type="number" min="0" max="100" step="0.01" @bind="edit.Penalty" /></label>
+            </div>
+            @if(CenterFour){<label>عنوان فایل Word برای سؤال مستقل (اختیاری)<input @bind="edit.WordLabel" maxlength="180" /></label>}
+            @if (!ForBank)
+            {
+                <label>عنوان سناریو<input @bind="edit.ScenarioTitle" maxlength="180" /></label><label>متن سناریو<textarea @bind="edit.Scenario" maxlength="8000"></textarea></label>
+                <label class="exam-check"><input type="checkbox" @bind="edit.KeepScenarioTogether" /> سناریو در بانک یکپارچه بماند</label>
+            }
+            <label>منبع قابل نمایش به داوطلب<textarea @bind="edit.Source" maxlength="1200"></textarea></label><label>توضیح پاسخ<textarea @bind="edit.Rationale" maxlength="4000"></textarea></label>
+        </div>
+    </details>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public ExamDesignQuestion Question { get; set; } = default!;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool CenterFour { get; set; }
+    [Parameter] public bool Written { get; set; }
+    [Parameter] public bool ForBank { get; set; }
+    [Parameter] public bool ForNewBank { get; set; }
+    [Parameter] public int OptionLimit { get; set; } = 6;
+    private readonly string _groupId=$"exam-choice-{Guid.NewGuid():N}";
+    private LmsRichEditor? _stemEditor;
+    internal Task<string> ReadStemAsync() => _stemEditor?.ReadAsync() ?? throw new ArgumentException("ویرایشگر آماده نیست.");
+    private void AddOption() { if (!Disabled && !CenterFour && Question.Options.Length < OptionLimit) Question.Options = [..Question.Options,null]; }
+    private void RemoveOption()
+    {
+        if (Disabled || Question.Options.Length <= 4) return;
+        Question.Options = Question.Options[..^1];
+        if (Question.Key > Question.Options.Length) Question.Key = null;
+    }
+    private static string BloomLabel(ExamDesignBloom bloom)=>bloom switch
+    {
+        ExamDesignBloom.Remember=>"یادآوری",ExamDesignBloom.Understand=>"فهم",ExamDesignBloom.Apply=>"کاربرد",
+        ExamDesignBloom.Analyze=>"تحلیل",ExamDesignBloom.Evaluate=>"ارزشیابی",_=>"آفرینش"
+    };
+}

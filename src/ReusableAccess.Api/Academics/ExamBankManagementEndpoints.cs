@@ -19,6 +19,14 @@ internal static class ExamBankManagementEndpoints
         var course = bank.MapGroup("/{course:guid}");
         course.MapGet("", async (Guid course, int? page, bool? retired, IExamBankManagement s, CancellationToken ct) =>
             Data(await s.BankEntries(course, page ?? 1, retired ?? false, ct))).WithName("lms.exam.bank.rows");
+        course.MapGet("/browse", async (Guid course, int? page, bool? retired, string? term, int? difficulty, bool? scenario,
+            string? topic, bool? topics, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.BrowseBank(course, page ?? 1, retired ?? false, term, difficulty, scenario, topic, topics ?? false, ct)))
+            .WithName("lms.exam.bank.browse");
+        course.MapGet("/export-parts", async (Guid course, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.BankExportParts(course, ct))).WithName("lms.exam.bank.exportparts").RequireRateLimiting("lms-sensitive");
+        course.MapPost("/item", async (Guid course, ExamBankCreate input, IExamBankManagement s, CancellationToken ct) =>
+            Data(await s.CreateBankEntry(course, input, ct))).WithMetadata(new RequestSizeLimitAttribute(300_000)).WithName("lms.exam.bank.create");
         course.MapGet("/item/{id:guid}", async (Guid course, Guid id, IExamBankManagement s, CancellationToken ct) =>
             Data(await s.BankEdit(course, id, ct))).WithName("lms.exam.bank.edit");
         course.MapPost("/item/{id:guid}", async (Guid course, Guid id, ExamBankUpdate input, IExamBankManagement s, CancellationToken ct) =>

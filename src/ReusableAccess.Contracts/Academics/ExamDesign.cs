@@ -51,6 +51,10 @@ public sealed class ExamDesignQuestion
     public decimal? Penalty { get; set; }
     public bool Ai { get; set; }
     public bool AiReviewed { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ExamBankOrigin BankOrigin { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AiOriginProof { get; set; }
 }
 public sealed class ExamDesignForm
 {
@@ -82,6 +86,7 @@ public sealed record ExamDesignOfferingRow(Guid Id, Guid OfferingId, string Titl
     public int? ParticipantCount { get; init; }
 }
 public sealed record ExamDesignOfferingPage(bool Enabled, ExamDesignOfferingRow[] Rows, int Page, bool More);
+public sealed record ExamDesignContext(bool Enabled, bool Ai, bool PdfText, string Course, string Group, string Term);
 public sealed record ExamDesignHome(bool Enabled, bool Ai, bool PdfText, string Course, string Group, string Term, ExamDesignRow[] Drafts, ExamDesignRow[] Library);
 public sealed record ExamDesignTrail(DateTimeOffset AtUtc, string Action);
 public sealed record ExamDesignDetail(ExamDesignRow Row, ExamDesignForm Form, bool QuestionApproved, bool RosterApproved,
@@ -105,7 +110,10 @@ public sealed class ExamDesignReviseQuestion
     public int? Key { get; set; }
     public string Note { get; set; } = "";
 }
-public sealed record ExamDesignBankRow(Guid Id, string Stem, ExamDesignLevel? Level, string? Topic, string? ScenarioTitle, Guid? OriginExamId);
+public sealed record ExamDesignBankRow(Guid Id, string Stem, ExamDesignLevel? Level, string? Topic, string? ScenarioTitle, Guid? OriginExamId)
+{
+    public ExamBankOrigin Origin { get; init; }
+}
 public sealed record ExamDesignBankTopic(string Tab, string Label, int Count);
 public sealed record ExamDesignBankPage(ExamDesignBankRow[] Rows, int Page, bool More)
 {

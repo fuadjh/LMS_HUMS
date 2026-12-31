@@ -1,0 +1,10 @@
+@page "/lms/exam-banks"
+@attribute [Authorize]
+@inject NavigationManager Navigation
+
+<PageTitle>مدیریت بانک سؤال | پنل استاد</PageTitle>
+<p class="lms-muted"><a href="/lms/exam-design?tab=bank">بازکردن تب مدیریت بانک سؤال</a></p>
+
+@code {
+    protected override void OnInitialized() => Navigation.NavigateTo("/lms/exam-design?tab=bank", replace:true);
+}

@@ -1,0 +1,20 @@
+.exam-fields{--exam-line:var(--mud-palette-lines-default,#dbe5ed);--exam-paper:var(--mud-palette-surface,#fff);--exam-accent:var(--mud-palette-primary,#09675d);--exam-tint:var(--mud-palette-primary-hover,#e9f4f2)}
+.exam-row{display:flex;gap:.5rem;flex-wrap:wrap}
+.exam-link{cursor:pointer;border:0;background:none;color:var(--exam-accent);text-decoration:underline;font:inherit;padding:.25rem}
+.exam-option input[type=radio]{accent-color:var(--exam-accent);margin:0}
+.exam-fields{margin:0;border:0;padding:0;min-inline-size:0}
+.exam-form{display:grid;gap:.65rem;min-inline-size:0}
+.exam-form label:not(.exam-check),.exam-form label:not(.exam-check)>div{display:grid;gap:.23rem;min-inline-size:0}
+.exam-form label:not(.exam-check){font-weight:600}.exam-form label small,.exam-form input,.exam-form select,.exam-form textarea{font-weight:400}
+.exam-form input:not([type=checkbox],[type=radio]),.exam-form select,.exam-form textarea{inline-size:100%;min-inline-size:0;max-inline-size:100%;box-sizing:border-box;border:1px solid var(--exam-line);border-radius:.5rem;min-block-size:2.45rem;padding:.35rem .55rem;background:var(--exam-paper);color:inherit}
+.exam-form input:disabled,.exam-form textarea:disabled,.exam-form select:disabled{opacity:.75}
+.exam-form textarea{resize:vertical;min-block-size:4rem}
+.exam-form legend{margin-block-end:.3rem;font-weight:700}
+.exam-check{display:flex;align-items:start;gap:.4rem}
+.exam-check input,.exam-route input,.exam-option input[type=radio]{accent-color:var(--exam-accent);margin-block-start:.25rem}
+.exam-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.55rem}
+.exam-notice{display:block;margin-block:.45rem!important;padding:.55rem .7rem;background:var(--exam-tint);border-radius:.6rem;overflow-wrap:anywhere}
+.exam-form summary,.exam-modal summary,.exam-save-result summary{cursor:pointer;color:var(--exam-accent,var(--mud-palette-primary,#09675d));font-weight:700}
+.exam-detail{margin-block-start:.5rem}
+.exam-option{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.6rem}
+.exam-options{border:1px solid var(--exam-line);border-radius:.65rem;padding:.55rem}

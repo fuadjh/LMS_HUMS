@@ -18,14 +18,15 @@ public partial class LmsExamDesigner
     [Inject] private IJSRuntime Js { get; set; } = default!;
     internal static readonly string[] Steps=["مشخصات آزمون","طراحی سؤال","چیدمان و کنترل بارم","تحلیل سؤال","گردش تأیید"];
     private const int LayoutStage=2, FinalStage=4;
-    private static readonly ExamDesignMode[] Routes=[ExamDesignMode.Electronic,ExamDesignMode.Center,ExamDesignMode.Bank];
+    private static readonly ExamDesignMode[] Routes=[ExamDesignMode.Center,ExamDesignMode.Electronic];
     private readonly CancellationTokenSource _life=new();
-    private readonly string _groupId=$"exam-choice-{Guid.NewGuid():N}";
-    private ExamDesignHome? _home;
+    private ExamDesignContext? _context;
+    // A null value means the library has not loaded (an empty array is a successful response).
+    private ExamDesignRow[]? _library;
     private ExamDesignDetail? _detail;
     private ExamDesignSaved? _summary;
     private ExamDesignQuestion? _comparison,_editor,_editingItem,_removing;
-    private LmsRichEditor? _stemEditor;
+    private LmsExamQuestionEditor? _stemEditor;
     private ExamDesignForm _form=new();
     private List<ExamDesignQuestion> _items=[];
     private List<ExamDesignQuestion> _suggestions=[];
@@ -71,26 +72,36 @@ public partial class LmsExamDesigner
     private bool ModalOpen=>_withdrawConfirm || _editor is not null || _removing is not null || _preview || _actionConfirm || _tool.Length>0;
     internal bool HasUnsavedWork=>_open && !Locked && (_editor is not null || _suggestions.Count>0 ||
         (_dirty && (_detail is not null || _items.Count>0 || !string.IsNullOrWhiteSpace(_form.Title) || !string.IsNullOrWhiteSpace(_form.ArchiveNote))));
-    private string OfferingLabel=>_home is {} h?$"{h.Course} · گروه {Fa(h.Group)} · {Fa(h.Term)}":"ارائهٔ جاری";
+    private string OfferingLabel=>_context is {} h?$"{h.Course} · گروه {Fa(h.Group)} · {Fa(h.Term)}":"ارائهٔ جاری";
     private string ExamTitle=>BankOnly?"ثبت سؤال در بانک":string.IsNullOrWhiteSpace(_form.Title)?"آزمون جدید":_form.Title;
     private string PrimaryAction=>_form.Mode==ExamDesignMode.Center?(Returned?"ارسال اصلاحیه به مرکز آزمون":"ارسال به دایرهٔ آزمون دانشکده"):"انتشار در ارائهٔ درس";
     private bool HasAction=>_form.Mode is ExamDesignMode.Electronic or ExamDesignMode.Center;
     private string? LatestEnd { get { try{return _form.Minutes is >=1 and <=240 && DateOrNull(_last) is {} t ? DateText(t.AddMinutes(_form.Minutes.Value)):null;}catch(ArgumentException){return null;} } }
     private string StageKey=>$"ra.exam-design.five-steps.{Offering:N}.{_form.Id:N}";
 
-    protected override Task OnInitializedAsync()=>Run(async()=>
+    protected override Task OnInitializedAsync()=>Initialize();
+    private Task Initialize()=>Run(async()=>
     {
-        await Refresh();
-        if (_home?.Enabled != true) return;
-        if (ResumeExam is Guid id)
+        var ct=_life.Token;
+        try
         {
-            var d=await Get<ExamDesignDetail>($"{Root}/exam/{id:D}",_life.Token);
-            LoadForm(d.Form,d,d.CanRevise && !ReadOnly?1:FinalStage);
-            _rememberStage=d.CanRevise && !ReadOnly;
+            _context=await Get<ExamDesignContext>($"{Root}/context",ct);
+            if (ct.IsCancellationRequested || !_context.Enabled) return;
+            if (ResumeExam is Guid id)
+            {
+                var d=await Get<ExamDesignDetail>($"{Root}/exam/{id:D}",ct);
+                if (ct.IsCancellationRequested) return;
+                LoadForm(d.Form,d,d.CanRevise && !ReadOnly?1:FinalStage);
+                _rememberStage=d.CanRevise && !ReadOnly;
+            }
+            else if (!ReadOnly && CopyExam is Guid source)
+            {
+                var copy=await Get<ExamDesignDetail>($"{Root}/copy/{source:D}",ct);
+                if (!ct.IsCancellationRequested) LoadForm(copy.Form,null,0);
+            }
+            else if (!ReadOnly) New();
         }
-        else if (!ReadOnly && CopyExam is Guid source)
-            LoadForm((await Get<ExamDesignDetail>($"{Root}/copy/{source:D}",_life.Token)).Form,null,0);
-        else if (!ReadOnly) New();
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     },inlineErrors:true);
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -111,10 +122,31 @@ public partial class LmsExamDesigner
         try { await Js.InvokeVoidAsync("sessionStorage.setItem",_life.Token,StageKey,_step.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         catch (Exception e) when (e is JSException or InvalidOperationException or OperationCanceledException) { }
     }
-    private async Task Refresh()=>_home=await Get<ExamDesignHome>(Root,_life.Token);
     private Task<T> Send<T>(string path,object body)=>Api.PostAsync<T>($"api/lms/{Root}/{path}",body,_life.Token);
     private static string PrintLink(Guid offering,Guid exam)=>$"/lms/exam-print/{offering:D}/{exam:D}";
-    private IEnumerable<ExamDesignRow> McqLibrary()=> (_home?.Library ?? []).Where(x=>x.Mode!=ExamDesignMode.Written);
+    private IEnumerable<ExamDesignRow> McqLibrary()=>_library ?? [];
+    private Task OpenCopy()
+    {
+        if (Locked || Busy) return Task.CompletedTask;
+        Tool("copy");
+        return LoadLibrary();
+    }
+    private Task LoadLibrary()
+    {
+        if (Locked || Busy || _library is not null || _tool is not ("copy" or "bank")) return Task.CompletedTask;
+        return Run(async()=>
+        {
+            var ct=_life.Token;
+            try
+            {
+                var home=await Get<ExamDesignHome>(Root,ct);
+                if (ct.IsCancellationRequested) return;
+                if (!home.Enabled) throw new ArgumentException("طراح آزمون در تنظیمات API فعال نیست.");
+                _library=home.Library.Where(x=>x.Mode!=ExamDesignMode.Written).ToArray();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        },inlineErrors:true);
+    }
     private string QuestionLabel(ExamDesignQuestion q)=>ExamDesignLabels.Question(q,_items.IndexOf(q)+1);
     private IEnumerable<ExamDesignQuestionRevision> QuestionHistory(Guid id)=>(_detail?.QuestionRevisions ?? []).Reverse().Where(x=>x.QuestionId==id);
     private static string RouteTitle(ExamDesignMode m)=>m switch
@@ -189,11 +221,9 @@ public partial class LmsExamDesigner
         ClearError();_editAi=ai;_readQuestion=false;_editingItem=q;_stemEditor=null;
         _editor=new(){Id=q.Id,BankId=q.BankId,OriginalNumber=q.OriginalNumber,Title=q.Title,WordLabel=q.WordLabel,Points=q.Points,Bloom=q.Bloom,Stem=q.Stem,Options=q.Options.ToArray(),Key=q.Key,Level=q.Level,Topic=q.Topic,
             ScenarioTitle=q.ScenarioTitle,Scenario=q.Scenario,KeepScenarioTogether=q.KeepScenarioTogether,Seconds=q.Seconds,Source=q.Source,Rationale=q.Rationale,TeacherEvidence=q.TeacherEvidence,
-            Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed,BankCluster=q.BankCluster,ClusterSize=q.ClusterSize};
+            Weight=q.Weight,Penalty=q.Penalty,Ai=q.Ai,AiReviewed=q.AiReviewed,BankCluster=q.BankCluster,ClusterSize=q.ClusterSize,BankOrigin=q.BankOrigin,AiOriginProof=q.AiOriginProof};
     }
     private int OptionLimit => _form.Mode == ExamDesignMode.Electronic ? 6 : 12;
-    private void AddOption(){if(!CenterFour && _editor is {} q && q.Options.Length<OptionLimit)q.Options=[..q.Options,null];}
-    private void RemoveOption(){if(_editor is {} q && q.Options.Length>4){q.Options=q.Options[..^1];if(q.Key>q.Options.Length)q.Key=null;}}
     private static string Normalize(string? text)=>string.Join(" ",(text??"").Normalize(System.Text.NormalizationForm.FormKC)
         .Replace('ي','ی').Replace('ى','ی').Replace('ك','ک').Replace('\u200c',' ').Replace("\u200e","").Replace("\u200f","").Replace("\u0640","")
         .Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
@@ -226,7 +256,7 @@ public partial class LmsExamDesigner
     private Task CommitItem(bool next)=>Run(async()=>
     {
         if(Locked || _readQuestion || _editor is not {} q || _stemEditor is null)throw new ArgumentException("ویرایشگر آماده نیست.");
-        q.Stem=await _stemEditor.ReadAsync();
+        q.Stem=await _stemEditor.ReadStemAsync();
         if(!HasStem(q.Stem))throw new ArgumentException("متن سؤال را وارد کنید.");
         if(q.Points is decimal points && !ExamDesignCenterPaper.ValidPoints(points))throw new ArgumentException("بارم باید مثبت و حداکثر دو رقم اعشار داشته باشد.");
         if(_editAi)
@@ -384,11 +414,6 @@ public partial class LmsExamDesigner
             _form.LastStartUtc=_form.Mode==ExamDesignMode.Electronic?EditedDate(_last,_form.LastStartUtc):null;
             _form.EndsUtc=_form.Mode==ExamDesignMode.Electronic && _form.Timing==ExamDesignTiming.CommonEnd?EditedDate(_ends,_form.EndsUtc):null;
             var saved=await Send<ExamDesignSaved>("save",_form); _summary=saved;_comparison=null;
-            if (BankOnly)
-            {
-                _open=false;_items=[];_form=new();_detail=null;_dirty=false;
-                Snack.Add("ثبت در بانک انجام شد.",Severity.Success);return;
-            }
             _dirty=false;_form.ExpectedRevision=saved.Revision;_reloadId=saved.Id;
             Snack.Add("پیش‌نویس ذخیره شد.",Severity.Success);
             await ReadBack(saved.Id,originalStep);

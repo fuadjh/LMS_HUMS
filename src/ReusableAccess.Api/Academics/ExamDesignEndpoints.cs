@@ -14,6 +14,7 @@ internal static class ExamDesignEndpoints
         api.MapGet("/archive",async (int? page,string? search,IExamDesign s,CancellationToken ct)=>Data(await s.Archive(page??1,search,ct))).WithName("lms.examdesign.archive");
         var o=api.MapGroup("/offering/{offering:guid}");
         o.MapGet("",async (Guid offering,IExamDesign s,CancellationToken ct)=>Data(await s.Home(offering,ct))).WithName("lms.examdesign.home");
+        o.MapGet("/context",async (Guid offering,IExamDesign s,CancellationToken ct)=>Data(await s.Context(offering,ct))).WithName("lms.examdesign.context");
         o.MapGet("/exams",async (Guid offering,int? page,IExamDesign s,CancellationToken ct)=>Data(await s.OfferingExams(offering,page??1,ct))).WithName("lms.examdesign.offeringexams");
         o.MapGet("/bank",async (Guid offering,string? term,int? difficulty,bool? scenario,string? topic,Guid? origin,int? page,string? tab,IExamDesign s,CancellationToken ct)=>Data(await s.Bank(offering,term,difficulty,scenario,topic,origin,page??1,ct,tab))).WithName("lms.examdesign.bank");
         o.MapGet("/bank/{item:guid}",async (Guid offering,Guid item,IExamDesign s,CancellationToken ct)=>Data(await s.BankItem(offering,item,ct))).WithName("lms.examdesign.bankitem");

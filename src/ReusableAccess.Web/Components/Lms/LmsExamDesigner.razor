@@ -3,12 +3,16 @@
 
 <NavigationLock ConfirmExternalNavigation="@HasUnsavedWork" />
 @if (Busy){<MudProgressLinear Indeterminate="true" />}
-@if (!_open && !ModalOpen && Error is not null){<MudAlert Severity="Severity.Error" Class="mb-2">@Error</MudAlert>}
-@if (_home is { Enabled:false })
+@if (!_open && !ModalOpen && Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@Error</MudAlert>
+    <MudButton Disabled="@Busy" OnClick="Initialize">تلاش دوباره برای بازکردن طراح</MudButton>
+}
+@if (_context is { Enabled:false })
 {
     <MudAlert Severity="Severity.Info">طراح آزمون در تنظیمات API فعال نیست.</MudAlert>
 }
-else if (_home is { Enabled:true })
+else if (_context is { Enabled:true })
 {
     @if (_open)
     {
@@ -351,53 +355,8 @@ else if (_home is { Enabled:true })
             }
             else
             {
-                <fieldset class="exam-fields exam-form" disabled="@Busy" @key="edit.Id">
-                    <label>عنوان کوتاه سؤال (اختیاری)<input @bind="edit.Title" maxlength="160" /></label>
-                    @if(CenterFour)
-                    {
-                        <div class="exam-cols">
-                            <label>بارم سؤال<input type="number" min="0.01" max="1000" step="0.01" @bind="edit.Points" /></label>
-                            <label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>
-                            <label>سطح شناختی (بلوم)<select @bind="edit.Bloom"><option value="">تعیین‌نشده</option>@foreach(var bloom in Enum.GetValues<ExamDesignBloom>()){<option value="@bloom">@BloomLabel(bloom)</option>}</select></label>
-                        </div>
-                    }
-                    @if(edit.OriginalNumber is int wordNumber){<small>شمارهٔ اصلی در Word: @Fa(wordNumber)</small>}
-                    <LmsRichEditor @ref="_stemEditor" @key="edit.Id" Label="متن سؤال" Value="@edit.Stem" CanImage="false" Disabled="@Busy" />
-                    @if(!Written)
-                    {
-                        <fieldset class="exam-fields exam-form exam-options">
-                            <legend>گزینه‌ها و کلید</legend>
-                            <small>@(CenterFour?"چهار گزینهٔ متفاوت وارد کنید و کنار گزینهٔ صحیح را علامت بزنید.":"کنار گزینهٔ درست را بزنید. حداقل دو گزینهٔ متفاوت وارد کنید.")</small>
-                            @for(int j=0;j<edit.Options.Length;j++)
-                            {
-                                var i=j;
-                                <div class="exam-option">
-                                    <input type="radio" name="@(_groupId + "-key")" checked="@(edit.Key==i+1)" aria-label="@($"گزینهٔ {Fa(i+1)} درست است")" @onchange="()=>edit.Key=i+1" />
-                                    <input @bind="edit.Options[i]" maxlength="1700" placeholder="@($"گزینهٔ {Fa(i+1)}")" aria-label="@($"متن گزینهٔ {Fa(i+1)}")" />
-                                </div>
-                            }
-                            <div class="exam-row">
-                                @if(!CenterFour && edit.Options.Length<OptionLimit){<button type="button" class="exam-link" @onclick="AddOption">افزودن گزینه</button>}
-                                @if(edit.Options.Length>4){<button type="button" class="exam-link" @onclick="RemoveOption">حذف آخرین گزینه</button>}
-                            </div>
-                        </fieldset>
-                    }
-                    @if(edit.TeacherEvidence is not null){<p class="exam-notice"><strong>شاهد منبع · فقط برای استاد:</strong> @edit.TeacherEvidence</p>}
-                    <details><summary>جزئیات اختیاری سؤال</summary>
-                        <div class="exam-form exam-detail">
-                            <div class="exam-cols">
-                                <label>دشواری<select @bind="edit.Level"><option value="">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@l">@ExamDesignLabels.Level(l)</option>}</select></label>
-                                @if(!CenterFour){<label>مبحث<input @bind="edit.Topic" maxlength="100" /></label>}
-                                <label>زمان سؤال (ثانیه)<input type="number" min="1" max="14400" @bind="edit.Seconds" /></label>
-                                <label>وزن<input type="number" min="0.01" max="100" step="0.01" @bind="edit.Weight" /></label><label>نمرهٔ منفی<input type="number" min="0" max="100" step="0.01" @bind="edit.Penalty" /></label>
-                            </div>
-                            @if(CenterFour){<label>عنوان فایل Word برای سؤال مستقل (اختیاری)<input @bind="edit.WordLabel" maxlength="180" /></label>}
-                            <label>عنوان سناریو<input @bind="edit.ScenarioTitle" maxlength="180" /></label><label>متن سناریو<textarea @bind="edit.Scenario" maxlength="8000"></textarea></label>
-                            <label class="exam-check"><input type="checkbox" @bind="edit.KeepScenarioTogether" /> سناریو در بانک یکپارچه بماند</label>
-                            <label>منبع قابل نمایش به داوطلب<textarea @bind="edit.Source" maxlength="1200"></textarea></label><label>توضیح پاسخ<textarea @bind="edit.Rationale" maxlength="4000"></textarea></label>
-                        </div>
-                    </details>
-                </fieldset>
+                <LmsExamQuestionEditor @ref="_stemEditor" @key="edit.Id" Question="@edit" Disabled="@Busy"
+                                       CenterFour="@CenterFour" Written="@Written" OptionLimit="@OptionLimit" />
             }
             @if((!_editAi && _editingItem is not null && _items.Contains(_editingItem)) || _readQuestion)
             {
@@ -453,8 +412,8 @@ else if (_home is { Enabled:true })
                 {
                     <button type="button" @onclick="OpenBank"><b>بانک سؤال</b><small>جست‌وجو و انتخاب از بانک خصوصی این درس</small></button>
                     <button type="button" @onclick='()=>Tool("quick")'><b>طراحی سریع</b><small>پیشنهاد از بانک با سهمیهٔ دشواری</small></button>
-                    @if(_home?.Ai==true){<button type="button" @onclick='()=>Tool("ai")'><b>پیشنهاد هوش مصنوعی</b><small>گزیدهٔ مجاز، رضایت و بازبینی استاد</small></button>}
-                    <button type="button" @onclick='()=>Tool("copy")'><b>آزمون قبلی</b><small>برداشتن سؤال، بدون کپی زمان‌بندی یا نتیجه</small></button>
+                    @if(_context?.Ai==true){<button type="button" @onclick='()=>Tool("ai")'><b>پیشنهاد هوش مصنوعی</b><small>گزیدهٔ مجاز، رضایت و بازبینی استاد</small></button>}
+                    <button type="button" @onclick="OpenCopy"><b>آزمون قبلی</b><small>برداشتن سؤال، بدون کپی زمان‌بندی یا نتیجه</small></button>
                 }
             </div>
         }
@@ -501,7 +460,14 @@ else if (_home is { Enabled:true })
                             <label>جست‌وجوی تنه یا گزینه<input type="search" maxlength="140" @bind="_filter" @bind:after="FilterBank" /></label>
                             <label>دشواری<select @bind="_levelFilter" @bind:after="FilterBank"><option value="-1">همه</option><option value="0">تعیین‌نشده</option>@foreach(var l in Enum.GetValues<ExamDesignLevel>()){<option value="@((int)l)">@ExamDesignLabels.Level(l)</option>}</select></label>
                             <label>نوع سناریو<select @bind="_scenarioFilter" @bind:after="FilterBank"><option value="all">همه</option><option value="yes">سناریودار</option><option value="no">مستقل</option></select></label>
-                            <label>آزمون مبدأ<select @bind="_originFilter" @bind:after="FilterBank"><option value="">همه</option>@foreach(var ex in McqLibrary()){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
+                            @if (_library is null)
+                            {
+                                <MudButton Disabled="@Busy" OnClick="LoadLibrary">دریافت فهرست برای فیلتر آزمون مبدأ</MudButton>
+                            }
+                            else
+                            {
+                                <label>آزمون مبدأ<select @bind="_originFilter" @bind:after="FilterBank"><option value="">همه</option>@foreach(var ex in McqLibrary()){<option value="@ex.Id">@ex.Title · @ex.Course</option>}</select></label>
+                            }
                         </div>
                     </fieldset>
                     @if(_bank is { } bank)
@@ -514,11 +480,12 @@ else if (_home is { Enabled:true })
                             }
                         </nav>
                         <MudTable T="ExamDesignBankRow" Items="@bank.Rows" Breakpoint="Breakpoint.Sm" Dense="true" Hover="true" Elevation="0">
-                            <HeaderContent><MudTh>تنهٔ سؤال</MudTh><MudTh>دشواری</MudTh><MudTh>مبحث / سناریو</MudTh><MudTh>در آزمون</MudTh></HeaderContent>
+                            <HeaderContent><MudTh>تنهٔ سؤال</MudTh><MudTh>دشواری</MudTh><MudTh>مبحث / سناریو</MudTh><MudTh>منشأ طراحی</MudTh><MudTh>در آزمون</MudTh></HeaderContent>
                             <RowTemplate Context="item">
                                 <MudTd DataLabel="تنهٔ سؤال"><RichBodyView Body="@item.Stem" /></MudTd>
                                 <MudTd DataLabel="دشواری">@ExamDesignLabels.Level(item.Level)</MudTd>
                                 <MudTd DataLabel="مبحث / سناریو">@item.Topic @item.ScenarioTitle</MudTd>
+                                <MudTd DataLabel="منشأ طراحی"><LmsExamOriginBadge Origin="@item.Origin" /></MudTd>
                                 <MudTd DataLabel="در آزمون">
                                     <input @key="(item.Id, _bankCheckVersion)" class="bank-check" type="checkbox" aria-label="انتخاب این سؤال برای آزمون"
                                            checked="@_items.Any(x => x.BankId == item.Id)" disabled="@(Busy || Locked)" @onchange="e => ToggleBank(item.Id, e.Value is true)" />
@@ -539,7 +506,21 @@ else if (_home is { Enabled:true })
             }
             @if(_tool=="copy")
             {
-                <section class="exam-form"><label>آزمون مبدأ<select @bind="_sourceExam"><option value="">انتخاب کنید</option>@foreach(var row in McqLibrary()){<option value="@row.Id">@row.Title · @row.Course · @Fa(row.Term)</option>}</select></label><button type="button" class="course-btn quiet" @onclick="InspectCopy">بازکردن نسخه</button>
+                <section class="exam-form">
+                    @if (_library is null)
+                    {
+                        @if (Busy) { <p role="status">در حال دریافت فهرست آزمون‌ها…</p> }
+                        else { <MudButton OnClick="LoadLibrary">دریافت دوبارهٔ فهرست آزمون‌ها</MudButton> }
+                    }
+                    else if (_library.Length == 0)
+                    {
+                        <p>آزمون مبدأ قابل‌نمایشی یافت نشد.</p>
+                    }
+                    else
+                    {
+                        <label>آزمون مبدأ<select @bind="_sourceExam"><option value="">انتخاب کنید</option>@foreach(var row in McqLibrary()){<option value="@row.Id">@row.Title · @row.Course · @Fa(row.Term)</option>}</select></label>
+                        <button type="button" class="course-btn quiet" disabled="@string.IsNullOrEmpty(_sourceExam)" @onclick="InspectCopy">بازکردن نسخه</button>
+                    }
                     @if(_copy.Length>0){<button type="button" class="course-btn quiet" @onclick="AddAllCopy">افزودن همه</button><ul>@foreach(var q in _copy){<li><RichBodyView Body="@q.Stem" /><button type="button" class="course-btn quiet" @onclick="()=>AddFromCopy(q)">افزودن این سؤال</button></li>}</ul>}
                 </section>
             }
@@ -565,7 +546,7 @@ else if (_home is { Enabled:true })
                     else
                     {
                         <p>فایل در سرور LMS پردازش می‌شود؛ فقط گزیدهٔ زیر پس از تأیید، به AvalAI می‌رود.</p>
-                        <label>پیوست آموزشی (DOCX@(_home?.PdfText==true?" یا PDF متنی":""))<InputFile OnChange="ReadAi" accept="@(_home?.PdfText==true?".docx,.pdf":".docx")" /></label>
+                        <label>پیوست آموزشی (DOCX@(_context?.PdfText==true?" یا PDF متنی":""))<InputFile OnChange="ReadAi" accept="@(_context?.PdfText==true?".docx,.pdf":".docx")" /></label>
                         <label>گزیدهٔ مجاز، قابل ویرایش<textarea rows="4" maxlength="16000" value="@_excerpt" @oninput="AiTextChanged"></textarea></label>
                         <label class="exam-check"><input type="checkbox" @bind="_consent" /> مجاز به ارسال این گزیده هستم؛ دادهٔ بیمار، دانشجو، نمره یا محتوای محرمانهٔ بانک در آن نیست.</label>
                         <button type="button" class="course-btn quiet" disabled="@(!_consent || !QuotasValid)" @onclick="Suggest">پیشنهاد سؤال براساس گزیده</button>

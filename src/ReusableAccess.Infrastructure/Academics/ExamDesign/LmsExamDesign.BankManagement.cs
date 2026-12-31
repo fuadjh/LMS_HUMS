@@ -28,13 +28,13 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
             .Where(x => x.CourseId == course && x.OwnerId == access.ActorId);
     private static Guid BankRevision(ExamDesignBankItem row) => row.ManagementRevision ?? row.Id;
 
-    public async Task<ExamBankCourse[]> BankCourses(CancellationToken ct)
+    public async Task<ExamBankManagedCourse[]> BankCourses(CancellationToken ct)
     {
         DemandEnabled();
         await access.AsTeacher(LmsPermissions.Teach, ct);
         var canManage = access.HasTeacher(LmsPermissions.Content);
         return await BankScope().OrderBy(c => c.Title).ThenBy(c => c.Id)
-            .Select(c => new ExamBankCourse(c.Id, c.Code, c.Title, canManage)).ToArrayAsync(ct);
+            .Select(c => new ExamBankManagedCourse(Id: c.Id, Code: c.Code, Title: c.Title, CanManage: canManage)).ToArrayAsync(ct);
     }
     public async Task<ExamBankEntries> BankEntries(Guid course, int page, bool retired, CancellationToken ct)
     {
@@ -48,9 +48,94 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
         {
             ct.ThrowIfCancellationRequested();
             var q = BankBody(row);
-            return new ExamBankEntry(row.Id, BankRevision(row), q.Title, ExamDesignRules.Plain(q.Stem), q.Topic, q.Level, row.RetiredUtc);
+            return new ExamBankEntry(row.Id, BankRevision(row), q.Title, ExamDesignRules.Plain(q.Stem), q.Topic, q.Level, row.RetiredUtc)
+                { Origin = q.BankOrigin, ScenarioTitle = q.ScenarioTitle };
         }).ToArray(), page, rows.Length > PageSize, parts.Count);
     }
+    public async Task<ExamBankBrowse> BrowseBank(Guid course, int page, bool retired, string? term, int? difficulty,
+        bool? scenario, string? topic, bool includeTopics, CancellationToken ct)
+    {
+        await DemandBank(course, false, ct);
+        page = Math.Clamp(page, 1, int.MaxValue / PageSize);
+        var skip = (page - 1) * PageSize;
+        var search = ExamDesignRules.Norm(ExamDesignRules.Optional(term,140));
+        var tab = ExamDesignRules.Optional(topic,600);
+        if (tab is not null && tab != "none" && (!tab.StartsWith("topic:", StringComparison.Ordinal) || tab.Length == 6))
+            throw LmsError.Invalid("تب مبحث معتبر نیست.");
+        if (difficulty is < 0 or > 4) throw LmsError.Invalid("دشواری معتبر نیست.");
+        var query = BankRows(course).Where(r => (r.RetiredUtc != null) == retired);
+        if (difficulty is int level) query = level == 0 ? query.Where(r => r.Level == null) : query.Where(r => r.Level == level);
+        var projected = query.OrderByDescending(r => r.CreatedUtc).ThenBy(r => r.Id)
+            .Select(r => new { r.Id, r.ManagementRevision, r.RetiredUtc, r.Level, r.Body });
+        // Only unfiltered pages can seek by offset before reading protected content.
+        var sqlPage = !includeTopics && search.Length == 0 && tab is null && !scenario.HasValue;
+        if (sqlPage) { projected = projected.Skip(skip).Take(PageSize + 1); skip = 0; }
+        var topics = new Dictionary<string, (string Label, int Count)>(StringComparer.Ordinal);
+        var rows = new List<ExamBankEntry>(PageSize + 1);
+        await foreach (var row in projected.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            var q = crypto.Open<ExamDesignQuestion>("bank", row.Id, course, access.ActorId, row.Body);
+            if (scenario is bool hasScenario && hasScenario != (q.ScenarioTitle is not null)) continue;
+            var stem = ExamDesignRules.Plain(q.Stem);
+            if (search.Length > 0 && !ExamDesignRules.Norm($"{q.Title} {q.Topic} {stem} {string.Join(" ", q.Options)}")
+                .Contains(search, StringComparison.Ordinal)) continue;
+            var label = ExamDesignRules.Norm(q.Topic);
+            var key = label.Length == 0 ? "none" : "topic:" + label;
+            if (includeTopics)
+                topics[key] = topics.TryGetValue(key, out var t) ? (t.Label, t.Count + 1) : (label.Length == 0 ? "بدون مبحث" : q.Topic!, 1);
+            if (tab is not null && tab != key) continue;
+            if (skip > 0) { skip--; continue; }
+            if (rows.Count < PageSize + 1)
+                rows.Add(new(row.Id, row.ManagementRevision ?? row.Id, q.Title, stem, q.Topic, (ExamDesignLevel?)row.Level, row.RetiredUtc)
+                    { Origin = q.BankOrigin, ScenarioTitle = q.ScenarioTitle });
+            if (!includeTopics && rows.Count > PageSize) break;
+        }
+        var groups = includeTopics ? topics.OrderBy(x=>x.Key=="none").ThenBy(x=>x.Value.Label,StringComparer.Ordinal)
+            .Select(x=>new ExamDesignBankTopic(x.Key,x.Value.Label,x.Value.Count)).ToArray() : null;
+        return new(rows.Take(PageSize).ToArray(), page, rows.Count > PageSize, groups);
+    }
+
+    public async Task<int> BankExportParts(Guid course, CancellationToken ct)
+    {
+        await DemandBank(course, false, ct);
+        return (await ExcelParts(course, ct)).Count;
+    }
+
+    private static void ApplyBankDetails(ExamDesignQuestion q, ExamBankQuestionDetails? details)
+    {
+        if (details is null) return;
+        q.Bloom = details.Bloom; q.Seconds = details.Seconds; q.Weight = details.Weight;
+        q.Penalty = details.Penalty; q.Source = details.Source; q.Rationale = details.Rationale;
+    }
+
+    public Task<Guid> CreateBankEntry(Guid course, ExamBankCreate input, CancellationToken ct) => Write(async () =>
+    {
+        await using var tx = await data.Transaction(ct);
+        await DemandBank(course, true, ct);
+        var q = new ExamDesignQuestion
+        {
+            Id = Guid.NewGuid(), Title = input.Title, Stem = input.Stem, Topic = input.Topic, Level = input.Level,
+            Options = input.Options, Key = input.Key, BankOrigin = ExamBankOrigin.Human
+        };
+        ApplyBankDetails(q, input.Details);
+        ExamDesignRules.ValidateQuestion(q);
+        if (q.Options is not { Length: >= 4 and <= 6 } || q.Options.Any(string.IsNullOrWhiteSpace))
+            throw LmsError.Invalid("برای سؤال تازهٔ بانک، ۴ تا ۶ گزینهٔ پُر و متفاوت وارد کنید.");
+        if (await OwnBank(course).CountAsync(ct) >= ExamDesignRules.MaxBank)
+            throw LmsError.Conflict("ظرفیت سؤال‌های فعال بانک تکمیل است.");
+        var fingerprint = ExamDesignRules.Norm(ExamDesignRules.Plain(q.Stem));
+        await foreach (var row in BankRows(course).Select(r => new { r.Id,r.Body }).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var existing = crypto.Open<ExamDesignQuestion>("bank",row.Id,course,access.ActorId,row.Body);
+            if (ExamDesignRules.Norm(ExamDesignRules.Plain(existing.Stem)) == fingerprint)
+                throw LmsError.Conflict("متن سؤال در بانک این درس (فعال یا ازرده‌خارج‌شده) تکراری است.");
+        }
+        var entry = NewBankItem(q, course, null);
+        data.Db.Add(entry);
+        return await data.Finish(tx, entry.Id, entry.Id, ct);
+    });
+
     public async Task<ExamBankEditData> BankEdit(Guid course, Guid id, CancellationToken ct)
     {
         await DemandBank(course, true, ct);
@@ -65,9 +150,14 @@ internal sealed partial class LmsExamDesign : IExamBankManagement
         var row = await BankRows(course, true).SingleOrDefaultAsync(r => r.Id == id && r.RetiredUtc == null, ct) ?? throw LmsError.Missing();
         Rev(BankRevision(row), input.Revision);
         var q = BankBody(row, true);
+        var before = QuestionContent(q);
+        if (input.Options is { } options && options.Length > Math.Max(6, q.Options.Length))
+            throw LmsError.Invalid("تعداد گزینه‌ها از سقف این سؤال بیشتر است.");
         q.Title = input.Title; q.Stem = input.Stem; q.Topic = input.Topic; q.Level = input.Level;
         q.Options = input.Options; q.Key = input.Key;
+        ApplyBankDetails(q, input.Details);
         ExamDesignRules.ValidateQuestion(q);
+        q.BankOrigin = AfterContentEdit(q.BankOrigin,before,q);
         row.Level = (int?)q.Level;
         row.Body = crypto.Pack("bank", row.Id, course, row.OwnerId, Clone(q, false));
         row.Answer = crypto.Pack("bank-key", row.Id, course, row.OwnerId, new[] { input.Key });
